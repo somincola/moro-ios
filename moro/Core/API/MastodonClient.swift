@@ -955,6 +955,12 @@ struct MastodonClient: MastodonAPI {
         return try await perform(request)
     }
 
+    func fetchFavouritedPage(maxID: String?, limit: Int = 20) async throws -> FavouritedStatusesPage {
+        let request = try authorizedRequest(for: .favourites(maxID: maxID, sinceID: nil, limit: limit))
+        let (statuses, response): ([Status], HTTPURLResponse) = try await performWithResponse(request)
+        return FavouritedStatusesPage(statuses: statuses, nextMaxID: MastodonLinkPagination.nextMaxID(in: response))
+    }
+
     func fetchFavouritedStatuses(maxID: String? = nil, sinceID: String? = nil, limit: Int = 20)
         async throws -> [Status]
     {

@@ -225,13 +225,13 @@ struct AppRouteViewFactory {
 
         case .favourites:
             return AnyView(
-                FavouritesView(apiClient: apiClient)
+                FavouritesRouteView(apiClient: apiClient)
                     .toolbar(.hidden, for: .tabBar)
             )
 
         case .lists:
             return AnyView(
-                ListsView(apiClient: apiClient)
+                ListsRouteView(apiClient: apiClient)
                     .toolbar(.hidden, for: .tabBar)
             )
 

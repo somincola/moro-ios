@@ -13,58 +13,67 @@ final class BookmarkReadingUITests: XCTestCase {
         app.launchEnvironment["UITEST_BOOKMARK_RESET"] = "1"
         app.launch(isolatedFor: self)
         defer { app.terminate() }
-        let first = app.buttons["bookmarks.actions.b1"]
-        XCTAssertTrue(first.waitForExistence(timeout: 10), app.debugDescription)
-        first.tap()
-        app.buttons["bookmarks.toggleRead.b1"].tap()
-        filter("unread", app: app)
-        XCTAssertFalse(first.exists)
-        XCTAssertTrue(app.buttons["bookmarks.actions.b2"].exists)
-        filter("all", app: app)
+
+        let firstRow = app.descendants(matching: .any)["timeline.status.b1"].firstMatch
+        let secondRow = app.descendants(matching: .any)["timeline.status.b2"].firstMatch
+        XCTAssertTrue(firstRow.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(secondRow.waitForExistence(timeout: 5), app.debugDescription)
+
+        // No reading-status filter button remains in the navigation bar.
+        XCTAssertFalse(app.buttons["bookmarks.filter"].exists)
+
+        // Reveal the pull-down search bar and search by hidden link target.
+        revealSearchBar(in: app)
         let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.exists)
+        XCTAssertTrue(search.waitForExistence(timeout: 5), app.debugDescription)
         search.tap()
         search.typeText("secret=1")
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["bookmarks.actions.b2"].exists)
+        XCTAssertTrue(firstRow.waitForExistence(timeout: 5))
+        XCTAssertFalse(secondRow.exists)
         attach(app, "bookmarks-search-\(scheme)")
         app.buttons.matching(NSPredicate(format: "label IN %@", ["取消", "关闭", "Cancel", "Close"])).firstMatch.tap()
-        let second = app.buttons["bookmarks.actions.b2"]
-        reveal(second, app: app)
-        second.tap()
-        app.buttons["bookmarks.remove.b2"].tap()
-        XCTAssertTrue(app.staticTexts["bookmarks.error"].waitForExistence(timeout: 5))
-        XCTAssertTrue(second.exists)
-        reveal(second, app: app)
-        app.cells.containing(.button, identifier: "bookmarks.actions.b2").firstMatch.swipeLeft()
-        let swipeRemove = app.buttons["bookmarks.swipeRemove.b2"]
-        XCTAssertTrue(swipeRemove.waitForExistence(timeout: 5), app.debugDescription)
-        swipeRemove.tap()
-        XCTAssertTrue(second.waitForNonExistence(timeout: 5))
-        let more = app.buttons["bookmarks.loadMore"]
-        reveal(more, app: app)
-        more.tap()
-        XCTAssertTrue(app.buttons["bookmarks.actions.b3"].waitForExistence(timeout: 5))
-        XCTAssertFalse(second.exists)
+
+        // First unbookmark attempt on b2 fails (503) -> rolls back with inline error notice.
+        XCTAssertTrue(secondRow.waitForExistence(timeout: 5))
+        let secondBookmarkButton = app.buttons.matching(
+            NSPredicate(format: "identifier == %@ AND label == %@", "timeline.status.b2", "取消书签")
+        ).firstMatch
+        XCTAssertTrue(secondBookmarkButton.waitForExistence(timeout: 5), app.debugDescription)
+        secondBookmarkButton.tap()
+        XCTAssertTrue(app.staticTexts["bookmarks.error"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(secondRow.waitForExistence(timeout: 5))
+
+        // Second unbookmark attempt succeeds -> removes b2 immediately and shows top toast.
+        secondBookmarkButton.tap()
+        XCTAssertTrue(app.staticTexts["此嘟文已从你的书签中移除"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(secondRow.waitForNonExistence(timeout: 5))
+
+        // Auto-pagination loads b3 without resurrecting b2.
+        let thirdRow = app.descendants(matching: .any)["timeline.status.b3"].firstMatch
+        for _ in 0..<4 where !thirdRow.exists {
+            app.scrollViews.firstMatch.swipeUp()
+        }
+        XCTAssertTrue(thirdRow.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(secondRow.exists)
+
+        // Offline restart displays cached bodies with retry button.
         app.terminate()
         app.launchEnvironment["UITEST_BOOKMARK_RESET"] = "0"
         app.launchEnvironment["UITEST_BOOKMARK_OFFLINE"] = "1"
         app.launch(isolatedFor: self)
-        XCTAssertTrue(app.buttons["bookmarks.retry"].waitForExistence(timeout: 10))
-        filter("read", app: app)
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["bookmarks.actions.b3"].exists)
+        XCTAssertTrue(app.buttons["bookmarks.retry"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any)["timeline.status.b1"].firstMatch.waitForExistence(timeout: 5))
         attach(app, "bookmarks-offline-\(scheme)")
     }
 
-    @MainActor private func filter(_ value: String, app: XCUIApplication) {
-        app.buttons["bookmarks.filter"].tap()
-        app.buttons["bookmarks.filter.\(value)"].tap()
+    @MainActor private func revealSearchBar(in app: XCUIApplication) {
+        if app.searchFields.firstMatch.exists && app.searchFields.firstMatch.isHittable { return }
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<3 where !app.searchFields.firstMatch.exists {
+            scroll.swipeDown()
+        }
     }
-    @MainActor private func reveal(_ element: XCUIElement, app: XCUIApplication) {
-        for _ in 0..<5 where !element.isReachable(in: app) { app.collectionViews.firstMatch.swipeUp() }
-        XCTAssertTrue(element.isReachable(in: app), app.debugDescription)
-    }
+
     @MainActor private func attach(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

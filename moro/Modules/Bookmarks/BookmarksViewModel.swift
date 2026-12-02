@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import SwiftUI
 
 @MainActor
 final class BookmarksViewModel: ObservableObject {
@@ -7,16 +8,6 @@ final class BookmarksViewModel: ObservableObject {
     nonisolated deinit {}
 
     enum LoadingState { case idle, loading, loadingMore, loaded, error(Error) }
-    enum ReadingFilter: String, CaseIterable {
-        case all, unread, read
-        var title: String {
-            switch self {
-            case .all: MoroL10n.BookmarkReading.all
-            case .unread: MoroL10n.BookmarkReading.unread
-            case .read: MoroL10n.BookmarkReading.read
-            }
-        }
-    }
 
     @Published private(set) var statuses: [Status] = []
     @Published private(set) var loadingState: LoadingState = .idle
@@ -25,9 +16,7 @@ final class BookmarksViewModel: ObservableObject {
     @Published private(set) var loadMoreFailed = false
     @Published private(set) var hasMore = false
     @Published private(set) var isOfflineSnapshot = false
-    @Published private(set) var readIDs: Set<String> = []
     @Published var searchQuery = ""
-    @Published var readingFilter: ReadingFilter = .all
 
     private let apiClient: MastodonAPI
     private let library: BookmarkLibraryStore?
@@ -46,7 +35,6 @@ final class BookmarksViewModel: ObservableObject {
         self.library = library
         coordinator = feedCoordinator ?? .shared
         statuses = library?.cachedStatuses ?? []
-        readIDs = library?.readIDs ?? []
         rebuildSearchIndex()
         updates = coordinator.updates.sink { [weak self] in self?.incorporate($0) }
     }
@@ -55,19 +43,17 @@ final class BookmarksViewModel: ObservableObject {
         switch loadingState { case .loading, .loadingMore: true; default: false }
     }
 
-    var filteredStatuses: [Status] {
-        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        return statuses.filter { status in
-            let isRead = readIDs.contains(status.displayStatus.id)
-            let matchesReading = readingFilter == .all || (readingFilter == .read ? isRead : !isRead)
-            return matchesReading && (query.isEmpty || searchIndex[status.id, default: ""].localizedStandardContains(query))
-        }
+    var isLoadingMore: Bool {
+        if case .loadingMore = loadingState { return true }
+        return false
     }
 
-    func setRead(_ read: Bool, status: Status) {
-        let id = status.displayStatus.id
-        if read { readIDs.insert(id) } else { readIDs.remove(id) }
-        library?.setRead(read, id: id)
+    var filteredStatuses: [Status] {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return statuses }
+        return statuses.filter { status in
+            searchIndex[status.id, default: ""].localizedStandardContains(query)
+        }
     }
 
     func loadInitial() async {
@@ -123,20 +109,55 @@ final class BookmarksViewModel: ObservableObject {
     }
 
     func removeBookmark(_ status: Status) async {
-        guard !isRequestInFlight, !removingIDs.contains(status.id) else { return }
-        removingIDs.insert(status.id)
-        defer { removingIDs.remove(status.id) }
+        let targetID = status.displayStatus.id
+        guard !removingIDs.contains(targetID) else { return }
+        guard let originalIndex = statuses.firstIndex(where: { $0.id == status.id || $0.displayStatus.id == targetID }) else { return }
+        let removedStatus = statuses[originalIndex]
+
+        removingIDs.insert(targetID)
+        removedDuringPaging.insert(targetID)
+        withAnimation(.snappy(duration: 0.25)) {
+            _ = statuses.remove(at: originalIndex)
+        }
+        rebuildSearchIndex()
+        AppFeedbackCenter.shared.showSuccess(MoroL10n.BookmarksVM.removed, autoDismissAfter: 3.0)
+        defer { removingIDs.remove(targetID) }
+
         do {
-            let updated = try await apiClient.unbookmarkStatus(id: status.displayStatus.id)
+            let updated = try await apiClient.unbookmarkStatus(id: targetID)
             try Task.checkCancellation()
             guard !updated.bookmarked else { throw URLError(.cannotParseResponse) }
-            removeLocal(id: status.displayStatus.id)
+            library?.remove(id: targetID)
             coordinator.publishUpdate(.post(updated))
             transientErrorMessage = nil
-            AppFeedbackCenter.shared.showSuccess(MoroL10n.BookmarksVM.removed)
         } catch {
+            removedDuringPaging.remove(targetID)
+            if !statuses.contains(where: { $0.id == removedStatus.id || $0.displayStatus.id == targetID }) {
+                withAnimation(.snappy(duration: 0.25)) {
+                    statuses.insert(removedStatus, at: min(originalIndex, statuses.count))
+                }
+                rebuildSearchIndex()
+            }
             transientErrorMessage = MoroL10n.BookmarksVM.removeFailedDetail
             AppFeedbackCenter.shared.showError(MoroL10n.BookmarksVM.removeFailed)
+        }
+    }
+
+    func removeStatus(id: String) {
+        removeLocal(id: id)
+    }
+
+    func votePoll(pollID: String, choices: [Int]) async -> Bool {
+        do {
+            let updatedPoll = try await apiClient.votePoll(pollID: pollID, choices: choices)
+            guard let owner = statuses.first(where: { $0.displayStatus.poll?.id == pollID }) else {
+                return false
+            }
+            let updated = owner.updating(poll: updatedPoll)
+            coordinator.publishUpdate(.post(updated))
+            return true
+        } catch {
+            return false
         }
     }
 
@@ -157,7 +178,6 @@ final class BookmarksViewModel: ObservableObject {
     private func removeLocal(id: String) {
         removedDuringPaging.insert(id)
         statuses.removeAll { $0.id == id || $0.displayStatus.id == id }
-        readIDs.remove(id)
         library?.remove(id: id)
         rebuildSearchIndex()
     }
@@ -168,8 +188,9 @@ final class BookmarksViewModel: ObservableObject {
         case .post(let post):
             if post.bookmarked { removedDuringPaging.remove(post.id) }
             guard statuses.contains(where: { $0.displayStatus.id == post.id }) else { return }
-            if !post.bookmarked { removeLocal(id: post.id) }
-            else {
+            if !post.bookmarked {
+                removeLocal(id: post.id)
+            } else {
                 statuses = statuses.map { $0.incorporatingDisplayStatusUpdate(post) }
                 library?.cache(statuses, complete: false)
                 rebuildSearchIndex()

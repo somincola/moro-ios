@@ -18162,13 +18162,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "还没有收藏书签"
+            "value" : "还没有书签"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "尚未收藏書籤"
+            "value" : "還沒有書籤"
           }
         }
       }
@@ -18710,55 +18710,55 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lesezeichen entfernt"
+            "value" : "Aus deinen Lesezeichen entfernt"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bookmark removed"
+            "value" : "Removed from your bookmarks"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marcador eliminado"
+            "value" : "Eliminado de tus marcadores"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Signet retiré"
+            "value" : "Retiré de vos signets"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preferito rimosso"
+            "value" : "Rimosso dai tuoi segnalibri"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ブックマークを削除しました"
+            "value" : "ブックマークから削除しました"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marcador removido"
+            "value" : "Removido dos teus marcadores"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已移除书签"
+            "value" : "此嘟文已从你的书签中移除"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已移除書籤"
+            "value" : "此嘟文已從你的書籤中移除"
           }
         }
       }
@@ -39242,55 +39242,55 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Favorit entfernt"
+            "value" : "Aus deinen Favoriten entfernt"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unfavourited"
+            "value" : "Removed from your favourites"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eliminado de favoritos"
+            "value" : "Eliminado de tus favoritos"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retiré des favoris"
+            "value" : "Retiré de vos favoris"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rimosso dai preferiti"
+            "value" : "Rimosso dai tuoi preferiti"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "お気に入りを解除しました"
+            "value" : "お気に入りから削除しました"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gosto removido"
+            "value" : "Removido dos teus favoritos"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已取消喜欢"
+            "value" : "此嘟文已从你的喜欢中移除"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已取消喜歡"
+            "value" : "此嘟文已從你的喜歡中移除"
           }
         }
       }
@@ -51980,6 +51980,65 @@
         }
       }
     },
+    "lists.manage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listen verwalten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage Lists"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestionar listas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gérer les listes"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestisci liste"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リストを管理"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerir listas"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理列表"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理列表"
+          }
+        }
+      }
+    },
     "lists.title" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -56855,7 +56914,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "收藏"
+            "value" : "书签"
           }
         },
         "zh-Hant" : {
@@ -92559,13 +92618,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "收藏"
+            "value" : "书签"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "收藏"
+            "value" : "書籤"
           }
         }
       }
@@ -93031,13 +93090,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取消收藏"
+            "value" : "取消书签"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取消收藏"
+            "value" : "取消書籤"
           }
         }
       }

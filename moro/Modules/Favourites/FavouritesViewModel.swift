@@ -5,8 +5,9 @@
 //  ViewModel for favourites timeline page.
 //
 
-import Foundation
 import Combine
+import Foundation
+import SwiftUI
 
 @MainActor
 final class FavouritesViewModel: ObservableObject {
@@ -21,96 +22,173 @@ final class FavouritesViewModel: ObservableObject {
         case error(Error)
     }
 
-    @Published var statuses: [Status] = []
-    @Published var loadingState: LoadingState = .idle
-    @Published var transientErrorMessage: String?
+    @Published private(set) var statuses: [Status] = []
+    @Published private(set) var loadingState: LoadingState = .idle
+    @Published private(set) var transientErrorMessage: String?
+    @Published private(set) var removingIDs: Set<String> = []
     /// True when the most recent load-more page failed; drives the inline retry footer.
-    @Published var loadMoreFailed: Bool = false
+    @Published private(set) var loadMoreFailed = false
+    @Published private(set) var hasMore = false
 
     private let apiClient: MastodonAPI
-    private let pageSize: Int = 20
+    private let coordinator: FeedCoordinator
+    private let pageSize = 20
     private var currentMaxID: String?
-    private var hasMore: Bool = true
+    private var visitedCursors: Set<String> = []
+    // A later page can overlap an earlier one; keep confirmed removals out of that page.
+    private var removedDuringPaging: Set<String> = []
+    private var isRequestInFlight = false
+    private var didLoadInitial = false
+    private var updates: AnyCancellable?
 
-    init(apiClient: MastodonAPI) {
+    init(apiClient: MastodonAPI, feedCoordinator: FeedCoordinator? = nil) {
         self.apiClient = apiClient
+        coordinator = feedCoordinator ?? .shared
+        updates = coordinator.updates.sink { [weak self] in self?.incorporate($0) }
+    }
+
+    var isLoading: Bool {
+        switch loadingState {
+        case .loading, .loadingMore: return true
+        default: return false
+        }
+    }
+
+    var isLoadingMore: Bool {
+        if case .loadingMore = loadingState { return true }
+        return false
     }
 
     func loadInitial() async {
-        switch loadingState {
-        case .loading, .loadingMore:
-            return
-        case .idle, .loaded, .error:
-            break
-        }
-        loadingState = .loading
-        await load(reset: true)
+        guard !didLoadInitial else { return }
+        didLoadInitial = true
+        await fetch(reset: true)
     }
 
     func refresh() async {
-        await load(reset: true)
+        await fetch(reset: true)
     }
 
     func loadMore() async {
-        guard hasMore, case .loaded = loadingState else { return }
+        guard hasMore, currentMaxID != nil else { return }
+        await fetch(reset: false)
+    }
 
-        loadingState = .loadingMore
+    private func fetch(reset: Bool) async {
+        guard !isRequestInFlight, removingIDs.isEmpty else { return }
+        isRequestInFlight = true
+        loadingState = reset ? .loading : .loadingMore
         loadMoreFailed = false
+        if reset { removedDuringPaging = [] }
+        let cursor = reset ? nil : currentMaxID
+        defer { isRequestInFlight = false }
+
         do {
-            let items = try await apiClient.fetchFavouritedStatuses(
-                maxID: currentMaxID,
-                sinceID: nil,
-                limit: pageSize
-            )
-            appendUnique(items)
-            currentMaxID = items.last?.id
-            hasMore = items.count >= pageSize
+            let page = try await apiClient.fetchFavouritedPage(maxID: cursor, limit: pageSize)
+            try Task.checkCancellation()
+            if reset {
+                statuses = []
+                visitedCursors = []
+            }
+            var seen = Set(statuses.map(\.id))
+            statuses.append(contentsOf: page.statuses.filter {
+                !removedDuringPaging.contains($0.displayStatus.id) && seen.insert($0.id).inserted
+            })
+            if let cursor { visitedCursors.insert(cursor) }
+            currentMaxID = page.nextMaxID.flatMap { visitedCursors.contains($0) ? nil : $0 }
+            hasMore = currentMaxID != nil
             loadingState = .loaded
             transientErrorMessage = nil
+        } catch is CancellationError {
+            didLoadInitial = false
+            loadingState = statuses.isEmpty ? .idle : .loaded
         } catch {
-            loadingState = .loaded
-            loadMoreFailed = true
+            if reset {
+                loadingState = .error(error)
+                transientErrorMessage = MoroL10n.FavouritesVM.loadFailed
+            } else {
+                loadingState = .loaded
+                loadMoreFailed = true
+            }
         }
     }
 
     func removeFavourite(_ status: Status) async {
-        do {
-            _ = try await apiClient.unfavouriteStatus(id: status.displayStatus.id)
-            statuses.removeAll { $0.id == status.id }
-            AppFeedbackCenter.shared.showSuccess(MoroL10n.FavouritesVM.unfavourited)
-            transientErrorMessage = nil
-        } catch {
-            AppFeedbackCenter.shared.showError(MoroL10n.FavouritesVM.unfavouriteFailed)
-            transientErrorMessage = MoroL10n.FavouritesVM.unfavouriteFailedDetail
-        }
-    }
+        let target = status.displayStatus
+        let targetID = target.id
+        guard !removingIDs.contains(targetID) else { return }
+        guard let originalIndex = statuses.firstIndex(where: { $0.id == status.id || $0.displayStatus.id == targetID }) else { return }
+        let removedStatus = statuses[originalIndex]
+        let expectedCount = max(0, target.favouritesCount - 1)
 
-    private func load(reset: Bool) async {
+        removingIDs.insert(targetID)
+        removedDuringPaging.insert(targetID)
+        withAnimation(.snappy(duration: 0.25)) {
+            _ = statuses.remove(at: originalIndex)
+        }
+        AppFeedbackCenter.shared.showSuccess(MoroL10n.FavouritesVM.unfavourited, autoDismissAfter: 3.0)
+        defer { removingIDs.remove(targetID) }
+
         do {
-            let items = try await apiClient.fetchFavouritedStatuses(
-                maxID: nil,
-                sinceID: nil,
-                limit: pageSize
+            let result = try await apiClient.unfavouriteStatus(id: targetID)
+            try Task.checkCancellation()
+            let normalized = result.displayStatus.updating(
+                favouritesCount: result.displayStatus.favouritesCount == target.favouritesCount
+                    ? expectedCount
+                    : result.displayStatus.favouritesCount,
+                favourited: false
             )
-
-            if reset {
-                statuses = items
-            } else {
-                appendUnique(items)
-            }
-            currentMaxID = items.last?.id
-            hasMore = items.count >= pageSize
-            loadingState = .loaded
+            coordinator.publishUpdate(.post(normalized))
             transientErrorMessage = nil
         } catch {
-            loadingState = .error(error)
-            transientErrorMessage = MoroL10n.FavouritesVM.loadFailed
+            removedDuringPaging.remove(targetID)
+            if !statuses.contains(where: { $0.id == removedStatus.id || $0.displayStatus.id == targetID }) {
+                withAnimation(.snappy(duration: 0.25)) {
+                    statuses.insert(removedStatus, at: min(originalIndex, statuses.count))
+                }
+            }
+            transientErrorMessage = MoroL10n.FavouritesVM.unfavouriteFailedDetail
+            AppFeedbackCenter.shared.showError(MoroL10n.FavouritesVM.unfavouriteFailed)
         }
     }
 
-    private func appendUnique(_ newItems: [Status]) {
-        let existingIDs = Set(statuses.map(\.id))
-        let unique = newItems.filter { !existingIDs.contains($0.id) }
-        statuses.append(contentsOf: unique)
+    func removeStatus(id: String) {
+        removeLocal(id: id)
+    }
+
+    func votePoll(pollID: String, choices: [Int]) async -> Bool {
+        do {
+            let updatedPoll = try await apiClient.votePoll(pollID: pollID, choices: choices)
+            guard let owner = statuses.first(where: { $0.displayStatus.poll?.id == pollID }) else {
+                return false
+            }
+            let updated = owner.updating(poll: updatedPoll)
+            coordinator.publishUpdate(.post(updated))
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func removeLocal(id: String) {
+        removedDuringPaging.insert(id)
+        statuses.removeAll { $0.id == id || $0.displayStatus.id == id }
+    }
+
+    private func incorporate(_ update: UpdatedElement) {
+        switch update {
+        case .deletedPost(let id):
+            removeLocal(id: id)
+        case .post(let post):
+            if post.favourited { removedDuringPaging.remove(post.id) }
+            guard statuses.contains(where: { $0.displayStatus.id == post.id }) else { return }
+            if !post.favourited {
+                removeLocal(id: post.id)
+            } else {
+                statuses = statuses.map { $0.incorporatingDisplayStatusUpdate(post) }
+            }
+        default:
+            break
+        }
     }
 }

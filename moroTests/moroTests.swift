@@ -8588,6 +8588,8 @@ final class MockMastodonAPI: MastodonAPI {
     var fetchConversationsPageHandler: ((String?, Int) async throws -> ConversationsPage)?
     var fetchHomeTimelineHandler: ((String?, String?, Int) async throws -> [Status])?
     var fetchBookmarkedStatusesHandler: ((String?, String?, Int) async throws -> [Status])?
+    var fetchFavouritedPageHandler: ((String?, Int) async throws -> FavouritedStatusesPage)?
+    var fetchFavouritedStatusesHandler: ((String?, String?, Int) async throws -> [Status])?
     var fetchPublicTimelineHandler: ((Bool, String?, String?, String?, Int) async throws -> [Status])?
     var fetchAccountStatusesHandler:
         ((String, String?, String?, Int, Bool, Bool, Bool, Bool) async throws -> [Status])?
@@ -8598,6 +8600,9 @@ final class MockMastodonAPI: MastodonAPI {
     var fetchAccountFollowingCalls: [(id: String, maxID: String?, limit: Int)] = []
     var searchHandler: ((String, MastodonSearchType?, Bool, Int, Int?) async throws -> SearchResults)?
     var searchFollowedAccountsHandler: ((String, Int) async throws -> [Account])?
+    var fetchListsHandler: (() async throws -> [MastodonList])?
+    var createListHandler: ((String, MastodonList.RepliesPolicy?) async throws -> MastodonList)?
+    var deleteListHandler: ((String) async throws -> Void)?
     var listAccountsHandler: ((String, Int) async throws -> [Account])?
     var addListAccountsHandler: ((String, [String]) async throws -> Void)?
     var removeListAccountsHandler: ((String, [String]) async throws -> Void)?
@@ -9072,12 +9077,27 @@ final class MockMastodonAPI: MastodonAPI {
         }
         throw MockError.unimplemented
     }
+    func fetchFavouritedPage(maxID: String?, limit: Int) async throws -> FavouritedStatusesPage {
+        if let fetchFavouritedPageHandler {
+            return try await fetchFavouritedPageHandler(maxID, limit)
+        }
+        return FavouritedStatusesPage(
+            statuses: try await fetchFavouritedStatuses(maxID: maxID, sinceID: nil, limit: limit),
+            nextMaxID: nil
+        )
+    }
     func fetchFavouritedStatuses(maxID: String?, sinceID: String?, limit: Int) async throws
         -> [Status]
     {
+        if let fetchFavouritedStatusesHandler {
+            return try await fetchFavouritedStatusesHandler(maxID, sinceID, limit)
+        }
         throw MockError.unimplemented
     }
-    func fetchLists() async throws -> [MastodonList] { throw MockError.unimplemented }
+    func fetchLists() async throws -> [MastodonList] {
+        guard let fetchListsHandler else { throw MockError.unimplemented }
+        return try await fetchListsHandler()
+    }
     func searchFollowedAccounts(query: String, limit: Int) async throws -> [Account] {
         guard let searchFollowedAccountsHandler else { throw MockError.unimplemented }
         return try await searchFollowedAccountsHandler(query, limit)
@@ -9086,14 +9106,18 @@ final class MockMastodonAPI: MastodonAPI {
     func createList(title: String, repliesPolicy: MastodonList.RepliesPolicy?) async throws
         -> MastodonList
     {
-        throw MockError.unimplemented
+        guard let createListHandler else { throw MockError.unimplemented }
+        return try await createListHandler(title, repliesPolicy)
     }
     func updateList(id: String, title: String, repliesPolicy: MastodonList.RepliesPolicy?) async throws
         -> MastodonList
     {
         throw MockError.unimplemented
     }
-    func deleteList(id: String) async throws { throw MockError.unimplemented }
+    func deleteList(id: String) async throws {
+        guard let deleteListHandler else { throw MockError.unimplemented }
+        try await deleteListHandler(id)
+    }
     func fetchListAccounts(listID: String, maxID: String?, sinceID: String?, limit: Int) async throws
         -> [Account]
     {

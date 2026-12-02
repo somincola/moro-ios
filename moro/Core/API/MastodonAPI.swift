@@ -247,6 +247,7 @@ protocol MastodonAPI {
     func fetchBookmarkedPage(maxID: String?, limit: Int) async throws -> BookmarkedStatusesPage
     func fetchBookmarkedStatuses(maxID: String?, sinceID: String?, limit: Int) async throws
         -> [Status]
+    func fetchFavouritedPage(maxID: String?, limit: Int) async throws -> FavouritedStatusesPage
     func fetchFavouritedStatuses(maxID: String?, sinceID: String?, limit: Int) async throws
         -> [Status]
     func fetchLists() async throws -> [MastodonList]
@@ -587,6 +588,11 @@ struct StatusEngagementPage {
 }
 
 struct BookmarkedStatusesPage {
+    let statuses: [Status]
+    let nextMaxID: String?
+}
+
+struct FavouritedStatusesPage {
     let statuses: [Status]
     let nextMaxID: String?
 }

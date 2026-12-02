@@ -7,6 +7,7 @@ struct PostInteractionSheets: ViewModifier {
     let apiClient: MastodonAPI
     var composeAsSheet = false
     var onComposeDismiss: (() -> Void)?
+    var onConfirmDelete: ((Status, Bool) -> Void)?
     @EnvironmentObject private var appState: AppState
 
     func body(content: Content) -> some View {
@@ -57,6 +58,29 @@ struct PostInteractionSheets: ViewModifier {
                         }
                     )
                 }
+            }
+            .alert(MoroL10n.ComposeDrafts.deleteConfirmTitle, isPresented: Binding(
+                get: { onConfirmDelete != nil && actionSurface.deleteRequest != nil },
+                set: {
+                    if !$0 { actionSurface.clearDeleteRequest() }
+                }
+            )) {
+                Button(
+                    actionSurface.deleteRequest?.shouldRedraft == true
+                        ? MoroL10n.ComposeDrafts.deleteAndRedraftAction
+                        : MoroL10n.ComposeDrafts.deleteAction,
+                    role: .destructive
+                ) {
+                    if let request = actionSurface.deleteRequest {
+                        onConfirmDelete?(request.status, request.shouldRedraft)
+                    }
+                    actionSurface.clearDeleteRequest()
+                }
+                Button(MoroL10n.Common.cancel, role: .cancel) {
+                    actionSurface.clearDeleteRequest()
+                }
+            } message: {
+                Text(MoroL10n.ComposeDrafts.deleteConfirmMessage)
             }
             .sheet(item: $actionSurface.reportStatus) { status in
                 ReportView(

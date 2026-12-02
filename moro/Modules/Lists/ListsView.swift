@@ -2,11 +2,21 @@
 //  ListsView.swift
 //  moro
 //
-//  List management and list timeline entry page.
+//  List timeline switcher and list management page.
 //
 
 import SwiftUI
 import UIKit
+
+struct ListsRouteView: View {
+    @Environment(\.activeAccountKey) private var accountKey
+    let apiClient: MastodonAPI
+
+    var body: some View {
+        ListsView(apiClient: apiClient, accountKey: accountKey)
+            .id(accountKey)
+    }
+}
 
 struct ListsView: View {
     @Environment(\.moroTheme) private var theme
@@ -16,21 +26,27 @@ struct ListsView: View {
     @ObservedObject private var settings = AppSettings.shared
     private let apiClient: MastodonAPI
 
+    @State private var showManagementSheet = false
     @State private var showEditor = false
     @State private var editorDraft = ListEditorDraft.new
     @State private var createdListToOpen: MastodonList?
     /// iPhone Duo's inner display held landscape: the lists stay on the left and the open list
-    /// (or the editor) fills the right. Elsewhere a list pushes and the editor is a sheet.
+    /// (or the editor) fills the right. Elsewhere, scrollable tabs show the active list inline
+    /// and management lives in a top-right sheet.
     @State private var isWide = false
     @State private var selectedListID: String?
+    /// Visited list IDs kept alive in narrow mode so switching tabs preserves scroll position.
+    @State private var visitedListIDs: [String] = []
     /// Wide: the editor is open in the right column, with cancel and save in the system bar.
     @State private var isEditingInline = false
 
     private let listsColumnWidth: CGFloat = 360
 
-    init(apiClient: MastodonAPI) {
+    init(apiClient: MastodonAPI, accountKey: String = "") {
         self.apiClient = apiClient
-        _viewModel = StateObject(wrappedValue: ListsViewModel(apiClient: apiClient))
+        _viewModel = StateObject(
+            wrappedValue: ListsViewModel(apiClient: apiClient, accountKey: accountKey)
+        )
     }
 
     var body: some View {
@@ -38,7 +54,7 @@ struct ListsView: View {
             if isWide {
                 wideLayout
             } else {
-                contentList
+                narrowLayout
             }
         }
         .background(theme.colors.surfaceBase)
@@ -52,10 +68,10 @@ struct ListsView: View {
         .toolbar { toolbarContent }
         .task {
             await viewModel.loadInitial()
-            selectFirstListIfNeeded()
+            syncSelectionWithLists()
         }
         .onChange(of: viewModel.lists.map(\.id)) { _, _ in
-            selectFirstListIfNeeded()
+            syncSelectionWithLists()
         }
         .onChange(of: isWide) { _, wide in
             // Narrow again mid-edit: carry the draft over to the sheet.
@@ -63,10 +79,25 @@ struct ListsView: View {
                 isEditingInline = false
                 showEditor = true
             }
-            selectFirstListIfNeeded()
+            if wide, showManagementSheet {
+                showManagementSheet = false
+            }
+            syncSelectionWithLists()
         }
-        .refreshable {
-            await viewModel.refresh()
+        .sheet(isPresented: $showManagementSheet) {
+            ListsManagementSheet(
+                viewModel: viewModel,
+                apiClient: apiClient,
+                selectedListID: $selectedListID,
+                onSelectList: { list in
+                    selectList(id: list.id)
+                    showManagementSheet = false
+                },
+                onListDeleted: { deletedID in
+                    handleListDeleted(id: deletedID)
+                }
+            )
+            .environment(\.activeAccountKey, activeAccountKey)
         }
         .sheet(isPresented: $showEditor, onDismiss: openCreatedListMembers) {
             ListEditorSheet(
@@ -84,8 +115,8 @@ struct ListsView: View {
 
     // MARK: - Toolbar
 
-    /// In the system bar (iPhone Duo's side bar when held landscape): new list, or while the
-    /// editor is open beside the lists, cancel and save.
+    /// In the system bar: manage lists (narrow), new list (wide or narrow empty state),
+    /// or cancel and save while the inline wide editor is open.
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         if isWide && isEditingInline {
@@ -109,12 +140,21 @@ struct ListsView: View {
                 .disabled(!canSaveEditor)
                 .accessibilityIdentifier("lists.editor.save")
             }
-        } else {
+        } else if isWide || viewModel.lists.isEmpty {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(action: startNewList) {
                     Label(MoroL10n.Lists.newList, systemImage: "plus")
                 }
                 .accessibilityIdentifier("lists.new")
+            }
+        } else {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showManagementSheet = true
+                } label: {
+                    Label(MoroL10n.Lists.manage, systemImage: "slider.horizontal.3")
+                }
+                .accessibilityIdentifier("lists.manage")
             }
         }
     }
@@ -138,7 +178,7 @@ struct ListsView: View {
         viewModel.editorError = nil
         editorDraft = .from(list)
         if isWide {
-            selectedListID = list.id
+            selectList(id: list.id)
             withAnimation(.snappy(duration: 0.25)) { isEditingInline = true }
         } else {
             showEditor = true
@@ -149,10 +189,36 @@ struct ListsView: View {
         withAnimation(.snappy(duration: 0.25)) { isEditingInline = false }
     }
 
-    private func selectFirstListIfNeeded() {
-        guard isWide else { return }
-        if let selectedListID, viewModel.lists.contains(where: { $0.id == selectedListID }) { return }
-        selectedListID = viewModel.lists.first?.id
+    private func selectList(id: String) {
+        selectedListID = id
+        if !visitedListIDs.contains(id) {
+            visitedListIDs.append(id)
+        }
+    }
+
+    private func syncSelectionWithLists() {
+        let validIDs = Set(viewModel.lists.map(\.id))
+        visitedListIDs.removeAll { !validIDs.contains($0) }
+        if let selectedListID, validIDs.contains(selectedListID) {
+            if !visitedListIDs.contains(selectedListID) {
+                visitedListIDs.append(selectedListID)
+            }
+            return
+        }
+        if let firstID = viewModel.lists.first?.id {
+            selectList(id: firstID)
+        } else {
+            selectedListID = nil
+        }
+    }
+
+    private func handleListDeleted(id: String) {
+        settings.unpinTimelineList(id: id, accountKey: activeAccountKey)
+        visitedListIDs.removeAll { $0 == id }
+        if selectedListID == id {
+            selectedListID = nil
+        }
+        syncSelectionWithLists()
     }
 
     private var selectedList: MastodonList? {
@@ -192,10 +258,55 @@ struct ListsView: View {
         return .loaded
     }
 
+    /// Narrow layout: scrollable underline tab strip on top, selected list timeline below.
+    private var narrowLayout: some View {
+        VStack(spacing: 0) {
+            if let transientErrorMessage = viewModel.transientErrorMessage {
+                MoroInlineNoticeBanner(
+                    message: transientErrorMessage,
+                    tone: .error,
+                    actionTitle: MoroL10n.Lists.retry,
+                    action: { Task { await viewModel.refresh() } }
+                )
+                .padding(.horizontal, theme.spacing.contentHorizontalInset)
+                .padding(.vertical, theme.spacing.s)
+            }
+
+            MoroScrollableTabBar(
+                tabs: viewModel.lists.map(\.id),
+                selection: selectedListID,
+                title: { id in viewModel.lists.first { $0.id == id }?.title ?? "" },
+                accessibilityIdentifier: { "lists.tab.\($0)" },
+                onSelect: { selectList(id: $0) }
+            )
+
+            ZStack {
+                ForEach(visitedListIDs, id: \.self) { listID in
+                    if let list = viewModel.lists.first(where: { $0.id == listID }) {
+                        let isSelected = selectedListID == listID
+                        ListTimelineView(
+                            list: list,
+                            apiClient: apiClient,
+                            cacheClientID: activeAccountKey,
+                            setsNavigationTitle: false
+                        )
+                        .id(activeAccountKey + ":" + listID)
+                        .opacity(isSelected ? 1 : 0)
+                        .allowsHitTesting(isSelected)
+                        .accessibilityHidden(!isSelected)
+                        .zIndex(isSelected ? 1 : 0)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(theme.colors.surfaceBase)
+    }
+
     /// Lists on the left at a fixed width; the open list, or the editor, on the right.
     private var wideLayout: some View {
         HStack(spacing: 0) {
-            contentList
+            wideDirectoryList
                 .frame(width: listsColumnWidth)
             Rectangle()
                 .fill(theme.colors.borderSubtle)
@@ -212,8 +323,8 @@ struct ListsView: View {
             // No title row of its own: the left column's highlighted row already says what's
             // being made, and a white band over the grouped form read as a stray strip.
             ListEditorForm(draft: $editorDraft, isSaving: viewModel.isMutating, error: viewModel.editorError)
-            .transition(.opacity)
-            .accessibilityIdentifier("lists.editor.inline")
+                .transition(.opacity)
+                .accessibilityIdentifier("lists.editor.inline")
         } else if let list = selectedList {
             VStack(spacing: 0) {
                 columnHeader(list)
@@ -237,7 +348,7 @@ struct ListsView: View {
                     .foregroundStyle(theme.colors.textPrimary)
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
-                Text(repliesPolicyLabel(for: list.repliesPolicy))
+                Text(ListRowHelpers.repliesPolicyLabel(for: list.repliesPolicy))
                     .font(theme.typography.caption)
                     .foregroundStyle(theme.colors.textSecondary)
                     .lineLimit(1)
@@ -252,100 +363,82 @@ struct ListsView: View {
     }
 
     @ViewBuilder
-    private var contentList: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                if let transientErrorMessage = viewModel.transientErrorMessage {
-                    MoroInlineNoticeBanner(
-                        message: transientErrorMessage,
-                        tone: .error,
-                        actionTitle: MoroL10n.Lists.retry,
-                        action: { Task { await viewModel.refresh() } }
-                    )
-                    .padding(.horizontal, theme.spacing.contentHorizontalInset)
-                    .padding(.vertical, theme.spacing.s)
-                }
-
-                // Creating beside the lists: where the new list will land, so the left
-                // column says what's happening even before there are any lists.
-                if isWide, isEditingInline, !editorDraft.isEditing {
-                    draftRow
-                    MoroDivider(leadingInset: theme.spacing.contentHorizontalInset + 44)
-                }
-
-                ForEach(viewModel.lists) { list in
-                    listEntry(list)
-                    MoroDivider(leadingInset: theme.spacing.contentHorizontalInset + 44)
-                }
+    private var wideDirectoryList: some View {
+        List {
+            if let transientErrorMessage = viewModel.transientErrorMessage {
+                MoroInlineNoticeBanner(
+                    message: transientErrorMessage,
+                    tone: .error,
+                    actionTitle: MoroL10n.Lists.retry,
+                    action: { Task { await viewModel.refresh() } }
+                )
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(
+                    top: theme.spacing.s,
+                    leading: theme.spacing.contentHorizontalInset,
+                    bottom: theme.spacing.s,
+                    trailing: theme.spacing.contentHorizontalInset
+                ))
+                .listRowBackground(theme.colors.surfaceBase)
             }
-            .moroReadableColumn()
+
+            ForEach(viewModel.lists.indexed(), id: \.element.id) { index, list in
+                let isSelected = !isEditingInline && selectedListID == list.id
+                ListDirectoryRow(
+                    list: list,
+                    isSelected: isSelected,
+                    activeAccountKey: activeAccountKey,
+                    onSelect: {
+                        isEditingInline = false
+                        selectList(id: list.id)
+                    },
+                    onMembers: { router.navigate(to: .listMembers(list)) },
+                    onEdit: { startEditing(list) },
+                    onDelete: {
+                        Task {
+                            if await viewModel.deleteList(list) {
+                                handleListDeleted(id: list.id)
+                            }
+                        }
+                    }
+                )
+                .accessibilityAction(named: MoroL10n.ComposeReading.moveUp) {
+                    guard index > 0 else { return }
+                    viewModel.moveLists(from: IndexSet(integer: index), to: index - 1)
+                }
+                .accessibilityAction(named: MoroL10n.ComposeReading.moveDown) {
+                    guard index + 1 < viewModel.lists.count else { return }
+                    viewModel.moveLists(from: IndexSet(integer: index), to: index + 2)
+                }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(
+                    isSelected ? theme.colors.themeTint.opacity(0.10) : theme.colors.surfaceBase
+                )
+                .listRowSeparatorTint(theme.colors.borderSubtle)
+            }
+            .onMove { source, destination in
+                viewModel.moveLists(from: source, to: destination)
+            }
+
+            // Creating beside the lists: where the new list will land (at the end).
+            if isWide, isEditingInline, !editorDraft.isEditing {
+                draftRow
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(theme.colors.themeTint.opacity(0.10))
+                    .listRowSeparatorTint(theme.colors.borderSubtle)
+            }
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .background(theme.colors.surfaceBase)
-    }
-
-    /// Wide, a row selects the list for the right column; otherwise it pushes the list.
-    @ViewBuilder
-    private func listEntry(_ list: MastodonList) -> some View {
-        Group {
-            if isWide {
-                Button {
-                    isEditingInline = false
-                    selectedListID = list.id
-                } label: {
-                    listRow(list, isSelected: !isEditingInline && selectedListID == list.id)
-                }
-                .buttonStyle(.plain)
-            } else {
-                Button {
-                    router.navigate(to: .listTimeline(list, accountKey: activeAccountKey))
-                } label: {
-                    listRow(list, isSelected: false)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .contextMenu { listActions(list) }
-        .accessibilityIdentifier("lists.row.\(list.id)")
-    }
-
-    @ViewBuilder
-    private func listActions(_ list: MastodonList) -> some View {
-        Button {
-            router.navigate(to: .listMembers(list))
-        } label: {
-            Label(MoroL10n.Lists.members, systemImage: "person.2")
-        }
-        Button {
-            startEditing(list)
-        } label: {
-            Label(MoroL10n.Lists.rename, systemImage: "pencil")
-        }
-        Divider()
-        Button(role: .destructive) {
-            Task {
-                if await viewModel.deleteList(list) {
-                    // A deleted list can't stay pinned to Home.
-                    settings.unpinTimelineList(id: list.id, accountKey: activeAccountKey)
-                    if selectedListID == list.id { selectedListID = nil }
-                    selectFirstListIfNeeded()
-                }
-            }
-        } label: {
-            Label(MoroL10n.Lists.delete, systemImage: "trash")
+        .refreshable {
+            await viewModel.refresh()
         }
     }
 
     private var draftRow: some View {
         let name = editorDraft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         return HStack(spacing: 12) {
-            Image(systemName: "plus")
-                .moroScaledFont(size: 15, weight: .semibold)
-                .foregroundStyle(theme.colors.themeTint)
-                .frame(width: 32, height: 32)
-                .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(theme.colors.themeTint.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                )
             VStack(alignment: .leading, spacing: 2) {
                 Text(name.isEmpty ? MoroL10n.Lists.newList : name)
                     .font(theme.typography.body.weight(.semibold))
@@ -361,111 +454,9 @@ struct ListsView: View {
         .padding(.horizontal, theme.spacing.contentHorizontalInset)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.colors.themeTint.opacity(0.10))
-        .transition(.opacity.combined(with: .move(edge: .top)))
+        .transition(.opacity.combined(with: .move(edge: .bottom)))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("lists.draftRow")
-    }
-
-    /// A flat row like the rest of Moro's lists: icon, name and reply rule, then pin and more.
-    @ViewBuilder
-    private func listRow(_ list: MastodonList, isSelected: Bool) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: "list.bullet")
-                .moroScaledFont(size: 15, weight: .semibold)
-                .foregroundStyle(theme.colors.themeTint)
-                .frame(width: 32, height: 32)
-                .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(theme.colors.themeTint.opacity(0.12))
-                )
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(list.title)
-                    .font(theme.typography.body.weight(.semibold))
-                    .foregroundStyle(theme.colors.textPrimary)
-                    .lineLimit(1)
-
-                Text(repliesPolicyLabel(for: list.repliesPolicy))
-                    .font(theme.typography.caption)
-                    .foregroundStyle(theme.colors.textSecondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: theme.spacing.s)
-
-            pinToHomeButton(list)
-
-            Menu {
-                listActions(list)
-            } label: {
-                Image(systemName: "ellipsis")
-                    .moroScaledFont(size: 14, weight: .semibold)
-                    .foregroundStyle(theme.colors.textTertiary)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(MoroL10n.StatusAction.more)
-            .accessibilityIdentifier("lists.more.\(list.id)")
-
-            if !isWide {
-                Image(systemName: "chevron.right")
-                    .moroScaledFont(size: 11, weight: .semibold)
-                    .foregroundStyle(theme.colors.textTertiary)
-            }
-        }
-        .padding(.horizontal, theme.spacing.contentHorizontalInset)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isSelected ? theme.colors.themeTint.opacity(0.10) : Color.clear)
-        .contentShape(Rectangle())
-    }
-
-    /// Pin/unpin this list into the home timeline switcher.
-    @ViewBuilder
-    private func pinToHomeButton(_ list: MastodonList) -> some View {
-        let isPinned = settings.isTimelineListPinned(list.id, accountKey: activeAccountKey)
-
-        Button {
-            handlePinTap(list, isPinned: isPinned)
-        } label: {
-            Image(systemName: isPinned ? "pin.fill" : "pin")
-                .moroScaledFont(size: 13, weight: .semibold)
-                .foregroundStyle(
-                    isPinned ? theme.colors.themeTint : theme.colors.textTertiary
-                )
-                .frame(width: 32, height: 32)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(
-            isPinned ? MoroL10n.PinnedTimeline.unpin : MoroL10n.PinnedTimeline.pin
-        )
-    }
-
-    private func handlePinTap(_ list: MastodonList, isPinned: Bool) {
-        if isPinned {
-            settings.unpinTimelineList(id: list.id, accountKey: activeAccountKey)
-            AppFeedbackCenter.shared.showSuccess(MoroL10n.PinnedTimeline.unpinned)
-        } else {
-            settings.pinTimelineList(
-                id: list.id, title: list.title, accountKey: activeAccountKey)
-            AppFeedbackCenter.shared.showSuccess(MoroL10n.PinnedTimeline.pinned)
-        }
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-    }
-
-    private func repliesPolicyLabel(for policy: MastodonList.RepliesPolicy?) -> String {
-        switch policy {
-        case .some(.followed):
-            return MoroL10n.Lists.replyPolicyFollowed
-        case .some(.list):
-            return MoroL10n.Lists.replyPolicyList
-        case .some(.none):
-            return MoroL10n.Lists.replyPolicyNone
-        case nil:
-            return MoroL10n.Lists.replyPolicyDefault
-        }
     }
 
     private func saveEditor() async {
@@ -479,7 +470,7 @@ struct ListsView: View {
         } else {
             guard let created = await viewModel.createList(title: title, repliesPolicy: editorDraft.repliesPolicy)
             else { return }
-            selectedListID = created.id
+            selectList(id: created.id)
             createdListToOpen = created
         }
 
@@ -498,6 +489,292 @@ struct ListsView: View {
         router.navigate(to: .listMembers(list))
     }
 }
+
+// MARK: - Management Sheet (Narrow Mode)
+
+private struct ListsManagementSheet: View {
+    @ObservedObject var viewModel: ListsViewModel
+    let apiClient: MastodonAPI
+    @Binding var selectedListID: String?
+    let onSelectList: (MastodonList) -> Void
+    let onListDeleted: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.moroTheme) private var theme
+    @Environment(\.activeAccountKey) private var activeAccountKey
+    @ObservedObject private var settings = AppSettings.shared
+
+    @State private var path: [MastodonList] = []
+    @State private var showEditor = false
+    @State private var editorDraft = ListEditorDraft.new
+    @State private var createdListToOpen: MastodonList?
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            Group {
+                if viewModel.lists.isEmpty {
+                    EmptyStateView(
+                        spec: EmptyStateSpec(
+                            icon: "list.bullet.rectangle",
+                            title: MoroL10n.Lists.emptyTitle,
+                            message: MoroL10n.Lists.emptyMessage,
+                            actionTitle: MoroL10n.Lists.newList,
+                            action: startNewList,
+                            actionProminent: true
+                        )
+                    )
+                } else {
+                    List {
+                        if let transientErrorMessage = viewModel.transientErrorMessage {
+                            MoroInlineNoticeBanner(
+                                message: transientErrorMessage,
+                                tone: .error,
+                                actionTitle: MoroL10n.Lists.retry,
+                                action: { Task { await viewModel.refresh() } }
+                            )
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(
+                                top: theme.spacing.s,
+                                leading: theme.spacing.contentHorizontalInset,
+                                bottom: theme.spacing.s,
+                                trailing: theme.spacing.contentHorizontalInset
+                            ))
+                            .listRowBackground(theme.colors.surfaceBase)
+                        }
+
+                        ForEach(viewModel.lists.indexed(), id: \.element.id) { index, list in
+                            let isSelected = selectedListID == list.id
+                            ListDirectoryRow(
+                                list: list,
+                                isSelected: isSelected,
+                                activeAccountKey: activeAccountKey,
+                                onSelect: { onSelectList(list) },
+                                onMembers: { path.append(list) },
+                                onEdit: { startEditing(list) },
+                                onDelete: {
+                                    Task {
+                                        if await viewModel.deleteList(list) {
+                                            onListDeleted(list.id)
+                                        }
+                                    }
+                                }
+                            )
+                            .accessibilityAction(named: MoroL10n.ComposeReading.moveUp) {
+                                guard index > 0 else { return }
+                                viewModel.moveLists(from: IndexSet(integer: index), to: index - 1)
+                            }
+                            .accessibilityAction(named: MoroL10n.ComposeReading.moveDown) {
+                                guard index + 1 < viewModel.lists.count else { return }
+                                viewModel.moveLists(from: IndexSet(integer: index), to: index + 2)
+                            }
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(
+                                isSelected ? theme.colors.themeTint.opacity(0.10) : theme.colors.surfaceBase
+                            )
+                            .listRowSeparatorTint(theme.colors.borderSubtle)
+                        }
+                        .onMove { source, destination in
+                            viewModel.moveLists(from: source, to: destination)
+                        }
+                    }
+                    .listStyle(.plain)
+                    .moroReadableListMargins()
+                    .scrollContentBackground(.hidden)
+                    .background(theme.colors.surfaceBase)
+                    .refreshable {
+                        await viewModel.refresh()
+                    }
+                }
+            }
+            .background(theme.colors.surfaceBase)
+            .navigationTitle(MoroL10n.Lists.manage)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    MoroToolbarButton(MoroL10n.Common.close, kind: .close) {
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: startNewList) {
+                        Label(MoroL10n.Lists.newList, systemImage: "plus")
+                    }
+                    .accessibilityIdentifier("lists.new")
+                }
+            }
+            .navigationDestination(for: MastodonList.self) { list in
+                ListMembersView(list: list, apiClient: apiClient)
+            }
+        }
+        .sheet(isPresented: $showEditor, onDismiss: openCreatedListMembers) {
+            ListEditorSheet(
+                draft: $editorDraft,
+                viewModel: viewModel,
+                onCancel: { showEditor = false },
+                onSave: { await saveEditor() }
+            )
+        }
+    }
+
+    private func startNewList() {
+        viewModel.editorError = nil
+        editorDraft = .new
+        showEditor = true
+    }
+
+    private func startEditing(_ list: MastodonList) {
+        viewModel.editorError = nil
+        editorDraft = .from(list)
+        showEditor = true
+    }
+
+    private func saveEditor() async {
+        let title = editorDraft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+
+        if let editingList = editorDraft.editingList {
+            guard await viewModel.updateList(editingList, title: title, repliesPolicy: editorDraft.repliesPolicy)
+            else { return }
+            settings.renamePinnedTimelineList(id: editingList.id, title: title, accountKey: activeAccountKey)
+        } else {
+            guard let created = await viewModel.createList(title: title, repliesPolicy: editorDraft.repliesPolicy)
+            else { return }
+            selectedListID = created.id
+            createdListToOpen = created
+        }
+
+        showEditor = false
+    }
+
+    private func openCreatedListMembers() {
+        guard let list = createdListToOpen else { return }
+        createdListToOpen = nil
+        path.append(list)
+    }
+}
+
+// MARK: - Shared Directory Row & Actions
+
+private enum ListRowHelpers {
+    static func repliesPolicyLabel(for policy: MastodonList.RepliesPolicy?) -> String {
+        switch policy {
+        case .some(.followed):
+            return MoroL10n.Lists.replyPolicyFollowed
+        case .some(.list):
+            return MoroL10n.Lists.replyPolicyList
+        case .some(.none):
+            return MoroL10n.Lists.replyPolicyNone
+        case nil:
+            return MoroL10n.Lists.replyPolicyDefault
+        }
+    }
+}
+
+private struct ListDirectoryActionsMenu: View {
+    let onMembers: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        Button(action: onMembers) {
+            Label(MoroL10n.Lists.members, systemImage: "person.2")
+        }
+        Button(action: onEdit) {
+            Label(MoroL10n.Lists.rename, systemImage: "pencil")
+        }
+        Divider()
+        Button(role: .destructive, action: onDelete) {
+            Label(MoroL10n.Lists.delete, systemImage: "trash")
+        }
+    }
+}
+
+private struct ListDirectoryRow: View {
+    @Environment(\.moroTheme) private var theme
+    @ObservedObject private var settings = AppSettings.shared
+
+    let list: MastodonList
+    let isSelected: Bool
+    let activeAccountKey: String
+    let onSelect: () -> Void
+    let onMembers: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        let isPinned = settings.isTimelineListPinned(list.id, accountKey: activeAccountKey)
+        HStack(spacing: 12) {
+            Button(action: onSelect) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(list.title)
+                        .font(theme.typography.body.weight(.semibold))
+                        .foregroundStyle(theme.colors.textPrimary)
+                        .lineLimit(1)
+
+                    Text(ListRowHelpers.repliesPolicyLabel(for: list.repliesPolicy))
+                        .font(theme.typography.caption)
+                        .foregroundStyle(theme.colors.textSecondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("lists.row.\(list.id)")
+
+            Button {
+                handlePinTap(isPinned: isPinned)
+            } label: {
+                Image(systemName: isPinned ? "pin.fill" : "pin")
+                    .moroScaledFont(size: 13, weight: .semibold)
+                    .foregroundStyle(
+                        isPinned ? theme.colors.themeTint : theme.colors.textTertiary
+                    )
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(
+                isPinned ? MoroL10n.PinnedTimeline.unpin : MoroL10n.PinnedTimeline.pin
+            )
+
+            Menu {
+                ListDirectoryActionsMenu(
+                    onMembers: onMembers,
+                    onEdit: onEdit,
+                    onDelete: onDelete
+                )
+            } label: {
+                Image(systemName: "ellipsis")
+                    .moroScaledFont(size: 14, weight: .semibold)
+                    .foregroundStyle(theme.colors.textTertiary)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(MoroL10n.StatusAction.more)
+            .accessibilityIdentifier("lists.more.\(list.id)")
+        }
+        .padding(.horizontal, theme.spacing.contentHorizontalInset)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func handlePinTap(isPinned: Bool) {
+        if isPinned {
+            settings.unpinTimelineList(id: list.id, accountKey: activeAccountKey)
+            AppFeedbackCenter.shared.showSuccess(MoroL10n.PinnedTimeline.unpinned)
+        } else {
+            settings.pinTimelineList(
+                id: list.id, title: list.title, accountKey: activeAccountKey)
+            AppFeedbackCenter.shared.showSuccess(MoroL10n.PinnedTimeline.pinned)
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+}
+
+// MARK: - List Editor
 
 private struct ListEditorDraft {
     var editingList: MastodonList?
@@ -667,7 +944,7 @@ private struct ListMembersButton: View {
     }
 }
 
-/// Titles the page only when it stands alone; beside the lists the page keeps its own title.
+/// Titles the page only when it stands alone; beside the lists or inside the tab host the page keeps its own title.
 private struct ListTimelineTitle: ViewModifier {
     let title: String?
 
@@ -682,13 +959,19 @@ private struct ListTimelineTitle: ViewModifier {
     }
 }
 
+// MARK: - List Timeline View
+
 struct ListTimelineView: View {
     private let apiClient: MastodonAPI
     let list: MastodonList
-    /// False beside the lists (iPhone Duo), where the page keeps the Lists title.
+    /// False inside ListsView (narrow tabs or iPhone Duo wide column), where the page keeps the Lists title.
     var setsNavigationTitle = true
     @StateObject private var viewModel: TimelineViewModel
+    @StateObject private var interactionService: PostInteractionService
+    @StateObject private var actionSurface = PostActionSurfaceCenter()
+    @StateObject private var postMenuActionCenter: PostMenuActionCenter
     @Environment(\.moroTheme) private var theme
+    @Environment(\.cacheManager) private var cacheManager
     @Environment(\.appRouter) private var router
     @EnvironmentObject private var appState: AppState
 
@@ -700,16 +983,32 @@ struct ListTimelineView: View {
         self.apiClient = apiClient
         self.setsNavigationTitle = setsNavigationTitle
         _viewModel = StateObject(
-            wrappedValue: TimelineViewModel(apiClient: apiClient, timelineType: .list(id: list.id, title: list.title),
-                timelineCache: timelineCache, cacheClientID: cacheClientID)
+            wrappedValue: TimelineViewModel(
+                apiClient: apiClient,
+                timelineType: .list(id: list.id, title: list.title),
+                timelineCache: timelineCache,
+                cacheClientID: cacheClientID
+            )
         )
+        _interactionService = StateObject(wrappedValue: PostInteractionService(apiClient: apiClient))
+        _postMenuActionCenter = StateObject(wrappedValue: PostMenuActionCenter(apiClient: apiClient))
     }
 
     var body: some View {
         ContentStateContainer(state: contentState) {
             timelineList
         }
-        .modifier(MediaPreviewActionSource(apiClient: apiClient))
+        .environment(\.mediaPreviewHandlers, handlers)
+        .modifier(
+            PostInteractionSheets(
+                actionSurface: actionSurface,
+                interactionService: interactionService,
+                apiClient: apiClient,
+                onConfirmDelete: { status, redraft in
+                    handlers.performDelete(status, redraft: redraft)
+                }
+            )
+        )
         .modifier(ListTimelineTitle(title: setsNavigationTitle ? list.title : nil))
         .toolbar {
             if setsNavigationTitle {
@@ -768,26 +1067,21 @@ struct ListTimelineView: View {
                 }
 
                 ForEach(viewModel.statuses.indexed(), id: \.element.id) { index, status in
-                    ListTimelineStatusRow(
+                    let isNearBottom = viewModel.statuses.count - index <= 3
+                    TimelinePostRow(
                         status: status,
-                        isOwnPost: PostMoreMenuPolicy.isOwnPost(status, currentUserID: appState.currentAccount?.id),
-                        onTapDetail: {
-                            router.navigate(to: .statusDetail(status.displayStatus))
-                        },
-                        onNavigate: { route in
-                            router.navigate(to: route)
-                        }
+                        threadContext: .none,
+                        translationAPIClient: apiClient,
+                        accountCache: cacheManager.accountCache,
+                        actions: buildPostActions(for: status)
                     )
+                    .onAppear {
+                        if isNearBottom {
+                            Task { await viewModel.loadMore() }
+                        }
+                    }
 
                     MoroDivider()
-
-                    if viewModel.statuses.count - index <= 3 {
-                        Color.clear
-                            .frame(height: 1)
-                            .onAppear {
-                                Task { await viewModel.loadMore() }
-                            }
-                    }
                 }
 
                 PaginationFooter(
@@ -802,31 +1096,25 @@ struct ListTimelineView: View {
             await viewModel.refresh()
         }
     }
-}
 
-private struct ListTimelineStatusRow: View {
-    let status: Status
-    let isOwnPost: Bool
-    let onTapDetail: () -> Void
-    let onNavigate: (Route) -> Void
+    private var handlers: PostInteractionHandlers {
+        PostInteractionHandlers(
+            interactionService: interactionService,
+            actionSurface: actionSurface,
+            postMenuActionCenter: postMenuActionCenter,
+            apiClient: apiClient,
+            appState: appState,
+            router: router,
+            onRemoveStatus: { id in viewModel.removeStatus(id: id) }
+        )
+    }
 
-    var body: some View {
-        let nav = PostNavigationActionCenter.handlers(
+    private func buildPostActions(for status: Status) -> PostActions {
+        handlers.buildPostActions(
             for: status,
-            detailStatus: status.displayStatus,
-            navigate: onNavigate
+            onPollVote: { pollID, choices in
+                await viewModel.votePoll(pollID: pollID, choices: choices)
+            }
         )
-
-        PostCard(
-            status: status,
-            actions: PostActions(
-                navigation: nav,
-                isOwnPost: isOwnPost
-            )
-        )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            onTapDetail()
-        }
     }
 }

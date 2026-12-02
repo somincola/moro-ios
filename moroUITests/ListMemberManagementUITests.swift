@@ -4,11 +4,19 @@ import XCTest
 final class ListMemberManagementUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    func testTimelineManagesMembersInPlaceWithSearchAndRowLevelRetry() {
+    func testListsTabDefaultsToFirstListAndManagesMembersInSheetWithSearchAndRowLevelRetry() {
         let app = openLists(simulateSlowAdd: true)
         defer { app.terminate() }
-        tap(app.buttons["lists.row.nav-list"])
-        tap(app.buttons["lists.timeline.members"])
+
+        // Opening Lists selects the first list tab directly.
+        XCTAssertTrue(app.buttons["lists.tab.nav-list"].waitForExistence(timeout: 8), app.debugDescription)
+
+        // Open Manage Lists sheet from top-right button, then open Members for nav-list.
+        tap(app.buttons["lists.manage"])
+        XCTAssertTrue(app.buttons["lists.row.nav-list"].waitForExistence(timeout: 5), app.debugDescription)
+        tap(app.buttons["lists.more.nav-list"])
+        tap(app.buttons["Members"])
+
         let title = "Members of Navigation list fixture"
         XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
         let search = app.textFields["listMembers.search"]
@@ -37,14 +45,19 @@ final class ListMemberManagementUITests: XCTestCase {
 
         tap(app.buttons["listMembers.clear"])
         tap(app.buttons["listMembers.remove.dm-push-author"])
-        XCTAssertTrue(app.staticTexts["This list has no members yet"].waitForExistence(timeout: 5))
-        tap(app.navigationBars.buttons.firstMatch)
-        XCTAssertTrue(app.navigationBars["Navigation list fixture"].waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            app.staticTexts["No members yet"].waitForExistence(timeout: 5),
+            app.debugDescription
+        )
+        tap(app.navigationBars[title].buttons.firstMatch)
+        XCTAssertTrue(app.navigationBars["Manage Lists"].waitForExistence(timeout: 5))
     }
 
-    func testCreationAndListMenuOpenTheSameMemberPage() {
+    func testCreationAndListMenuInManagementSheetOpenTheSameMemberPageAndSyncTabs() {
         let app = openLists()
         defer { app.terminate() }
+
+        tap(app.buttons["lists.manage"])
         tap(app.buttons["lists.new"])
         let name = app.textFields["lists.editor.name"]
         tap(name)
@@ -52,14 +65,18 @@ final class ListMemberManagementUITests: XCTestCase {
         tap(app.buttons["lists.editor.save"])
         XCTAssertTrue(app.navigationBars["Members of Book club"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.textFields["listMembers.search"].exists)
-        tap(app.navigationBars.buttons.firstMatch)
+        tap(app.navigationBars["Members of Book club"].buttons.firstMatch)
         XCTAssertTrue(app.buttons["lists.row.created-list"].waitForExistence(timeout: 5))
-        let original = app.buttons["lists.row.nav-list"]
-        original.press(forDuration: 0.7)
+
+        tap(app.buttons["lists.more.nav-list"])
         tap(app.buttons["Members"])
         XCTAssertTrue(app.navigationBars["Members of Navigation list fixture"].waitForExistence(timeout: 5))
-        tap(app.navigationBars.buttons.firstMatch)
-        XCTAssertTrue(app.navigationBars["Lists"].waitForExistence(timeout: 5))
+        tap(app.navigationBars["Members of Navigation list fixture"].buttons.firstMatch)
+        XCTAssertTrue(app.navigationBars["Manage Lists"].waitForExistence(timeout: 5))
+
+        // Tapping a row in Manage Lists selects it and dismisses the sheet back to the tabbed Lists view.
+        tap(app.buttons["lists.row.created-list"])
+        XCTAssertTrue(app.buttons["lists.tab.created-list"].waitForExistence(timeout: 5))
     }
 
     private func openLists(simulateSlowAdd: Bool = false) -> XCUIApplication {
