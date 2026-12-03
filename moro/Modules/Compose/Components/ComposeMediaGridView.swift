@@ -23,6 +23,7 @@ struct ComposeMediaGridView: View {
             gridLayout(for: attachments)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
+                .contentShape(RoundedRectangle(cornerRadius: 12))
                 .clipped()
         }
     }
@@ -171,44 +172,50 @@ private struct ComposeMediaTileView: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                // Image content
-                if attachment.type == "video", let previewImage = attachment.previewImage {
-                    Image(uiImage: previewImage)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geometry.size.width, height: geometry.size.height)
-                        .clipped()
-                } else if case .uploaded = attachment.uploadState, attachment.url.scheme != "temp" {
-                    CachedAsyncImage(url: attachment.previewURL ?? attachment.url) { image in
-                        image
+                // Non-interactive image layer: `.scaledToFill()` extends beyond the
+                // tile bounds and `.clipped()` only clips drawing, not SwiftUI hit-testing.
+                // Disabling hit-testing here prevents tall photos from stealing taps from
+                // the text editor directly above the media grid.
+                Group {
+                    if attachment.type == "video", let previewImage = attachment.previewImage {
+                        Image(uiImage: previewImage)
                             .resizable()
                             .scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height)
                             .clipped()
-                    } placeholder: {
-                        if let localPreview = attachment.previewImage {
-                            Image(uiImage: localPreview)
+                    } else if case .uploaded = attachment.uploadState, attachment.url.scheme != "temp" {
+                        CachedAsyncImage(url: attachment.previewURL ?? attachment.url) { image in
+                            image
                                 .resizable()
                                 .scaledToFill()
                                 .frame(width: geometry.size.width, height: geometry.size.height)
                                 .clipped()
-                        } else {
-                            placeholderView
+                        } placeholder: {
+                            if let localPreview = attachment.previewImage {
+                                Image(uiImage: localPreview)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: geometry.size.width, height: geometry.size.height)
+                                    .clipped()
+                            } else {
+                                placeholderView
+                            }
                         }
-                    }
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                } else if case .uploading = attachment.uploadState,
-                    let previewImage = attachment.previewImage
-                {
-                    Image(uiImage: previewImage)
-                        .resizable()
-                        .scaledToFill()
                         .frame(width: geometry.size.width, height: geometry.size.height)
-                        .clipped()
-                } else {
-                    // Show placeholder for uploading/failed states
-                    placeholderView
+                    } else if case .uploading = attachment.uploadState,
+                        let previewImage = attachment.previewImage
+                    {
+                        Image(uiImage: previewImage)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .clipped()
+                    } else {
+                        // Show placeholder for uploading/failed states
+                        placeholderView
+                    }
                 }
+                .allowsHitTesting(false)
                 
                 // Upload state overlay
                 uploadStateOverlay
@@ -224,6 +231,7 @@ private struct ComposeMediaTileView: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
+            .contentShape(Rectangle())
         }
     }
     
