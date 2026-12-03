@@ -6046,8 +6046,8 @@ struct moroTests {
         #expect(restoredViewModel.pollOptions == ["A", "B"])
         #expect(restoredViewModel.pollMultiple == true)
         #expect(restoredViewModel.selectedLanguageCode == "fr")
-        #expect(restoredViewModel.isSchedulingEnabled == false)
-        #expect(restoredViewModel.scheduledPublishDate == nil)
+        #expect(restoredViewModel.isSchedulingEnabled == true)
+        #expect(restoredViewModel.scheduledPublishDate != nil)
     }
 
     @Test @MainActor func composeDraftableContentIgnoresBlankNewPostText() async throws {
@@ -6766,7 +6766,7 @@ struct moroTests {
         #expect(capturedLanguage == "es")
     }
 
-    @Test @MainActor func composePublishIgnoresSchedulingStateWhileFeatureIsDisabled() async throws {
+    @Test @MainActor func composePublishSendsScheduledDateWhenSchedulingIsEnabled() async throws {
         let api = MockMastodonAPI()
         let feedCoordinator = FeedCoordinator.shared
         let scheduledDate = Date().addingTimeInterval(2 * 60 * 60)
@@ -6777,7 +6777,19 @@ struct moroTests {
 
         api.publishStatusResultHandler = { _, _, _, _, _, _, _, _, scheduledAt, _ in
             capturedScheduledAt = scheduledAt
-            return .posted(self.makeStatus(id: "posted-now"))
+            return .scheduled(
+                ScheduledStatus(
+                    id: "sched-1",
+                    scheduledAt: scheduledAt ?? scheduledDate,
+                    params: ScheduledStatus.Parameters(
+                        text: "hello future",
+                        spoilerText: nil,
+                        visibility: nil,
+                        inReplyToID: nil
+                    ),
+                    mediaAttachments: []
+                )
+            )
         }
 
         let viewModel = ComposeViewModel(
@@ -6792,16 +6804,16 @@ struct moroTests {
 
         let result = try await viewModel.publish()
 
-        guard case .posted(let status) = result else {
-            Issue.record("Expected immediate publish while scheduling is disabled")
+        guard case .scheduled(let scheduled) = result else {
+            Issue.record("Expected scheduled result when scheduling is enabled")
             return
         }
 
-        #expect(ComposeFeatureAvailability.scheduledPublishing == false)
-        #expect(viewModel.isScheduledPublishingActive == false)
-        #expect(capturedScheduledAt == nil)
-        #expect(status.id == "posted-now")
-        #expect(feedCoordinator.mostRecentUpdate != nil)
+        #expect(ComposeFeatureAvailability.scheduledPublishing == true)
+        #expect(viewModel.isScheduledPublishingActive == true)
+        #expect(capturedScheduledAt != nil)
+        #expect(scheduled.id == "sched-1")
+        #expect(feedCoordinator.mostRecentUpdate == nil)
     }
 
     @Test @MainActor func composeEditPublishesUpdatedStatusAndPreservesExistingMedia() async throws {
@@ -6874,17 +6886,17 @@ struct moroTests {
         #expect(publishedStatus.id == updatedStatus.id)
     }
 
-    @Test @MainActor func composeValidationIgnoresScheduledDateWhileFeatureIsDisabled() async throws {
+    @Test @MainActor func composeValidationRejectsScheduledDateTooSoon() async throws {
         let api = MockMastodonAPI()
         let viewModel = ComposeViewModel(context: .newPost, apiClient: api)
         viewModel.content = "hello"
         viewModel.isSchedulingEnabled = true
         viewModel.scheduledAt = Date().addingTimeInterval(60)
 
-        #expect(viewModel.isScheduledPublishingActive == false)
-        #expect(viewModel.scheduledPublishDate == nil)
-        #expect(viewModel.publishBlocker == nil)
-        #expect(viewModel.publishDisabledReason == nil)
+        #expect(viewModel.isScheduledPublishingActive == true)
+        #expect(viewModel.scheduledPublishDate != nil)
+        #expect(viewModel.publishBlocker == .scheduledDateTooSoon)
+        #expect(viewModel.publishDisabledReason != nil)
     }
 
     @Test @MainActor func composePublishRejectsPollWithMedia() async throws {

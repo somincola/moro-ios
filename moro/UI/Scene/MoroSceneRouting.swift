@@ -86,7 +86,8 @@ extension Route {
             )
 
         case .bookmarks, .favourites, .listTimeline, .scheduledStatuses, .profileConnections,
-            .lists, .listMembers, .savedSearches, .followedTopics:
+            .lists, .listMembers, .savedSearches, .followedTopics,
+            .remoteInstances, .remoteInstanceTimeline:
             return MoroSceneDescriptor(kind: .stream)
 
         case .editProfile:

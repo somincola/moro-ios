@@ -581,10 +581,10 @@ struct ComposeView: View {
         switch destination {
         case .preview:
             ComposePreviewSheet(viewModel: viewModel, autocomplete: autocomplete, account: appState.currentAccount)
-                .moroSheetSurface(detents: [.large])
+                .moroNavigationSheetSurface(detents: [.large])
         case .mediaOrder:
             ComposeMediaOrderSheet(viewModel: viewModel)
-                .moroSheetSurface(detents: [.large])
+                .moroNavigationSheetSurface(detents: [.large])
         case .drafts:
             ComposeDraftsSheet(
                 accountID: appState.currentAccount?.id,
@@ -604,6 +604,7 @@ struct ComposeView: View {
                 }
                 AppFeedbackCenter.shared.showInfo(MoroL10n.ComposeDrafts.restored)
             }
+            .moroNavigationSheetSurface(detents: [.large])
             .accessibilityIdentifier("compose.draftsSheet")
         case .camera:
             CameraView { image in
@@ -625,6 +626,7 @@ struct ComposeView: View {
                         self.destination = nil
                     }
                 )
+                .moroNavigationSheetSurface(detents: [.large])
             }
         case .language:
             NavigationStack {
@@ -635,9 +637,10 @@ struct ComposeView: View {
                     showsDismissButton: true
                 )
             }
+            .moroNavigationSheetSurface(detents: [.large])
         case .schedule:
             schedulePickerSheet
-                .moroSheetSurface(detents: [.large])
+                .moroNavigationSheetSurface(detents: [.large])
                 .accessibilityIdentifier("compose.scheduleSheet")
         case .photoLibrary, .fileImporter, .missingAltTextConfirmation, .discardConfirmation:
             EmptyView()
@@ -721,9 +724,11 @@ struct ComposeView: View {
             }
 
             textInputSection
+                .zIndex(1)
 
             if !viewModel.mediaAttachments.isEmpty {
                 mediaAttachmentsSection
+                    .zIndex(0)
             }
 
             if viewModel.isPollActive {
@@ -1210,17 +1215,32 @@ struct ComposeView: View {
                     .accessibilityLabel(Text(MoroL10n.Compose.toolbarDrafts))
                     .accessibilityIdentifier("compose.destination.drafts")
 
-                    if supportsScheduling, viewModel.isSchedulingEnabled {
-                        Button {
-                            openSchedulePicker()
-                        } label: {
-                            configurationChip(
-                                icon: "calendar.badge.clock",
-                                title: scheduledPublishSummary(for: viewModel.scheduledAt),
-                                isActive: true
-                            )
+                    if supportsScheduling {
+                        if viewModel.isSchedulingEnabled {
+                            Button {
+                                openSchedulePicker()
+                            } label: {
+                                configurationChip(
+                                    icon: "calendar.badge.clock",
+                                    title: scheduledPublishSummary(for: viewModel.scheduledAt),
+                                    isActive: true
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("compose.scheduleToggle")
+                        } else {
+                            Button {
+                                openSchedulePicker()
+                            } label: {
+                                toolbarIcon(
+                                    symbol: "calendar.badge.clock",
+                                    isActive: false,
+                                    isDisabled: false
+                                )
+                            }
+                            .accessibilityLabel(Text(MoroL10n.Compose.scheduleTitle))
+                            .accessibilityIdentifier("compose.scheduleToggle")
                         }
-                        .buttonStyle(.plain)
                     }
 
                     if supportsLanguageSelection {
@@ -1381,78 +1401,59 @@ struct ComposeView: View {
     @ViewBuilder
     private var schedulePickerSheet: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: theme.spacing.l) {
-                VStack(alignment: .leading, spacing: theme.spacing.xs) {
-                    Text(MoroL10n.Compose.scheduleTitle)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(theme.colors.textPrimary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: theme.spacing.l) {
+                    Text(scheduledPublishSummary(for: pendingScheduledDate))
+                        .font(theme.typography.body.weight(.medium))
+                        .foregroundStyle(theme.colors.themeTint)
 
-                    Text(viewModel.isSchedulingEnabled ? scheduledPublishSummary(for: pendingScheduledDate) : MoroL10n.Compose.schedulePublishNow)
-                        .font(theme.typography.body)
+                    DatePicker(
+                        MoroL10n.Compose.optionScheduleDate,
+                        selection: $pendingScheduledDate,
+                        in: viewModel.minimumScheduledDate...,
+                        displayedComponents: [.date, .hourAndMinute]
+                    )
+                    .datePickerStyle(.graphical)
+                    .tint(theme.colors.themeTint)
+
+                    Text(MoroL10n.Compose.minimumScheduleHint)
+                        .font(theme.typography.caption)
                         .foregroundStyle(theme.colors.textSecondary)
-                }
-
-                DatePicker(
-                    MoroL10n.Compose.optionScheduleDate,
-                    selection: $pendingScheduledDate,
-                    in: viewModel.minimumScheduledDate...,
-                    displayedComponents: [.date, .hourAndMinute]
-                )
-                .datePickerStyle(.graphical)
-                .tint(theme.colors.primary500)
-
-                Text(MoroL10n.Compose.minimumScheduleHint)
-                    .font(theme.typography.caption)
-                    .foregroundStyle(theme.colors.textSecondary)
-
-                Spacer(minLength: 0)
-
-                VStack(spacing: theme.spacing.s) {
-                    Button {
-                        applyScheduledDate()
-                    } label: {
-                        Text(MoroL10n.Compose.scheduleConfirm)
-                            .font(theme.typography.body)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(theme.colors.primaryForeground)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, theme.spacing.m)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(theme.colors.primary500)
-                            )
-                    }
-                    .buttonStyle(.plain)
 
                     if viewModel.isSchedulingEnabled {
-                        Button {
+                        Button(role: .destructive) {
                             clearScheduledDate()
                         } label: {
                             Text(MoroL10n.Compose.scheduleClear)
                                 .font(theme.typography.body)
-                                .foregroundStyle(theme.colors.error)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, theme.spacing.m)
+                                .padding(.vertical, theme.spacing.s)
                         }
                         .buttonStyle(.plain)
-                    } else {
-                        Button {
-                            destination = nil
-                        } label: {
-                            Text(MoroL10n.Common.cancel)
-                                .font(theme.typography.body)
-                                .foregroundStyle(theme.colors.textSecondary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, theme.spacing.m)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("compose.schedule.cancel")
+                        .foregroundStyle(theme.colors.error)
+                        .accessibilityIdentifier("compose.schedule.clear")
                     }
                 }
+                .padding(.horizontal, theme.spacing.contentHorizontalInset)
+                .padding(.vertical, theme.spacing.m)
             }
-            .padding(theme.spacing.l)
-            .background(theme.colors.background)
+            .background(theme.colors.surfaceBase)
+            .navigationTitle(MoroL10n.Compose.scheduleTitle)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    MoroToolbarButton(MoroL10n.Common.cancel, kind: .close) {
+                        destination = nil
+                    }
+                    .accessibilityIdentifier("compose.schedule.cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    MoroToolbarButton(MoroL10n.Compose.scheduleConfirm, kind: .confirm) {
+                        applyScheduledDate()
+                    }
+                    .accessibilityIdentifier("compose.schedule.confirm")
+                }
+            }
         }
     }
 
@@ -2275,9 +2276,11 @@ private struct ComposeTextViewRepresentable: UIViewRepresentable {
     func updateUIView(_ textView: ComposeUIKitTextView, context: Context) {
         context.coordinator.parent = self
         context.coordinator.updateFont(textView)
-        textView.isScrollEnabled = isExpanded
-        textView.alwaysBounceVertical = isExpanded
-        textView.showsVerticalScrollIndicator = isExpanded
+        if textView.isScrollEnabled != isExpanded {
+            textView.isScrollEnabled = isExpanded
+            textView.alwaysBounceVertical = isExpanded
+            textView.showsVerticalScrollIndicator = isExpanded
+        }
         if textView.text != text, textView.markedTextRange == nil {
             let preservedSelection = clampedRange(
                 textView.selectedRange,

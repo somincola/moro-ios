@@ -1840,9 +1840,11 @@ public enum MoroL10n {
         public static var refresh: String { text("scheduled.refresh") }
         public static var actionFailed: String { text("scheduled.actionFailed") }
         public static var cancel: String { text("scheduled.cancel") }
+        public static var reschedule: String { text("scheduled.reschedule") }
         public static var pending: String { text("scheduled.pending") }
 
         public static func mediaCount(_ count: Int) -> String { format("scheduled.mediaCount", Int64(count)) }
+        public static func queueSummary(_ count: Int) -> String { format("scheduled.queueSummary", Int64(count)) }
     }
 
     public enum Announcements {
@@ -2066,6 +2068,9 @@ public enum MoroL10n {
         public static var cancelled: String { text("scheduledVM.cancelled") }
         public static var cancelFailed: String { text("scheduledVM.cancelFailed") }
         public static var cancelFailedShort: String { text("scheduledVM.cancelFailedShort") }
+        public static var rescheduled: String { text("scheduledVM.rescheduled") }
+        public static var rescheduleFailed: String { text("scheduledVM.rescheduleFailed") }
+        public static var rescheduleFailedShort: String { text("scheduledVM.rescheduleFailedShort") }
         public static var loadFailed: String { text("scheduledVM.loadFailed") }
     }
 
@@ -2278,6 +2283,49 @@ public enum MoroL10n {
         public static var durationIndefinite: String { text("timedMute.duration.indefinite") }
         public static var hideNotifications: String { text("timedMute.hideNotifications") }
         public static var hideNotificationsFooter: String { text("timedMute.hideNotificationsFooter") }
+    }
+
+    public enum RemoteTimeline {
+        public static var title: String { text("remoteTimeline.title") }
+        public static var addTitle: String { text("remoteTimeline.addTitle") }
+        public static var addAction: String { text("remoteTimeline.addAction") }
+        public static var saveAction: String { text("remoteTimeline.saveAction") }
+        public static var removeAction: String { text("remoteTimeline.removeAction") }
+        public static var openInBrowser: String { text("remoteTimeline.openInBrowser") }
+        public static var localTimelineSubtitle: String { text("remoteTimeline.localTimelineSubtitle") }
+        public static var emptyTitle: String { text("remoteTimeline.emptyTitle") }
+        public static var emptyMessage: String { text("remoteTimeline.emptyMessage") }
+        public static var domainSection: String { text("remoteTimeline.domainSection") }
+        public static var domainPlaceholder: String { text("remoteTimeline.domainPlaceholder") }
+        public static var domainHint: String { text("remoteTimeline.domainHint") }
+        public static var suggestedSection: String { text("remoteTimeline.suggestedSection") }
+        public static var invalidDomain: String { text("remoteTimeline.invalidDomain") }
+        public static var unreachableError: String { text("remoteTimeline.unreachableError") }
+        public static var loadFailed: String { text("remoteTimeline.loadFailed") }
+        public static var timelineEmptyTitle: String { text("remoteTimeline.timelineEmptyTitle") }
+        public static var timelineEmptyMessage: String { text("remoteTimeline.timelineEmptyMessage") }
+        public static var resolveFailed: String { text("remoteTimeline.resolveFailed") }
+        public static var trendingFallbackNotice: String { text("remoteTimeline.trendingFallbackNotice") }
+
+        public static func added(_ domain: String) -> String { format("remoteTimeline.added", domain) }
+        public static func removed(_ domain: String) -> String { format("remoteTimeline.removed", domain) }
+    }
+
+    public enum CloudSync {
+        public static var title: String { text("cloudSync.title") }
+        public static var sectionTitle: String { text("cloudSync.sectionTitle") }
+        public static var enableToggle: String { text("cloudSync.enableToggle") }
+        public static var enableFooter: String { text("cloudSync.enableFooter") }
+        public static var syncNow: String { text("cloudSync.syncNow") }
+        public static var syncedToast: String { text("cloudSync.syncedToast") }
+        public static var notSyncedYet: String { text("cloudSync.notSyncedYet") }
+        public static var scopeSectionTitle: String { text("cloudSync.scopeSectionTitle") }
+        public static var scopeAppearance: String { text("cloudSync.scopeAppearance") }
+        public static var scopeReading: String { text("cloudSync.scopeReading") }
+        public static var scopeLists: String { text("cloudSync.scopeLists") }
+        public static var scopeRemoteInstances: String { text("cloudSync.scopeRemoteInstances") }
+
+        public static func lastSynced(_ time: String) -> String { format("cloudSync.lastSynced", time) }
     }
 
     public enum PostHeader {

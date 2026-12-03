@@ -75,6 +75,7 @@ enum MastodonEndpoint {
     case postStatus
     case editStatus(id: String)
     case scheduledStatuses(maxID: String?, sinceID: String?, limit: Int)
+    case updateScheduledStatus(id: String)
     case cancelScheduledStatus(id: String)
     case notifications(
         maxID: String?,
@@ -83,6 +84,14 @@ enum MastodonEndpoint {
         types: [String],
         supportedTypes: [String]
     )
+    case groupedNotifications(
+        maxID: String?,
+        sinceID: String?,
+        limit: Int,
+        types: [String],
+        groupedTypes: [String]
+    )
+    case groupedNotificationAccounts(groupKey: String)
     case notificationUnreadCount
     case notification(id: String)
     case notificationPolicy
@@ -165,7 +174,7 @@ enum MastodonEndpoint {
             .updateNotificationPolicy:
             return "PATCH"
         case .updateFilter, .updatePushSubscription, .updateFilterKeyword, .updateList,
-            .addAnnouncementReaction, .editStatus:
+            .addAnnouncementReaction, .editStatus, .updateScheduledStatus:
             return "PUT"
         case .deleteStatus, .deleteConversation, .deleteProfileAvatar, .deleteProfileHeader,
             .cancelScheduledStatus:
@@ -297,10 +306,15 @@ enum MastodonEndpoint {
             return "/api/v1/statuses/\(id)"
         case .scheduledStatuses:
             return "/api/v1/scheduled_statuses"
-        case .cancelScheduledStatus(let id):
+        case .updateScheduledStatus(let id), .cancelScheduledStatus(let id):
             return "/api/v1/scheduled_statuses/\(id)"
         case .notifications:
             return "/api/v1/notifications"
+        case .groupedNotifications:
+            return "/api/v2/notifications"
+        case .groupedNotificationAccounts(let groupKey):
+            let encoded = groupKey.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? groupKey
+            return "/api/v2/notifications/\(encoded)/accounts"
         case .notification(let id):
             return "/api/v1/notifications/\(id)"
         case .notificationUnreadCount:
@@ -481,6 +495,17 @@ enum MastodonEndpoint {
             ].compactMap { $0 }
                 + types.map { URLQueryItem(name: "types[]", value: $0) }
                 + supportedTypes.map { URLQueryItem(name: "supported_types[]", value: $0) }
+        case .groupedNotifications(let maxID, let sinceID, let limit, let types, let groupedTypes):
+            return [
+                maxID.map { URLQueryItem(name: "max_id", value: $0) },
+                sinceID.map { URLQueryItem(name: "since_id", value: $0) },
+                URLQueryItem(name: "limit", value: "\(limit)"),
+                URLQueryItem(name: "expand_accounts", value: "full"),
+            ].compactMap { $0 }
+                + types.map { URLQueryItem(name: "types[]", value: $0) }
+                + groupedTypes.map { URLQueryItem(name: "grouped_types[]", value: $0) }
+        case .groupedNotificationAccounts:
+            return nil
         case .notificationUnreadCount:
             return nil
         case .notificationRequests(let maxID, let limit):

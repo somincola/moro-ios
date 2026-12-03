@@ -24,11 +24,14 @@ struct MoroApp: App {
         #endif
         StorageManagementStore.configureImageCache()
         MoroTips.configure()
+        let processInfo = ProcessInfo.processInfo
+        if processInfo.environment["UITEST_ISOLATED_DEFAULTS"] != "1" {
+            CloudSettingsSync.shared.start()
+        }
         let appState = AppState()
         let interceptor = AuthInterceptor(tokenProvider: appState)
         let client = MastodonClient(authInterceptor: interceptor)
         _coordinator = StateObject(wrappedValue: AppCoordinator(appState: appState, apiClient: client))
-        let processInfo = ProcessInfo.processInfo
         if processInfo.arguments.contains("UITEST_DISABLE_ANIMATIONS")
             || processInfo.environment["UITEST_DISABLE_ANIMATIONS"] == "1"
         {

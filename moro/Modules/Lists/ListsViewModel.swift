@@ -187,5 +187,8 @@ final class ListsViewModel: ObservableObject {
     private func persistCurrentOrder() {
         guard let orderKey else { return }
         defaults.set(lists.map(\.id), forKey: orderKey)
+        if defaults === UserDefaults.standard {
+            NotificationCenter.default.post(name: CloudSettingsSync.listOrderDidChangeNotification, object: nil)
+        }
     }
 }

@@ -93,7 +93,7 @@ final class NavigationCustomizationUITests: XCTestCase {
         XCTAssertTrue(drawerExplore.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["drawer.tab.lists"].exists)
         XCTAssertTrue(app.buttons["drawer.settings"].exists)
-        XCTAssertFalse(app.buttons["drawer.scheduled"].exists)
+        XCTAssertTrue(app.buttons["drawer.scheduled"].exists)
         let pinnedDrawerShot = XCTAttachment(screenshot: app.screenshot())
         pinnedDrawerShot.name = "drawer-settings-and-lists-pinned"
         pinnedDrawerShot.lifetime = .keepAlways

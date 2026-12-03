@@ -16,6 +16,7 @@ struct SettingsView: View {
 
     let apiClient: MastodonAPI?
     @ObservedObject private var storage = StorageManagementStore.shared
+    @ObservedObject private var settings = AppSettings.shared
     @ScaledMetric(relativeTo: .body) private var iconColumnWidth = Metrics.iconColumnWidth
 
     private enum Metrics {
@@ -125,6 +126,19 @@ struct SettingsView: View {
         .listSectionSeparatorTint(theme.colors.divider)
 
         Section {
+            NavigationLink {
+                CloudSyncSettingsView()
+            } label: {
+                settingsRow(
+                    MoroL10n.CloudSync.title,
+                    icon: "icloud",
+                    value: settings.iCloudSyncEnabled
+                        ? MoroL10n.SettingsSwitch.on
+                        : MoroL10n.SettingsSwitch.off
+                )
+            }
+            .accessibilityIdentifier("settings.cloudSync")
+
             NavigationLink {
                 StorageSettingsView()
             } label: {

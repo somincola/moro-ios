@@ -91,6 +91,9 @@ struct TimelineSwitcher: View {
     var style: Style = .header
     var onManageLists: (() -> Void)?
     var onManageTopics: (() -> Void)?
+    var remoteInstances: [String] = []
+    var onOpenRemoteInstance: ((String) -> Void)?
+    var onManageRemoteInstances: (() -> Void)?
     @Environment(\.moroTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -113,18 +116,37 @@ struct TimelineSwitcher: View {
                 }
             }
 
-            if let onManageLists {
+            if !remoteInstances.isEmpty, let onOpenRemoteInstance {
                 Divider()
-
-                Button(action: onManageLists) {
-                    Label(MoroL10n.Navigation.lists, systemImage: "list.bullet.rectangle.portrait")
+                ForEach(remoteInstances, id: \.self) { domain in
+                    Button {
+                        onOpenRemoteInstance(domain)
+                    } label: {
+                        Label(domain, systemImage: "globe.americas")
+                    }
                 }
             }
-            if let onManageTopics {
-                Button(action: onManageTopics) {
-                    Label(MoroL10n.Topics.title, systemImage: "number")
+
+            if onManageLists != nil || onManageTopics != nil || onManageRemoteInstances != nil {
+                Divider()
+
+                if let onManageLists {
+                    Button(action: onManageLists) {
+                        Label(MoroL10n.Navigation.lists, systemImage: "list.bullet.rectangle.portrait")
+                    }
                 }
-                .accessibilityIdentifier("topics.menu")
+                if let onManageTopics {
+                    Button(action: onManageTopics) {
+                        Label(MoroL10n.Topics.title, systemImage: "number")
+                    }
+                    .accessibilityIdentifier("topics.menu")
+                }
+                if let onManageRemoteInstances {
+                    Button(action: onManageRemoteInstances) {
+                        Label(MoroL10n.RemoteTimeline.title, systemImage: "globe.americas")
+                    }
+                    .accessibilityIdentifier("remoteInstances.menu")
+                }
             }
         } label: {
             if style == .toolbar {

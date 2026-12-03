@@ -52,6 +52,15 @@ struct PostingSettingsView: View {
             }
 
             Section {
+                if let apiClient {
+                    NavigationLink {
+                        ScheduledStatusesView(apiClient: apiClient)
+                    } label: {
+                        Label(MoroL10n.Scheduled.title, systemImage: "calendar.badge.clock")
+                    }
+                    .accessibilityIdentifier("settings.scheduledStatuses")
+                }
+
                 NavigationLink {
                     if let domain {
                         EmojiManagementView(domain: domain, apiClient: apiClient)

@@ -85,6 +85,12 @@ final class AppSettings: ObservableObject {
         // Pinned Timelines
         static let pinnedTimelineListsByAccount = "pinnedTimelineListsByAccount"
 
+        // Remote Instances
+        static let savedRemoteInstances = "savedRemoteInstances"
+
+        // iCloud Sync
+        static let iCloudSyncEnabled = "iCloudSyncEnabled"
+
         // Density
         static let timelineDensity = "timelineDensity"
     }
@@ -809,6 +815,46 @@ final class AppSettings: ObservableObject {
         pinnedTimelineListsByAccount[accountKey] = items
     }
 
+    func replacePinnedTimelineListsByAccount(_ map: [String: [PinnedTimelineList]]) {
+        pinnedTimelineListsByAccount = map
+    }
+
+    // MARK: - Remote Instances
+
+    @Published var savedRemoteInstances: [String] {
+        didSet {
+            userDefaults.set(savedRemoteInstances, forKey: Keys.savedRemoteInstances)
+        }
+    }
+
+    @discardableResult
+    func addRemoteInstance(_ rawDomain: String) -> String? {
+        guard let normalized = RemoteInstanceTimelineClient.normalizeDomain(rawDomain) else {
+            return nil
+        }
+        if !savedRemoteInstances.contains(normalized) {
+            savedRemoteInstances.append(normalized)
+        }
+        return normalized
+    }
+
+    func removeRemoteInstance(_ domain: String) {
+        let normalized = RemoteInstanceTimelineClient.normalizeDomain(domain) ?? domain.lowercased()
+        savedRemoteInstances.removeAll { $0 == normalized }
+    }
+
+    func moveRemoteInstances(from source: IndexSet, to destination: Int) {
+        savedRemoteInstances.move(fromOffsets: source, toOffset: destination)
+    }
+
+    // MARK: - iCloud Sync
+
+    @Published var iCloudSyncEnabled: Bool {
+        didSet {
+            userDefaults.set(iCloudSyncEnabled, forKey: Keys.iCloudSyncEnabled)
+        }
+    }
+
     // MARK: - Timeline Density
 
     /// Timeline row density: line spacing, avatar size, and row padding.
@@ -1004,6 +1050,22 @@ final class AppSettings: ObservableObject {
         } else {
             self.pinnedTimelineListsByAccount = [:]
         }
+
+        // Saved Remote Instances (default: none)
+        if let storedRemotes = userDefaults.stringArray(forKey: Keys.savedRemoteInstances) {
+            var seen: Set<String> = []
+            self.savedRemoteInstances = storedRemotes.compactMap {
+                guard let normalized = RemoteInstanceTimelineClient.normalizeDomain($0),
+                    seen.insert(normalized).inserted
+                else { return nil }
+                return normalized
+            }
+        } else {
+            self.savedRemoteInstances = []
+        }
+
+        // iCloud Sync (default: enabled)
+        self.iCloudSyncEnabled = userDefaults.object(forKey: Keys.iCloudSyncEnabled) as? Bool ?? true
 
         // Hidden appearance controls use stable defaults until product tuning returns.
         self.timelineDensity = Self.defaultTimelineDensity

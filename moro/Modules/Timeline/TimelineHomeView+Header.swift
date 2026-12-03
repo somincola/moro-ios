@@ -137,7 +137,12 @@ extension TimelineHomeView {
             onManageLists: navigationPolicy.showsTimelineSwitcherListsShortcut
                 ? { router.navigate(to: .lists) }
                 : nil,
-            onManageTopics: { router.navigate(to: .followedTopics) }
+            onManageTopics: { router.navigate(to: .followedTopics) },
+            remoteInstances: settings.savedRemoteInstances,
+            onOpenRemoteInstance: { domain in
+                router.navigate(to: .remoteInstanceTimeline(domain: domain))
+            },
+            onManageRemoteInstances: { router.navigate(to: .remoteInstances) }
         )
     }
 
