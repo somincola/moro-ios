@@ -22,50 +22,33 @@ enum MainTab: String, Hashable, CaseIterable {
         NavigationTabLayout.requiredTabs.contains(self)
     }
 
-    var defaultIcon: String {
+    var symbol: MoroSymbol {
         switch self {
-        case .home: return "house"
-        case .explore: return "magnifyingglass"
-        case .inbox: return "bell"
-        case .me: return "person"
-        case .lists: return "list.bullet.rectangle.portrait"
-        case .bookmarks: return "bookmark"
-        case .favourites: return "heart"
-        case .settings: return "gearshape"
+        case .home: return .tabHome
+        case .explore: return .tabExplore
+        case .inbox: return .tabInbox
+        case .me: return .tabMe
+        case .lists: return .tabLists
+        case .bookmarks: return .tabBookmarks
+        case .favourites: return .tabFavourites
+        case .settings: return .tabSettings
         }
+    }
+
+    var defaultIcon: String {
+        MoroSystemIconPack.shared.systemName(for: symbol, active: false)
     }
 
     var defaultFilledIcon: String {
-        switch self {
-        case .home: return "house.fill"
-        case .explore: return "magnifyingglass"
-        case .inbox: return "bell.fill"
-        case .me: return "person.fill"
-        case .lists: return "list.bullet.rectangle.portrait.fill"
-        case .bookmarks: return "bookmark.fill"
-        case .favourites: return "heart.fill"
-        case .settings: return "gearshape.fill"
-        }
+        MoroSystemIconPack.shared.systemName(for: symbol, active: true)
     }
 
     var modernIcon: String {
-        switch self {
-        case .home: return "rectangle.stack"
-        case .explore: return "safari"
-        case .inbox: return "bell"
-        case .me: return "person.crop.circle"
-        case .lists, .bookmarks, .favourites, .settings: return defaultIcon
-        }
+        MoroModernIconPack.shared.systemName(for: symbol, active: false)
     }
 
     var modernFilledIcon: String {
-        switch self {
-        case .home: return "rectangle.stack.fill"
-        case .explore: return "safari.fill"
-        case .inbox: return "bell.fill"
-        case .me: return "person.crop.circle.fill"
-        case .lists, .bookmarks, .favourites, .settings: return defaultFilledIcon
-        }
+        MoroModernIconPack.shared.systemName(for: symbol, active: true)
     }
 
     var icon: String { defaultIcon }

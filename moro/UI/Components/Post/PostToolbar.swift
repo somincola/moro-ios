@@ -77,8 +77,8 @@ struct PostToolbar: View {
     private var replyButton: some View {
         AnimatedActionButton(
             role: .reply,
-            activeIcon: "arrowshape.turn.up.left.fill",
-            inactiveIcon: "arrowshape.turn.up.left",
+            activeIcon: theme.icons.systemName(for: .postReply, active: true),
+            inactiveIcon: theme.icons.systemName(for: .postReply, active: false),
             isActive: false,
             activeColor: theme.colors.primary500,
             inactiveColor: theme.colors.textSecondary,
@@ -95,8 +95,8 @@ struct PostToolbar: View {
         let canBoost = status.allowsReblogAction
         return AnimatedActionButton(
             role: .boost,
-            activeIcon: "arrow.2.squarepath",
-            inactiveIcon: "arrow.2.squarepath",
+            activeIcon: theme.icons.systemName(for: .postBoost, active: true),
+            inactiveIcon: theme.icons.systemName(for: .postBoost, active: false),
             isActive: status.reblogged,
             activeColor: theme.colors.boostActive,
             inactiveColor: canBoost ? theme.colors.textSecondary : theme.colors.textTertiary,
@@ -112,8 +112,8 @@ struct PostToolbar: View {
     private var likeButton: some View {
         AnimatedActionButton(
             role: .like,
-            activeIcon: "heart.fill",
-            inactiveIcon: "heart",
+            activeIcon: theme.icons.systemName(for: .postLike, active: true),
+            inactiveIcon: theme.icons.systemName(for: .postLike, active: false),
             isActive: status.favourited,
             activeColor: theme.colors.error,
             inactiveColor: theme.colors.textSecondary,
@@ -129,8 +129,8 @@ struct PostToolbar: View {
     private var bookmarkButton: some View {
         AnimatedActionButton(
             role: .bookmark,
-            activeIcon: "bookmark.fill",
-            inactiveIcon: "bookmark",
+            activeIcon: theme.icons.systemName(for: .postBookmark, active: true),
+            inactiveIcon: theme.icons.systemName(for: .postBookmark, active: false),
             isActive: status.bookmarked,
             activeColor: theme.colors.bookmarkActive,
             inactiveColor: theme.colors.textSecondary,
