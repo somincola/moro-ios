@@ -10,6 +10,36 @@ Source history in this repository begins with the 1.0.2 commercial baseline. Ver
 
 [Latest release / 最新版本](https://github.com/somincola/moro-ios/releases/latest) · [All releases / 全部 Releases](https://github.com/somincola/moro-ios/releases) · [App Store](https://apps.apple.com/app/id6776115614)
 
+## 1.8.0
+
+App Store build / 构建号：**56**。
+
+[Release](https://github.com/somincola/moro-ios/releases/tag/v1.8.0) · [Source / 源码](https://github.com/somincola/moro-ios/tree/v1.8.0)
+
+### 中文
+
+新增 iCloud 同步，跨设备同步偏好与列表顺序。
+
+支持通知分组，自动聚合同类喜欢、转发与关注。
+
+新增远程实例时间线，可浏览他站动态并直接互动。
+
+定时发布回归，支持预约发帖及随时改期或取消。
+
+统一优化弹窗与按钮手感，修复带图无法切光标问题。
+
+### English
+
+iCloud Sync keeps your preferences and list order in sync across devices.
+
+Grouped notifications automatically combine similar likes, boosts, and follows.
+
+Remote instance timelines let you browse other servers and interact right away.
+
+Scheduled posts are back—schedule, reschedule, or cancel anytime.
+
+Refined sheets and button feel, plus fixed cursor tapping with attached photos.
+
 ## 1.7.0
 
 App Store build / 构建号：**55**。
