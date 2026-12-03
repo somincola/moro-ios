@@ -63,7 +63,7 @@ struct FeedbackView: View {
                             currentUserID: appState.currentAccount?.id, initialDraft: draft,
                             onDismiss: { self.draft = nil })
                     .environmentObject(appState)
-                    .moroSheetSurface(detents: [.large], cornerRadius: 20)
+                    .moroNavigationSheetSurface(detents: [.large])
             }
         }
     }

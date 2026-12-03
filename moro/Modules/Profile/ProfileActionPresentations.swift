@@ -76,7 +76,7 @@ private struct ProfileActionPresentationsModifier: ViewModifier {
                         await viewModel.saveNote(comment)
                     }
                 )
-                .moroNavigationSheetSurface(detents: [.medium, .large])
+                .moroNavigationSheetSurface(detents: [.large])
             }
             .sheet(item: $presentation.muteAccountTarget) { account in
                 MuteAccountSheet(

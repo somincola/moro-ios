@@ -272,8 +272,7 @@ struct AnnouncementDetailView: View {
                     }
                 }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .moroNavigationSheetSurface(detents: [.medium, .large])
             .onAppear {
                 loadEmojiViewModelIfNeeded()
             }

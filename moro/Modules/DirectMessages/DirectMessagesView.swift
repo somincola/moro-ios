@@ -79,7 +79,7 @@ struct DirectMessagesView: View {
             ) { account in
                 openConversation(with: account)
             }
-            .moroSheetSurface(detents: [.large])
+            .moroNavigationSheetSurface(detents: [.large])
         }
         .task(id: isActive) {
             guard isActive else { return }

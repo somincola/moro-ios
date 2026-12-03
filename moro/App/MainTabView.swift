@@ -197,7 +197,7 @@ struct MainTabView: View {
                 SettingsSheetView(apiClient: apiClient)
                     .environment(\.settingsContext, settingsContext)
                     .environment(\.activeAccountKey, activeSessionID ?? "no-active-session")
-                    .moroSheetSurface(detents: [.large], cornerRadius: 20)
+                    .moroNavigationSheetSurface(detents: [.large])
             case .navigationCustomization:
                 NavigationStack {
                     NavigationCustomizationView(
@@ -210,7 +210,7 @@ struct MainTabView: View {
                         }
                     }
                 }
-                .moroSheetSurface(detents: [.large], cornerRadius: 20)
+                .moroNavigationSheetSurface(detents: [.large])
             case .search(let autoFocus):
                 SearchSheetView(
                     apiClient: apiClient,
@@ -222,7 +222,7 @@ struct MainTabView: View {
                 .environment(\.settingsPresentationAction) {
                     coordinator.dismissPresentedSheet { coordinator.presentSettings() }
                 }
-                .moroSheetSurface(detents: [.large], cornerRadius: 20)
+                .moroNavigationSheetSurface(detents: [.large])
             }
         }
         .fullScreenCover(isPresented: $coordinator.showAddAccountLogin) {

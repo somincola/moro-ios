@@ -104,7 +104,7 @@ struct ConversationDetailView: View {
                                 router.navigate(to: .userProfile(account))
                             }
                         }
-                        .moroSheetSurface(detents: sheet.detents)
+                        .moroNavigationSheetSurface(detents: sheet.detents)
                     }
                     .onChange(of: viewModel.messages.count) { _, _ in
                         scrollToBottom(proxy, animated: true)
