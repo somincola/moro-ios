@@ -67,6 +67,7 @@ let package = Package(
                 "Core/Models/MastodonList.swift",
                 "Core/Models/MastodonVisibility.swift",
                 "Core/Models/PushSubscription.swift",
+                "Core/Models/ServerCapabilityProfile.swift",
                 "Core/Models/ServerFilter.swift",
                 "Core/Models/StatusSource.swift",
                 "Core/Models/StatusTranslationPayload.swift",
