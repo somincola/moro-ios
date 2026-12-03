@@ -1,25 +1,37 @@
 //
 //  MastodonList.swift
-//  moro
+//  MoroModels
 //
 //  Mastodon list model for list management and list timelines.
 //
 
 import Foundation
 
-nonisolated struct MastodonList: Identifiable, Codable, Hashable {
-    nonisolated enum RepliesPolicy: String, Codable, CaseIterable, Hashable {
+public struct MastodonList: Identifiable, Codable, Hashable, Sendable {
+    public enum RepliesPolicy: String, Codable, CaseIterable, Hashable, Sendable {
         case followed = "followed"
         case list = "list"
         case none = "none"
     }
 
-    let id: String
-    let title: String
-    let repliesPolicy: RepliesPolicy?
-    let exclusive: Bool?
+    public let id: String
+    public let title: String
+    public let repliesPolicy: RepliesPolicy?
+    public let exclusive: Bool?
 
-    nonisolated enum CodingKeys: String, CodingKey {
+    public init(
+        id: String,
+        title: String,
+        repliesPolicy: RepliesPolicy? = nil,
+        exclusive: Bool? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.repliesPolicy = repliesPolicy
+        self.exclusive = exclusive
+    }
+
+    enum CodingKeys: String, CodingKey {
         case id
         case title
         case repliesPolicy = "replies_policy"

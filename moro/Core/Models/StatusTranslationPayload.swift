@@ -1,19 +1,31 @@
 //
 //  StatusTranslationPayload.swift
-//  moro
+//  MoroModels
 //
 //  Server-side status translation payload returned by Mastodon.
 //
 
 import Foundation
 
-nonisolated struct StatusTranslationPayload: Codable, Equatable, Sendable {
-    let content: String?
-    let detectedSourceLanguage: String?
-    let provider: String?
-    let spoilerText: String?
+public struct StatusTranslationPayload: Codable, Equatable, Sendable {
+    public let content: String?
+    public let detectedSourceLanguage: String?
+    public let provider: String?
+    public let spoilerText: String?
 
-    nonisolated enum CodingKeys: String, CodingKey {
+    public init(
+        content: String? = nil,
+        detectedSourceLanguage: String? = nil,
+        provider: String? = nil,
+        spoilerText: String? = nil
+    ) {
+        self.content = content
+        self.detectedSourceLanguage = detectedSourceLanguage
+        self.provider = provider
+        self.spoilerText = spoilerText
+    }
+
+    enum CodingKeys: String, CodingKey {
         case content
         case detectedSourceLanguage = "detected_source_language"
         case provider

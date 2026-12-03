@@ -18,6 +18,10 @@ let package = Package(
             name: "MoroCore",
             targets: ["MoroCore"]
         ),
+        .library(
+            name: "MoroModels",
+            targets: ["MoroModels"]
+        ),
     ],
     targets: [
         .target(
@@ -49,6 +53,23 @@ let package = Package(
                 "Core/Utils/IndexedCollection.swift",
                 "Core/Utils/MastodonAccountDeletionURL.swift",
                 "Core/Utils/MastodonTextCounter.swift",
+            ]
+        ),
+        .target(
+            name: "MoroModels",
+            dependencies: [
+                "MoroCore",
+                "MoroLocalization",
+            ],
+            path: "moro",
+            sources: [
+                "Core/Models/Marker.swift",
+                "Core/Models/MastodonList.swift",
+                "Core/Models/MastodonVisibility.swift",
+                "Core/Models/PushSubscription.swift",
+                "Core/Models/ServerFilter.swift",
+                "Core/Models/StatusSource.swift",
+                "Core/Models/StatusTranslationPayload.swift",
             ]
         ),
     ]

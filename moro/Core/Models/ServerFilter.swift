@@ -1,25 +1,26 @@
 //
 //  ServerFilter.swift
-//  moro
+//  MoroModels
 //
 //  Server-side content filter model (Mastodon v2 filters API).
 //
 
 import Foundation
+import MoroLocalization
 
-nonisolated struct ServerFilter: Identifiable, Codable, Hashable {
-    nonisolated enum Action: String, Codable, CaseIterable {
+public struct ServerFilter: Identifiable, Codable, Hashable, Sendable {
+    public enum Action: String, Codable, CaseIterable, Sendable {
         case warn
         case hide
         case unknown
 
-        init(from decoder: Decoder) throws {
+        public init(from decoder: Decoder) throws {
             let container = try decoder.singleValueContainer()
             let value = try container.decode(String.self)
             self = Action(rawValue: value) ?? .unknown
         }
 
-        var localizedTitle: String {
+        public var localizedTitle: String {
             switch self {
             case .warn:
                 return MoroL10n.ServerFilter.actionWarn
@@ -31,7 +32,7 @@ nonisolated struct ServerFilter: Identifiable, Codable, Hashable {
         }
     }
 
-    nonisolated enum Context: String, Codable, CaseIterable, Hashable {
+    public enum Context: String, Codable, CaseIterable, Hashable, Sendable {
         case home
         case notifications
         case `public` = "public"
@@ -39,13 +40,13 @@ nonisolated struct ServerFilter: Identifiable, Codable, Hashable {
         case account
         case unknown
 
-        init(from decoder: Decoder) throws {
+        public init(from decoder: Decoder) throws {
             let container = try decoder.singleValueContainer()
             let value = try container.decode(String.self)
             self = Context(rawValue: value) ?? .unknown
         }
 
-        var localizedTitle: String {
+        public var localizedTitle: String {
             switch self {
             case .home:
                 return MoroL10n.ServerFilter.contextHome
@@ -63,18 +64,24 @@ nonisolated struct ServerFilter: Identifiable, Codable, Hashable {
         }
     }
 
-    nonisolated struct Keyword: Identifiable, Codable, Hashable {
-        let id: String
-        let keyword: String
-        let wholeWord: Bool
+    public struct Keyword: Identifiable, Codable, Hashable, Sendable {
+        public let id: String
+        public let keyword: String
+        public let wholeWord: Bool
 
-        nonisolated enum CodingKeys: String, CodingKey {
+        public init(id: String, keyword: String, wholeWord: Bool = false) {
+            self.id = id
+            self.keyword = keyword
+            self.wholeWord = wholeWord
+        }
+
+        enum CodingKeys: String, CodingKey {
             case id
             case keyword
             case wholeWord = "whole_word"
         }
 
-        init(from decoder: Decoder) throws {
+        public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             keyword = try container.decode(String.self, forKey: .keyword)
             wholeWord = try container.decodeIfPresent(Bool.self, forKey: .wholeWord) ?? false
@@ -82,14 +89,30 @@ nonisolated struct ServerFilter: Identifiable, Codable, Hashable {
         }
     }
 
-    let id: String
-    let title: String
-    let context: [Context]
-    let expiresAt: Date?
-    let filterAction: Action
-    let keywords: [Keyword]
+    public let id: String
+    public let title: String
+    public let context: [Context]
+    public let expiresAt: Date?
+    public let filterAction: Action
+    public let keywords: [Keyword]
 
-    nonisolated enum CodingKeys: String, CodingKey {
+    public init(
+        id: String,
+        title: String,
+        context: [Context],
+        expiresAt: Date? = nil,
+        filterAction: Action,
+        keywords: [Keyword]
+    ) {
+        self.id = id
+        self.title = title
+        self.context = context
+        self.expiresAt = expiresAt
+        self.filterAction = filterAction
+        self.keywords = keywords
+    }
+
+    enum CodingKeys: String, CodingKey {
         case id
         case title
         case context
