@@ -369,15 +369,31 @@ struct MastodonClient: MastodonAPI {
         return try await perform(request)
     }
 
-    func muteAccount(id: String) async throws -> Relationship {
+    func muteAccount(id: String, notifications: Bool = true, duration: Int = 0) async throws -> Relationship {
+        struct Payload: Encodable {
+            let notifications: Bool
+            let duration: Int
+        }
         let endpoint = MastodonEndpoint.muteAccount(id: id)
-        let request = try authorizedRequest(for: endpoint)
+        let request = try authorizedRequest(
+            for: endpoint,
+            body: Payload(notifications: notifications, duration: max(0, duration))
+        )
         return try await perform(request)
     }
 
     func unmuteAccount(id: String) async throws -> Relationship {
         let endpoint = MastodonEndpoint.unmuteAccount(id: id)
         let request = try authorizedRequest(for: endpoint)
+        return try await perform(request)
+    }
+
+    func setAccountNote(id: String, comment: String) async throws -> Relationship {
+        struct Payload: Encodable {
+            let comment: String
+        }
+        let endpoint = MastodonEndpoint.setAccountNote(id: id)
+        let request = try authorizedRequest(for: endpoint, body: Payload(comment: comment))
         return try await perform(request)
     }
 
@@ -955,6 +971,12 @@ struct MastodonClient: MastodonAPI {
         return try await perform(request)
     }
 
+    func fetchFavouritedPage(maxID: String?, limit: Int = 20) async throws -> FavouritedStatusesPage {
+        let request = try authorizedRequest(for: .favourites(maxID: maxID, sinceID: nil, limit: limit))
+        let (statuses, response): ([Status], HTTPURLResponse) = try await performWithResponse(request)
+        return FavouritedStatusesPage(statuses: statuses, nextMaxID: MastodonLinkPagination.nextMaxID(in: response))
+    }
+
     func fetchFavouritedStatuses(maxID: String? = nil, sinceID: String? = nil, limit: Int = 20)
         async throws -> [Status]
     {
@@ -979,39 +1001,48 @@ struct MastodonClient: MastodonAPI {
         return try await perform(request)
     }
 
-    func createList(title: String, repliesPolicy: MastodonList.RepliesPolicy?) async throws
-        -> MastodonList
-    {
+    func createList(
+        title: String,
+        repliesPolicy: MastodonList.RepliesPolicy?,
+        exclusive: Bool? = nil
+    ) async throws -> MastodonList {
         struct Payload: Encodable {
             let title: String
             let repliesPolicy: String?
+            let exclusive: Bool?
 
             enum CodingKeys: String, CodingKey {
                 case title
                 case repliesPolicy = "replies_policy"
+                case exclusive
             }
         }
 
-        let payload = Payload(title: title, repliesPolicy: repliesPolicy?.rawValue)
+        let payload = Payload(title: title, repliesPolicy: repliesPolicy?.rawValue, exclusive: exclusive)
         let endpoint = MastodonEndpoint.createList
         let request = try authorizedRequest(for: endpoint, body: payload)
         return try await perform(request)
     }
 
-    func updateList(id: String, title: String, repliesPolicy: MastodonList.RepliesPolicy?) async throws
-        -> MastodonList
-    {
+    func updateList(
+        id: String,
+        title: String,
+        repliesPolicy: MastodonList.RepliesPolicy?,
+        exclusive: Bool? = nil
+    ) async throws -> MastodonList {
         struct Payload: Encodable {
             let title: String
             let repliesPolicy: String?
+            let exclusive: Bool?
 
             enum CodingKeys: String, CodingKey {
                 case title
                 case repliesPolicy = "replies_policy"
+                case exclusive
             }
         }
 
-        let payload = Payload(title: title, repliesPolicy: repliesPolicy?.rawValue)
+        let payload = Payload(title: title, repliesPolicy: repliesPolicy?.rawValue, exclusive: exclusive)
         let endpoint = MastodonEndpoint.updateList(id: id)
         let request = try authorizedRequest(for: endpoint, body: payload)
         return try await perform(request)

@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct InboxRouteView: View {
     @Environment(\.settingsContext) private var settings
@@ -29,10 +30,12 @@ struct InboxView: View {
     @ObservedObject var coordinator: RootTabCoordinator
     @ObservedObject private var notificationUnreadStore = NotificationUnreadStore.shared
     @Environment(\.moroTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.moroSceneDescriptor) private var sceneDescriptor
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.appRouter) private var router
     @Environment(\.threadSplitPanelOwnsBar) private var panelOwnsBar
+    @Namespace private var indicatorNamespace
     @State private var toolbarIsVertical = false
 
     @ScaledMetric(relativeTo: .body) private var preferredChromeHeight: CGFloat = 54
@@ -104,11 +107,16 @@ struct InboxView: View {
         let isSelected = coordinator.inboxFilter == filter
         let unreadCount = filter == .all ? notificationUnreadStore.activeUnreadCount : 0
         return Button {
-            coordinator.inboxFilter = filter
+            guard coordinator.inboxFilter != filter else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(reduceMotion ? nil : AnimationTokens.easing.springFirm) {
+                coordinator.inboxFilter = filter
+            }
         } label: {
             Image(systemName: filter.barIcon(filled: isSelected))
                 .fontWeight(isSelected ? .semibold : .regular)
                 .foregroundStyle(isSelected ? theme.colors.textPrimary : theme.colors.textTertiary)
+                .contentTransition(.symbolEffect(.replace))
                 .frame(minWidth: 36, minHeight: 36)
                 .overlay(alignment: .topTrailing) {
                     if unreadCount > 0 {
@@ -145,6 +153,7 @@ struct InboxView: View {
             .accessibilityLabel(MoroL10n.NotificationSettings.title)
             .accessibilityIdentifier("inbox.notificationSettings")
         }
+        .animation(reduceMotion ? nil : AnimationTokens.easing.springFirm, value: coordinator.inboxFilter)
         .frame(height: chromeHeight)
         .background(sceneCanvasColor)
         .dynamicTypeSize(.xSmall ... .xxxLarge)
@@ -166,7 +175,11 @@ struct InboxView: View {
         let unreadCount = filter == .all ? notificationUnreadStore.activeUnreadCount : 0
 
         return Button {
-            coordinator.inboxFilter = filter
+            guard coordinator.inboxFilter != filter else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(reduceMotion ? nil : AnimationTokens.easing.springFirm) {
+                coordinator.inboxFilter = filter
+            }
         } label: {
             HStack(spacing: 6) {
                 Text(filter.title)
@@ -185,6 +198,9 @@ struct InboxView: View {
                     } else {
                         Text(unreadCount > 99 ? "99+" : "\(unreadCount)")
                             .moroScaledFont(size: 11, weight: .bold, relativeTo: .caption)
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .animation(reduceMotion ? nil : AnimationTokens.easing.easeOutMD, value: unreadCount)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6)
                             .frame(minWidth: 20, minHeight: 20)
@@ -197,9 +213,16 @@ struct InboxView: View {
             .foregroundStyle(isSelected ? theme.colors.textPrimary : theme.colors.textSecondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottom) {
-                Capsule()
-                    .fill(isSelected ? theme.colors.textPrimary : .clear)
-                    .frame(width: 36, height: 2.5)
+                ZStack {
+                    Color.clear.frame(width: 36, height: 2.5)
+                    if isSelected {
+                        Capsule()
+                            .fill(theme.colors.primary500)
+                            .frame(width: 36, height: 2.5)
+                            .matchedGeometryEffect(id: "inboxIndicator", in: indicatorNamespace)
+                            .accessibilityHidden(true)
+                    }
+                }
             }
             .contentShape(Rectangle())
         }

@@ -52,6 +52,7 @@ struct ProfileMoreButton: View {
     var onCopyLink: (() -> Void)? = nil
     var onOpenInBrowser: (() -> Void)? = nil
     var onAddToList: (() -> Void)? = nil
+    var onEditNote: (() -> Void)? = nil
     var onMute: (() -> Void)? = nil
     var onBlock: (() -> Void)? = nil
     var onReport: (() -> Void)? = nil
@@ -69,6 +70,7 @@ struct ProfileMoreButton: View {
         onCopyLink: (() -> Void)? = nil,
         onOpenInBrowser: (() -> Void)? = nil,
         onAddToList: (() -> Void)? = nil,
+        onEditNote: (() -> Void)? = nil,
         onMute: (() -> Void)? = nil,
         onBlock: (() -> Void)? = nil,
         onReport: (() -> Void)? = nil
@@ -85,6 +87,7 @@ struct ProfileMoreButton: View {
         self.onCopyLink = onCopyLink
         self.onOpenInBrowser = onOpenInBrowser
         self.onAddToList = onAddToList
+        self.onEditNote = onEditNote
         self.onMute = onMute
         self.onBlock = onBlock
         self.onReport = onReport
@@ -160,6 +163,17 @@ struct ProfileMoreButton: View {
                     MoroMenuItemLabel(
                         title: MoroL10n.Profile.addToList, systemImage: "text.badge.plus")
                 }
+            }
+
+            if let onEditNote {
+                let hasNote = relationship?.note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                Button(action: onEditNote) {
+                    MoroMenuItemLabel(
+                        title: hasNote ? MoroL10n.AccountNote.editAction : MoroL10n.AccountNote.addAction,
+                        systemImage: "note.text"
+                    )
+                }
+                .accessibilityIdentifier("profile.menu.editNote")
             }
 
             if onMute != nil || onBlock != nil {

@@ -9,11 +9,12 @@ import SwiftUI
 
 struct ProfileActionPresentationState {
     var showUnfollowConfirmation = false
-    var showMuteConfirmation = false
     var showBlockConfirmation = false
     var pendingAction: (() -> Void)?
     var reportAccount: Account?
     var addToListAccount: Account?
+    var noteAccount: Account?
+    var muteAccountTarget: Account?
 }
 
 private struct ProfileActionPresentationsModifier: ViewModifier {
@@ -64,7 +65,28 @@ private struct ProfileActionPresentationsModifier: ViewModifier {
             }
             .sheet(item: $presentation.addToListAccount) { account in
                 AddToListSheet(account: account, apiClient: apiClient)
-                    .moroSheetSurface(detents: [.medium, .large])
+                    .moroNavigationSheetSurface(detents: [.medium, .large])
+            }
+            .sheet(item: $presentation.noteAccount) { account in
+                AccountNoteSheet(
+                    account: account,
+                    initialNote: viewModel.relationship?.note ?? "",
+                    onCancel: { presentation.noteAccount = nil },
+                    onSave: { comment in
+                        await viewModel.saveNote(comment)
+                    }
+                )
+                .moroNavigationSheetSurface(detents: [.medium, .large])
+            }
+            .sheet(item: $presentation.muteAccountTarget) { account in
+                MuteAccountSheet(
+                    account: account,
+                    onCancel: { presentation.muteAccountTarget = nil },
+                    onConfirm: { hideNotifications, duration in
+                        await viewModel.mute(notifications: hideNotifications, duration: duration.rawValue)
+                    }
+                )
+                .moroNavigationSheetSurface(detents: [.large])
             }
             .alert(
                 MoroL10n.ComposeDrafts.deleteConfirmTitle,
@@ -92,16 +114,6 @@ private struct ProfileActionPresentationsModifier: ViewModifier {
             } message: {
                 if let account = viewModel.account ?? fallbackAccount {
                     Text(MoroL10n.MentionUser.unfollowMessage(account.username))
-                }
-            }
-            .alert(
-                MoroL10n.MentionUser.muteTitle,
-                isPresented: $presentation.showMuteConfirmation
-            ) {
-                confirmationButtons(confirmTitle: MoroL10n.MentionUser.muteAction)
-            } message: {
-                if let account = viewModel.account ?? fallbackAccount {
-                    Text(MoroL10n.MentionUser.muteMessage(account.username))
                 }
             }
             .alert(

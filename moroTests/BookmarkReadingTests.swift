@@ -4,11 +4,10 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct BookmarkReadingTests {
-    private func storage() -> (BookmarkLibraryStore, URL, UserDefaults, String) {
+    private func storage() -> (BookmarkLibraryStore, URL) {
         let name = "bookmark-tests-\(UUID().uuidString)"
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-        let defaults = UserDefaults(suiteName: name)!
-        return (BookmarkLibraryStore(accountKey: "a", directory: directory, defaults: defaults), directory, defaults, name)
+        return (BookmarkLibraryStore(accountKey: "a", directory: directory), directory)
     }
 
     @Test func pagesUseBookmarkRelationshipCursorDeduplicateAndStopOnRepeatedLink() async throws {
@@ -47,47 +46,43 @@ struct BookmarkReadingTests {
         #expect(Set(requests.compactMap(\.url)).count == 1)
     }
 
-    @Test func searchIncludesFullLinkTargetsAndCombinesWithExplicitReadFilter() async {
+    @Test func searchIncludesFullLinkTargetsAuthorAndBody() async {
         BookmarkFixtureProtocol.reset()
         let model = BookmarksViewModel(apiClient: BookmarkFixtureProtocol.makeClient(), feedCoordinator: FeedCoordinator())
         await model.loadInitial()
         model.searchQuery = "secret=1"
         #expect(model.filteredStatuses.map(\.id) == ["b1"])
-        model.setRead(true, status: model.statuses[0])
-        model.readingFilter = .unread
-        #expect(model.filteredStatuses.isEmpty)
-        model.readingFilter = .read
-        #expect(model.filteredStatuses.map(\.id) == ["b1"])
         model.searchQuery = "moro"
-        model.readingFilter = .all
         #expect(model.filteredStatuses.count == 2)
         model.searchQuery = "旅行"
         #expect(model.filteredStatuses.map(\.id) == ["b2"])
+        model.searchQuery = "不存在的关键词"
+        #expect(model.filteredStatuses.isEmpty)
+        model.searchQuery = "   "
+        #expect(model.filteredStatuses.map(\.id) == ["b1", "b2"])
     }
 
-    @Test func boundedCacheSurvivesRestartAndKeepsAccountsAndReadFlagsSeparate() throws {
-        let (library, directory, defaults, name) = storage()
-        defer { try? FileManager.default.removeItem(at: directory); defaults.removePersistentDomain(forName: name) }
+    @Test func boundedCacheSurvivesRestartAndKeepsAccountsSeparate() throws {
+        let (library, directory) = storage()
+        defer { try? FileManager.default.removeItem(at: directory) }
         library.cache((0..<210).map { ThreadReadingFixtures.status("\($0)").updating(bookmarked: true) }, complete: true)
-        library.setRead(true, id: "205")
         #expect(library.cachedStatuses.count == 200)
-        let restored = BookmarkLibraryStore(accountKey: "a", directory: directory, defaults: defaults)
+        let restored = BookmarkLibraryStore(accountKey: "a", directory: directory)
         #expect(restored.cachedStatuses.map(\.id) == (0..<200).map(String.init))
-        #expect(restored.readIDs == ["205"])
-        let other = BookmarkLibraryStore(accountKey: "b", directory: directory, defaults: defaults)
-        #expect(other.cachedStatuses.isEmpty && other.readIDs.isEmpty)
+        let other = BookmarkLibraryStore(accountKey: "b", directory: directory)
+        #expect(other.cachedStatuses.isEmpty)
         library.cache([ThreadReadingFixtures.status("new")], complete: false)
         #expect(library.cachedStatuses.first?.id == "new" && library.cachedStatuses.count == 200)
         library.cache([], complete: true)
-        #expect(BookmarkLibraryStore(accountKey: "a", directory: directory, defaults: defaults).cachedStatuses.isEmpty)
+        #expect(BookmarkLibraryStore(accountKey: "a", directory: directory).cachedStatuses.isEmpty)
         let file = try #require(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
         try Data("corrupt".utf8).write(to: file)
-        #expect(BookmarkLibraryStore(accountKey: "a", directory: directory, defaults: defaults).readIDs == ["205"])
+        #expect(BookmarkLibraryStore(accountKey: "a", directory: directory).cachedStatuses.isEmpty)
     }
 
-    @Test func failedRemovalPreservesCacheAndReadStateThenConfirmationUpdatesOtherReaders() async {
-        let (library, directory, defaults, name) = storage()
-        defer { try? FileManager.default.removeItem(at: directory); defaults.removePersistentDomain(forName: name) }
+    @Test func failedRemovalRollsBackAndPreservesCacheThenConfirmationUpdatesOtherReaders() async {
+        let (library, directory) = storage()
+        defer { try? FileManager.default.removeItem(at: directory) }
         BookmarkFixtureProtocol.reset(failures: ["/api/v1/statuses/b1/unbookmark": 1])
         let feed = FeedCoordinator()
         let client = BookmarkFixtureProtocol.makeClient()
@@ -95,36 +90,31 @@ struct BookmarkReadingTests {
         let other = BookmarksViewModel(apiClient: client, feedCoordinator: feed)
         await model.loadInitial(); await other.loadInitial()
         let first = model.statuses[0]
-        model.setRead(true, status: first)
         await model.removeBookmark(first)
-        #expect(model.statuses.count == 2 && model.readIDs.contains("b1"))
-        #expect(library.cachedStatuses.count == 2 && library.readIDs.contains("b1"))
+        #expect(model.statuses.map(\.id) == ["b1", "b2"])
+        #expect(library.cachedStatuses.count == 2)
         #expect(model.transientErrorMessage != nil && model.removingIDs.isEmpty)
         await model.removeBookmark(first)
         #expect(model.statuses.map(\.id) == ["b2"])
         #expect(other.statuses.map(\.id) == ["b2"])
-        #expect(library.cachedStatuses.map(\.id) == ["b2"] && library.readIDs.isEmpty)
+        #expect(library.cachedStatuses.map(\.id) == ["b2"])
         await model.removeBookmark(model.statuses[0])
         await model.loadMore()
         #expect(model.statuses.map(\.id) == ["b3"])
     }
 
-    @Test func offlineRestartShowsCachedBodiesAndReadStateAndCanRetryOnline() async {
-        let (library, directory, defaults, name) = storage()
-        defer { try? FileManager.default.removeItem(at: directory); defaults.removePersistentDomain(forName: name) }
+    @Test func offlineRestartShowsCachedBodiesAndCanRetryOnline() async {
+        let (library, directory) = storage()
+        defer { try? FileManager.default.removeItem(at: directory) }
         library.cache(BookmarkFixtureProtocol.statuses, complete: true)
-        library.setRead(true, id: "b1")
         BookmarkFixtureProtocol.reset(offline: true)
-        let restored = BookmarkLibraryStore(accountKey: "a", directory: directory, defaults: defaults)
+        let restored = BookmarkLibraryStore(accountKey: "a", directory: directory)
         let model = BookmarksViewModel(apiClient: BookmarkFixtureProtocol.makeClient(), library: restored, feedCoordinator: FeedCoordinator())
         #expect(model.statuses.count == 3)
         await model.loadInitial()
         #expect(model.isOfflineSnapshot && model.statuses.count == 3)
-        model.readingFilter = .read
-        #expect(model.filteredStatuses.map(\.id) == ["b1"])
         BookmarkFixtureProtocol.reset()
         await model.refresh()
         #expect(!model.isOfflineSnapshot && model.statuses.count == 2)
-        #expect(model.readIDs == ["b1"])
     }
 }

@@ -174,9 +174,13 @@ private struct TimelineNewPostsNotice: View {
         headerHeight * (1 - min(max(headerFraction, 0), 1))
     }
 
+    private var isVisible: Bool {
+        isEnabled && !isAtTop && !isPullRefreshing && hasPendingPosts
+    }
+
     var body: some View {
         VStack {
-            if isEnabled, !isAtTop, !isPullRefreshing, hasPendingPosts {
+            if isVisible {
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
                     Button(action: onTap) {
@@ -198,10 +202,24 @@ private struct TimelineNewPostsNotice: View {
                 }
                 .padding(.horizontal, isCompact ? 0 : theme.spacing.m)
                 .padding(.top, isCompact ? 0 : 8)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isCompact)
+                .animation(reduceMotion ? nil : AnimationTokens.easing.easeOutMD, value: isCompact)
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .asymmetric(
+                            insertion: .move(edge: .top)
+                                .combined(with: .opacity)
+                                .combined(with: .scale(scale: 0.96, anchor: .top)),
+                            removal: .move(edge: .top).combined(with: .opacity)
+                        )
+                )
             }
             Spacer()
         }
+        .animation(
+            reduceMotion ? nil : (isVisible ? AnimationTokens.easing.springFirm : AnimationTokens.easing.easeOutMD),
+            value: isVisible
+        )
         .padding(.top, visibleHeaderOffset)
         .onReceive(bridge.chromeStateSubject) { nextState in
             let nextFraction = min(max(nextState.headerFraction, 0), 1)
@@ -265,6 +283,7 @@ private struct TimelineNewPostsBadge: View {
     let text: String
     @Environment(\.moroTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Square where it meets the header (top) and the screen edge (trailing); only the
     /// free bottom-leading corner is rounded.
@@ -277,6 +296,8 @@ private struct TimelineNewPostsBadge: View {
         Text(text)
             .moroScaledFont(size: 13, weight: .semibold)
             .monospacedDigit()
+            .contentTransition(.numericText())
+            .animation(reduceMotion ? nil : AnimationTokens.easing.easeOutMD, value: text)
             .lineLimit(1)
             .padding(.leading, 14)
             .padding(.trailing, 12)

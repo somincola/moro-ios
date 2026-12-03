@@ -7,37 +7,60 @@
 
 import SwiftUI
 
+struct FavouritesRouteView: View {
+    @Environment(\.activeAccountKey) private var accountKey
+    let apiClient: MastodonAPI
+
+    var body: some View {
+        FavouritesView(apiClient: apiClient)
+            .id(accountKey)
+    }
+}
+
 struct FavouritesView: View {
     private let apiClient: MastodonAPI
     @StateObject private var viewModel: FavouritesViewModel
+    @StateObject private var interactionService: PostInteractionService
+    @StateObject private var actionSurface = PostActionSurfaceCenter()
+    @StateObject private var postMenuActionCenter: PostMenuActionCenter
     @Environment(\.moroTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cacheManager) private var cacheManager
     @Environment(\.appRouter) private var router
     @EnvironmentObject private var appState: AppState
 
     init(apiClient: MastodonAPI) {
         self.apiClient = apiClient
         _viewModel = StateObject(wrappedValue: FavouritesViewModel(apiClient: apiClient))
+        _interactionService = StateObject(wrappedValue: PostInteractionService(apiClient: apiClient))
+        _postMenuActionCenter = StateObject(wrappedValue: PostMenuActionCenter(apiClient: apiClient))
     }
 
     var body: some View {
         ContentStateContainer(state: contentState) {
             contentList
         }
-        .modifier(MediaPreviewActionSource(apiClient: apiClient))
+        .environment(\.mediaPreviewHandlers, handlers)
+        .modifier(
+            PostInteractionSheets(
+                actionSurface: actionSurface,
+                interactionService: interactionService,
+                apiClient: apiClient,
+                onConfirmDelete: { status, redraft in
+                    handlers.performDelete(status, redraft: redraft)
+                }
+            )
+        )
         .navigationTitle(MoroL10n.Favourites.navTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .background(theme.colors.surfaceBase)
         .task {
             await viewModel.loadInitial()
         }
     }
 
-    private var isLoadingMore: Bool {
-        if case .loadingMore = viewModel.loadingState { return true }
-        return false
-    }
-
     private var contentState: ContentState {
-        if viewModel.statuses.isEmpty, case .loading = viewModel.loadingState {
+        if viewModel.statuses.isEmpty, viewModel.isLoading {
             return .loading(.timeline)
         }
         if viewModel.statuses.isEmpty, case .error(let error) = viewModel.loadingState {
@@ -47,12 +70,12 @@ struct FavouritesView: View {
                     message: MoroErrorCopy.message(for: error),
                     actionTitle: MoroL10n.Favourites.retry,
                     action: {
-                        Task { await viewModel.loadInitial() }
+                        Task { await viewModel.refresh() }
                     }
                 )
             )
         }
-        if viewModel.statuses.isEmpty {
+        if viewModel.statuses.isEmpty, !viewModel.hasMore {
             return .empty(
                 EmptyStateSpec(
                     icon: "heart",
@@ -81,79 +104,73 @@ struct FavouritesView: View {
                     )
                     .padding(.horizontal, theme.spacing.m)
                     .padding(.vertical, theme.spacing.s)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                 }
 
                 ForEach(viewModel.statuses.indexed(), id: \.element.id) { index, status in
-                    FavouriteStatusRow(
-                        status: status,
-                        isOwnPost: PostMoreMenuPolicy.isOwnPost(status, currentUserID: appState.currentAccount?.id),
-                        onTapDetail: {
-                            router.navigate(to: .statusDetail(status.displayStatus))
-                        },
-                        onRemoveFavourite: {
-                            Task { await viewModel.removeFavourite(status) }
-                        },
-                        onNavigate: { route in
-                            router.navigate(to: route)
+                    let isNearBottom = viewModel.statuses.count - index <= 3
+                    VStack(spacing: 0) {
+                        TimelinePostRow(
+                            status: status,
+                            threadContext: .none,
+                            translationAPIClient: apiClient,
+                            accountCache: cacheManager.accountCache,
+                            actions: buildPostActions(for: status)
+                        )
+                        MoroDivider()
+                    }
+                    .transition(.opacity)
+                    .onAppear {
+                        if isNearBottom {
+                            Task { await viewModel.loadMore() }
                         }
-                    )
-
-                    MoroDivider()
-
-                    if viewModel.statuses.count - index <= 3 {
-                        Color.clear
-                            .frame(height: 1)
-                            .onAppear {
-                                Task { await viewModel.loadMore() }
-                            }
                     }
                 }
 
-                PaginationFooter(
-                    isLoadingMore: isLoadingMore,
-                    didFail: viewModel.loadMoreFailed,
-                    onRetry: { Task { await viewModel.loadMore() } }
-                )
+                if viewModel.hasMore || viewModel.isLoadingMore || viewModel.loadMoreFailed {
+                    PaginationFooter(
+                        isLoadingMore: viewModel.isLoadingMore,
+                        didFail: viewModel.loadMoreFailed,
+                        onRetry: { Task { await viewModel.loadMore() } }
+                    )
+                }
             }
+            .animation(reduceMotion ? nil : AnimationTokens.easing.easeOutMD, value: viewModel.transientErrorMessage)
             .moroReadableColumn()
         }
+        .background(theme.colors.surfaceBase)
         .refreshable {
             await viewModel.refresh()
         }
     }
-}
 
-private struct FavouriteStatusRow: View {
-    let status: Status
-    let isOwnPost: Bool
-    let onTapDetail: () -> Void
-    let onRemoveFavourite: () -> Void
-    let onNavigate: (Route) -> Void
+    private var handlers: PostInteractionHandlers {
+        PostInteractionHandlers(
+            interactionService: interactionService,
+            actionSurface: actionSurface,
+            postMenuActionCenter: postMenuActionCenter,
+            apiClient: apiClient,
+            appState: appState,
+            router: router,
+            onRemoveStatus: { id in viewModel.removeStatus(id: id) }
+        )
+    }
 
-    var body: some View {
-        let nav = PostNavigationActionCenter.handlers(
+    private func buildPostActions(for status: Status) -> PostActions {
+        var actions = handlers.buildPostActions(
             for: status,
-            detailStatus: status.displayStatus,
-            navigate: onNavigate
+            onPollVote: { pollID, choices in
+                await viewModel.votePoll(pollID: pollID, choices: choices)
+            }
         )
-
-        PostCard(
-            status: status,
-            actions: PostActions(
-                navigation: nav,
-                isOwnPost: isOwnPost
-            ),
-            showToolbar: false
-        )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            onTapDetail()
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive, action: onRemoveFavourite) {
-                Label(MoroL10n.Favourites.unfavourite, systemImage: "heart.slash")
+        actions.onLike = {
+            if status.displayStatus.favourited {
+                Task { await viewModel.removeFavourite(status) }
+            } else {
+                handlers.handleLike(status)
             }
         }
+        return actions
     }
 }
 
@@ -161,7 +178,9 @@ private struct FavouriteStatusRow: View {
     let appState = AppState()
     let interceptor = AuthInterceptor(tokenProvider: appState)
     let client = MastodonClient(authInterceptor: interceptor)
-    return FavouritesView(apiClient: client)
-        .environmentObject(appState)
-        .moroTheme(MoroTheme())
+    return NavigationStack {
+        FavouritesView(apiClient: client)
+    }
+    .environmentObject(appState)
+    .moroTheme(MoroTheme())
 }

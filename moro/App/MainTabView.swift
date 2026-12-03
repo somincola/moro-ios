@@ -407,11 +407,11 @@ struct MainTabView: View {
         let content: AnyView
         switch tab {
         case .lists:
-            content = AnyView(ListsView(apiClient: apiClient))
+            content = AnyView(ListsRouteView(apiClient: apiClient))
         case .bookmarks:
             content = AnyView(BookmarksRouteView(apiClient: apiClient))
         case .favourites:
-            content = AnyView(FavouritesView(apiClient: apiClient))
+            content = AnyView(FavouritesRouteView(apiClient: apiClient))
         case .settings:
             var context = settingsContext
             context.isSettingsTab = true

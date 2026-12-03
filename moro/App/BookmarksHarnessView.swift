@@ -4,6 +4,7 @@ import SwiftUI
 struct BookmarksHarnessView: View {
     @StateObject private var router = AppRouter()
     @StateObject private var appState = AppState()
+    @ObservedObject private var feedbackCenter = AppFeedbackCenter.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let client: MastodonClient
@@ -13,23 +14,37 @@ struct BookmarksHarnessView: View {
         let environment = ProcessInfo.processInfo.environment
         let name = "bookmarks-ui-\(environment["UITEST_COLOR_SCHEME"] ?? "light")"
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-        let defaults = UserDefaults(suiteName: name)!
         if environment["UITEST_BOOKMARK_RESET"] == "1" {
             try? FileManager.default.removeItem(at: directory)
-            defaults.removePersistentDomain(forName: name)
         }
-        BookmarkFixtureProtocol.reset(offline: environment["UITEST_BOOKMARK_OFFLINE"] == "1",
-                                      failures: ["/api/v1/statuses/b2/unbookmark": 1])
+        BookmarkFixtureProtocol.reset(
+            offline: environment["UITEST_BOOKMARK_OFFLINE"] == "1",
+            failures: ["/api/v1/statuses/b2/unbookmark": 1]
+        )
         client = BookmarkFixtureProtocol.makeClient()
-        library = BookmarkLibraryStore(accountKey: "bookmark-fixture:a", directory: directory, defaults: defaults)
+        library = BookmarkLibraryStore(accountKey: "bookmark-fixture:a", directory: directory)
     }
 
     var body: some View {
-        NavigationStack(path: $router.path) {
-            BookmarksView(apiClient: client, library: library)
-                .navigationDestination(for: Route.self) { route in
-                    AppRouteViewFactory(apiClient: client, appState: appState, cacheManager: .shared).view(for: route)
-                }
+        ZStack(alignment: .top) {
+            NavigationStack(path: $router.path) {
+                BookmarksView(apiClient: client, library: library)
+                    .navigationDestination(for: Route.self) { route in
+                        AppRouteViewFactory(apiClient: client, appState: appState, cacheManager: .shared).view(for: route)
+                    }
+            }
+
+            if let message = feedbackCenter.currentMessage {
+                MoroNoticePill(
+                    icon: message.kind == .success ? "checkmark" : message.kind == .error ? "exclamationmark" : nil,
+                    text: message.text
+                )
+                .frame(maxWidth: 420)
+                .padding(.horizontal, MoroLayoutMetrics.contentHorizontalInset)
+                .padding(.top, 8)
+                .accessibilityIdentifier("app.feedbackNotice")
+                .zIndex(999)
+            }
         }
         .environment(\.appRouter, router)
         .environmentObject(appState)
@@ -63,6 +78,12 @@ final class BookmarkFixtureProtocol: URLProtocol, @unchecked Sendable {
         for status in statuses {
             data["/api/v1/statuses/\(status.id)"] = try! encoder.encode(status)
             data["/api/v1/statuses/\(status.id)/unbookmark"] = try! encoder.encode(status.updating(bookmarked: false))
+            data["/api/v1/statuses/\(status.id)/favourite"] = try! encoder.encode(
+                status.updating(favouritesCount: status.favouritesCount + 1, favourited: true)
+            )
+            data["/api/v1/statuses/\(status.id)/unfavourite"] = try! encoder.encode(
+                status.updating(favouritesCount: max(0, status.favouritesCount - 1), favourited: false)
+            )
             data["/api/v1/statuses/\(status.id)/context"] = try! encoder.encode(StatusContext(ancestors: [], descendants: []))
         }
         lock.withLock {

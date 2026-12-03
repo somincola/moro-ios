@@ -162,8 +162,9 @@ protocol MastodonAPI {
     func unfollowAccount(id: String) async throws -> Relationship
     func authorizeFollowRequest(accountID: String) async throws -> Relationship
     func rejectFollowRequest(accountID: String) async throws -> Relationship
-    func muteAccount(id: String) async throws -> Relationship
+    func muteAccount(id: String, notifications: Bool, duration: Int) async throws -> Relationship
     func unmuteAccount(id: String) async throws -> Relationship
+    func setAccountNote(id: String, comment: String) async throws -> Relationship
     func blockAccount(id: String) async throws -> Relationship
     func unblockAccount(id: String) async throws -> Relationship
     func updateAccountCredentials(
@@ -247,16 +248,24 @@ protocol MastodonAPI {
     func fetchBookmarkedPage(maxID: String?, limit: Int) async throws -> BookmarkedStatusesPage
     func fetchBookmarkedStatuses(maxID: String?, sinceID: String?, limit: Int) async throws
         -> [Status]
+    func fetchFavouritedPage(maxID: String?, limit: Int) async throws -> FavouritedStatusesPage
     func fetchFavouritedStatuses(maxID: String?, sinceID: String?, limit: Int) async throws
         -> [Status]
     func fetchLists() async throws -> [MastodonList]
     func searchFollowedAccounts(query: String, limit: Int) async throws -> [Account]
     /// Lists owned by the user that contain the given account.
     func fetchAccountLists(accountID: String) async throws -> [MastodonList]
-    func createList(title: String, repliesPolicy: MastodonList.RepliesPolicy?) async throws
-        -> MastodonList
-    func updateList(id: String, title: String, repliesPolicy: MastodonList.RepliesPolicy?) async throws
-        -> MastodonList
+    func createList(
+        title: String,
+        repliesPolicy: MastodonList.RepliesPolicy?,
+        exclusive: Bool?
+    ) async throws -> MastodonList
+    func updateList(
+        id: String,
+        title: String,
+        repliesPolicy: MastodonList.RepliesPolicy?,
+        exclusive: Bool?
+    ) async throws -> MastodonList
     func deleteList(id: String) async throws
     func fetchListAccounts(listID: String, maxID: String?, sinceID: String?, limit: Int) async throws
         -> [Account]
@@ -378,6 +387,18 @@ protocol MastodonAPI {
 }
 
 extension MastodonAPI {
+    func muteAccount(id: String) async throws -> Relationship {
+        try await muteAccount(id: id, notifications: true, duration: 0)
+    }
+
+    func createList(title: String, repliesPolicy: MastodonList.RepliesPolicy?) async throws -> MastodonList {
+        try await createList(title: title, repliesPolicy: repliesPolicy, exclusive: nil)
+    }
+
+    func updateList(id: String, title: String, repliesPolicy: MastodonList.RepliesPolicy?) async throws -> MastodonList {
+        try await updateList(id: id, title: title, repliesPolicy: repliesPolicy, exclusive: nil)
+    }
+
     func fetchNotifications(maxID: String?, sinceID: String?, limit: Int) async throws
         -> [NotificationItem]
     {
@@ -587,6 +608,11 @@ struct StatusEngagementPage {
 }
 
 struct BookmarkedStatusesPage {
+    let statuses: [Status]
+    let nextMaxID: String?
+}
+
+struct FavouritedStatusesPage {
     let statuses: [Status]
     let nextMaxID: String?
 }

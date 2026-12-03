@@ -2,11 +2,12 @@
 //  ListsViewModel.swift
 //  moro
 //
-//  ViewModel for lists management and list timeline loading.
+//  ViewModel for lists management, ordering, and list timeline loading.
 //
 
-import Foundation
 import Combine
+import Foundation
+import SwiftUI
 
 @MainActor
 final class ListsViewModel: ObservableObject {
@@ -27,9 +28,17 @@ final class ListsViewModel: ObservableObject {
     @Published var isMutating: Bool = false
 
     private let apiClient: MastodonAPI
+    private let defaults: UserDefaults
+    private let orderKey: String?
 
-    init(apiClient: MastodonAPI) {
+    init(
+        apiClient: MastodonAPI,
+        accountKey: String = "",
+        defaults: UserDefaults = .standard
+    ) {
         self.apiClient = apiClient
+        self.defaults = defaults
+        self.orderKey = accountKey.isEmpty ? nil : "list_order_v1.\(accountKey)"
     }
 
     func loadInitial() async {
@@ -40,7 +49,8 @@ final class ListsViewModel: ObservableObject {
 
     func refresh() async {
         do {
-            lists = try await apiClient.fetchLists()
+            let fetched = try await apiClient.fetchLists()
+            lists = applySavedOrder(to: fetched)
             loadingState = .loaded
             transientErrorMessage = nil
         } catch {
@@ -53,7 +63,11 @@ final class ListsViewModel: ObservableObject {
         }
     }
 
-    func createList(title: String, repliesPolicy: MastodonList.RepliesPolicy?) async -> MastodonList? {
+    func createList(
+        title: String,
+        repliesPolicy: MastodonList.RepliesPolicy?,
+        exclusive: Bool = false
+    ) async -> MastodonList? {
         let cleanedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanedTitle.isEmpty, !isMutating else { return nil }
 
@@ -62,8 +76,13 @@ final class ListsViewModel: ObservableObject {
         defer { isMutating = false }
 
         do {
-            let created = try await apiClient.createList(title: cleanedTitle, repliesPolicy: repliesPolicy)
-            lists.insert(created, at: 0)
+            let created = try await apiClient.createList(
+                title: cleanedTitle,
+                repliesPolicy: repliesPolicy,
+                exclusive: exclusive
+            )
+            lists.append(created)
+            persistCurrentOrder()
             transientErrorMessage = nil
             return created
         } catch {
@@ -72,7 +91,12 @@ final class ListsViewModel: ObservableObject {
         }
     }
 
-    func updateList(_ list: MastodonList, title: String, repliesPolicy: MastodonList.RepliesPolicy?) async -> Bool {
+    func updateList(
+        _ list: MastodonList,
+        title: String,
+        repliesPolicy: MastodonList.RepliesPolicy?,
+        exclusive: Bool? = nil
+    ) async -> Bool {
         let cleanedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanedTitle.isEmpty else { return false }
         guard !isMutating else { return false }
@@ -85,12 +109,14 @@ final class ListsViewModel: ObservableObject {
             let updated = try await apiClient.updateList(
                 id: list.id,
                 title: cleanedTitle,
-                repliesPolicy: repliesPolicy
+                repliesPolicy: repliesPolicy,
+                exclusive: exclusive
             )
             if let index = lists.firstIndex(where: { $0.id == list.id }) {
                 lists[index] = updated
             } else {
-                lists.insert(updated, at: 0)
+                lists.append(updated)
+                persistCurrentOrder()
             }
             transientErrorMessage = nil
             return true
@@ -109,6 +135,9 @@ final class ListsViewModel: ObservableObject {
         do {
             try await apiClient.deleteList(id: list.id)
             lists.removeAll { $0.id == list.id }
+            if hasSavedOrder {
+                persistCurrentOrder()
+            }
             transientErrorMessage = nil
             AppFeedbackCenter.shared.showSuccess(MoroL10n.ListsVM.deleted)
             return true
@@ -117,5 +146,46 @@ final class ListsViewModel: ObservableObject {
             AppFeedbackCenter.shared.showError(MoroL10n.ListsVM.deleteFailedShort)
             return false
         }
+    }
+
+    func moveLists(from source: IndexSet, to destination: Int) {
+        lists.move(fromOffsets: source, toOffset: destination)
+        persistCurrentOrder()
+    }
+
+    // MARK: - Order Persistence
+
+    private var hasSavedOrder: Bool {
+        guard let orderKey else { return false }
+        return defaults.stringArray(forKey: orderKey) != nil
+    }
+
+    private func applySavedOrder(to fetched: [MastodonList]) -> [MastodonList] {
+        guard let orderKey, let savedIDs = defaults.stringArray(forKey: orderKey), !savedIDs.isEmpty else {
+            return fetched
+        }
+        let byID = Dictionary(uniqueKeysWithValues: fetched.map { ($0.id, $0) })
+        var ordered: [MastodonList] = []
+        var seen = Set<String>()
+
+        for id in savedIDs {
+            if let item = byID[id], seen.insert(id).inserted {
+                ordered.append(item)
+            }
+        }
+        for item in fetched where seen.insert(item.id).inserted {
+            ordered.append(item)
+        }
+
+        let updatedIDs = ordered.map(\.id)
+        if updatedIDs != savedIDs {
+            defaults.set(updatedIDs, forKey: orderKey)
+        }
+        return ordered
+    }
+
+    private func persistCurrentOrder() {
+        guard let orderKey else { return }
+        defaults.set(lists.map(\.id), forKey: orderKey)
     }
 }

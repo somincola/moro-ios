@@ -712,10 +712,16 @@ struct ProfileView: View {
             onCopyLink: copyUserLink,
             onOpenInBrowser: openUserInBrowser,
             onAddToList: addCurrentProfileToList,
+            onEditNote: editCurrentProfileNote,
             onMute: requestMuteToggle,
             onBlock: requestBlockToggle,
             onReport: reportCurrentProfile
         )
+    }
+
+    private func editCurrentProfileNote() {
+        guard let targetAccount = viewModel.account ?? account else { return }
+        actionPresentation.noteAccount = targetAccount
     }
 
     private func addCurrentProfileToList() {
@@ -728,10 +734,10 @@ struct ProfileView: View {
     }
 
     private func requestMuteToggle() {
-        let isMuting = viewModel.relationship?.muting != true
-        if AppSettings.shared.askBeforeMutingAUser && isMuting {
-            actionPresentation.pendingAction = toggleMute
-            actionPresentation.showMuteConfirmation = true
+        if viewModel.relationship?.muting == true {
+            Task { await viewModel.unmute() }
+        } else if let targetAccount = viewModel.account ?? account {
+            actionPresentation.muteAccountTarget = targetAccount
         } else {
             toggleMute()
         }
@@ -810,6 +816,7 @@ struct ProfileView: View {
                     let resolved = profileEmoji.applying(to: acc)
                     profileBioSection(account: resolved)
                     profileInfoSection(account: resolved)
+                    profilePersonalNoteSection
                 }
                 .moroReadableColumn()
                 .background(theme.colors.surfaceBase)
@@ -1273,6 +1280,55 @@ struct ProfileView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, theme.spacing.contentHorizontalInset)
             .padding(.top, theme.spacing.s)
+            .padding(.bottom, theme.spacing.xs)
+        }
+    }
+
+    @ViewBuilder
+    private var profilePersonalNoteSection: some View {
+        if !isCurrentUser,
+           let rawNote = viewModel.relationship?.note?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawNote.isEmpty
+        {
+            let resolvedAccount = viewModel.account ?? account
+            let hasContentAbove = resolvedAccount.map { !$0.note.isEmpty || !$0.fields.isEmpty } ?? false
+
+            VStack(alignment: .leading, spacing: 0) {
+                if hasContentAbove {
+                    Rectangle()
+                        .fill(theme.colors.borderSubtle)
+                        .frame(height: 0.5)
+                }
+
+                Button(action: editCurrentProfileNote) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(MoroL10n.AccountNote.badgeTitle)
+                                .font(.system(.caption, weight: .medium))
+                                .foregroundStyle(theme.colors.textSecondary)
+                            Spacer(minLength: 0)
+                            Image(systemName: "pencil")
+                                .moroScaledFont(size: 11, weight: .medium)
+                                .foregroundStyle(theme.colors.textTertiary)
+                                .accessibilityHidden(true)
+                        }
+
+                        Text(rawNote)
+                            .font(theme.typography.body)
+                            .foregroundStyle(theme.colors.textPrimary)
+                            .lineSpacing(2)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile.personalNote")
+            }
+            .padding(.horizontal, theme.spacing.contentHorizontalInset)
+            .padding(.top, hasContentAbove ? 0 : theme.spacing.xs)
             .padding(.bottom, theme.spacing.xs)
         }
     }

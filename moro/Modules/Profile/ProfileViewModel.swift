@@ -7,6 +7,7 @@
 
 import Foundation
 import Combine
+import UIKit
 
 @MainActor
 final class ProfileViewModel: ObservableObject {
@@ -774,22 +775,77 @@ final class ProfileViewModel: ObservableObject {
         }
     }
     
-    func toggleMute() async {
-        guard !isUpdatingRelationship, !isUpdatingNotification, !isUpdatingReblogs else { return }
+    func saveNote(_ comment: String) async -> Bool {
         let targetAccountID = resolvedAccountID
-        guard !targetAccountID.isEmpty else { return }
-        
+        guard !targetAccountID.isEmpty else { return false }
+
+        let cleaned = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let updated = try await apiClient.setAccountNote(id: targetAccountID, comment: cleaned)
+            relationship = updated
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            AppFeedbackCenter.shared.showSuccess(
+                cleaned.isEmpty ? MoroL10n.AccountNote.cleared : MoroL10n.AccountNote.saved
+            )
+            return true
+        } catch {
+            AppFeedbackCenter.shared.showError(MoroL10n.AccountNote.saveFailed)
+            AppLogger.error("Failed to save account note: \(error)")
+            return false
+        }
+    }
+
+    @discardableResult
+    func mute(notifications: Bool = true, duration: Int = 0) async -> Bool {
+        guard !isUpdatingRelationship, !isUpdatingNotification, !isUpdatingReblogs else { return false }
+        let targetAccountID = resolvedAccountID
+        guard !targetAccountID.isEmpty else { return false }
+
         isUpdatingRelationship = true
         defer { isUpdatingRelationship = false }
-        
+
         do {
-            if relationship?.muting == true {
-                relationship = try await apiClient.unmuteAccount(id: targetAccountID)
-            } else {
-                relationship = try await apiClient.muteAccount(id: targetAccountID)
-            }
+            relationship = try await apiClient.muteAccount(
+                id: targetAccountID,
+                notifications: notifications,
+                duration: duration
+            )
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            AppFeedbackCenter.shared.showSuccess(MoroL10n.PostMenu.userMuted)
+            return true
         } catch {
-            AppLogger.error("Failed to toggle mute: \(error)")
+            AppFeedbackCenter.shared.showError(MoroL10n.PostMenu.muteFailed)
+            AppLogger.error("Failed to mute account: \(error)")
+            return false
+        }
+    }
+
+    @discardableResult
+    func unmute() async -> Bool {
+        guard !isUpdatingRelationship, !isUpdatingNotification, !isUpdatingReblogs else { return false }
+        let targetAccountID = resolvedAccountID
+        guard !targetAccountID.isEmpty else { return false }
+
+        isUpdatingRelationship = true
+        defer { isUpdatingRelationship = false }
+
+        do {
+            relationship = try await apiClient.unmuteAccount(id: targetAccountID)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            AppFeedbackCenter.shared.showSuccess(MoroL10n.PostMenu.userUnmuted)
+            return true
+        } catch {
+            AppFeedbackCenter.shared.showError(MoroL10n.PostMenu.muteFailed)
+            AppLogger.error("Failed to unmute account: \(error)")
+            return false
+        }
+    }
+
+    func toggleMute() async {
+        if relationship?.muting == true {
+            await unmute()
+        } else {
+            await mute()
         }
     }
     

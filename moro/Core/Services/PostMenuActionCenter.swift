@@ -6,6 +6,7 @@
 //
 
 import Combine
+import SwiftUI
 import UIKit
 
 @MainActor
@@ -138,40 +139,60 @@ final class PostMenuActionCenter: ObservableObject {
             let relationship = await self.relationship(for: account.id)
             let isMuting = relationship?.muting == true
 
-            let performToggle: () -> Void = {
-                _ = Task { @MainActor in
-                    do {
-                        let updatedRelationship =
-                            try await
-                            (isMuting
-                            ? self.apiClient.unmuteAccount(id: account.id)
-                            : self.apiClient.muteAccount(id: account.id))
-                        self.storeRelationship(updatedRelationship)
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
-                        AppFeedbackCenter.shared.showSuccess(
-                            isMuting ? MoroL10n.PostMenu.userUnmuted : MoroL10n.PostMenu.userMuted
-                        )
-                    } catch {
-                        AppFeedbackCenter.shared.showError(MoroL10n.PostMenu.muteFailed)
-                        AppLogger.error("Failed to toggle mute user: \(error)")
+            if isMuting {
+                let performUnmute: () -> Void = {
+                    _ = Task { @MainActor in
+                        do {
+                            let updatedRelationship = try await self.apiClient.unmuteAccount(id: account.id)
+                            self.storeRelationship(updatedRelationship)
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            AppFeedbackCenter.shared.showSuccess(MoroL10n.PostMenu.userUnmuted)
+                        } catch {
+                            AppFeedbackCenter.shared.showError(MoroL10n.PostMenu.muteFailed)
+                            AppLogger.error("Failed to unmute user: \(error)")
+                        }
                     }
+                }
+
+                if AppSettings.shared.askBeforeMutingAUser {
+                    presentConfirmation(
+                        title: MoroL10n.PostMenu.unmuteConfirmTitle(account.username),
+                        message: MoroL10n.PostMenu.unmuteConfirmMessage,
+                        confirmTitle: MoroL10n.PostMenu.actionUnmute,
+                        isDestructive: false,
+                        onConfirm: performUnmute
+                    )
+                } else {
+                    performUnmute()
+                }
+                return
+            }
+
+            let performMute: (Bool, Int) async -> Bool = { [weak self] muteNotifications, duration in
+                guard let self else { return false }
+                do {
+                    let updatedRelationship = try await self.apiClient.muteAccount(
+                        id: account.id,
+                        notifications: muteNotifications,
+                        duration: duration
+                    )
+                    self.storeRelationship(updatedRelationship)
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    AppFeedbackCenter.shared.showSuccess(MoroL10n.PostMenu.userMuted)
+                    return true
+                } catch {
+                    AppFeedbackCenter.shared.showError(MoroL10n.PostMenu.muteFailed)
+                    AppLogger.error("Failed to mute user: \(error)")
+                    return false
                 }
             }
 
             if AppSettings.shared.askBeforeMutingAUser {
-                presentConfirmation(
-                    title: isMuting
-                        ? MoroL10n.PostMenu.unmuteConfirmTitle(account.username)
-                        : MoroL10n.PostMenu.muteConfirmTitle(account.username),
-                    message: isMuting
-                        ? MoroL10n.PostMenu.unmuteConfirmMessage
-                        : MoroL10n.PostMenu.muteConfirmMessage,
-                    confirmTitle: isMuting ? MoroL10n.PostMenu.actionUnmute : MoroL10n.PostMenu.actionMute,
-                    isDestructive: false,
-                    onConfirm: performToggle
-                )
+                presentMuteSheet(for: account) { muteNotifications, duration in
+                    await performMute(muteNotifications, duration.rawValue)
+                }
             } else {
-                performToggle()
+                _ = await performMute(true, 0)
             }
         }
     }
@@ -303,6 +324,46 @@ final class PostMenuActionCenter: ObservableObject {
 
     private func topViewController() -> UIViewController? {
         UIApplication.shared.moroTopViewController(skippingDismissing: false)
+    }
+
+    private func presentMuteSheet(
+        for account: Account,
+        onConfirm: @escaping (_ muteNotifications: Bool, _ duration: MuteDuration) async -> Bool
+    ) {
+        guard let presenter = topViewController() else {
+            _ = Task { _ = await onConfirm(true, .indefinite) }
+            return
+        }
+
+        let settings = AppSettings.shared
+        let colorScheme: ColorScheme = presenter.traitCollection.userInterfaceStyle == .dark ? .dark : .light
+        let theme = MoroTheme(
+            colorScheme: colorScheme,
+            accent: settings.accentStyle,
+            themeColor: settings.themeColor,
+            customThemeColor: settings.customThemeColor,
+            postFontSize: settings.postFontSize
+        )
+
+        var hostingController: UIHostingController<AnyView>?
+        let dismissSheet: () -> Void = {
+            hostingController?.dismiss(animated: true)
+        }
+        let sheet = MuteAccountSheet(
+            account: account,
+            onCancel: dismissSheet,
+            onConfirm: onConfirm
+        )
+        .moroTheme(theme)
+
+        let controller = UIHostingController(rootView: AnyView(sheet))
+        hostingController = controller
+        controller.modalPresentationStyle = .pageSheet
+        if let sheetPresentation = controller.sheetPresentationController {
+            sheetPresentation.detents = [.large()]
+            sheetPresentation.prefersGrabberVisible = false
+        }
+        presenter.present(controller, animated: true)
     }
 
     private func presentConfirmation(

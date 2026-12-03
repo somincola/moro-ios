@@ -101,7 +101,10 @@ final class AppFeedbackCenter: ObservableObject {
         dismissTask?.cancel()
 
         let message = AppFeedbackMessage(kind: kind, text: text)
-        withAnimation(.easeInOut(duration: 0.2)) {
+        let entryAnimation: Animation? = UIAccessibility.isReduceMotionEnabled
+            ? nil
+            : AnimationTokens.easing.springFirm
+        withAnimation(entryAnimation) {
             currentMessage = message
         }
         UIAccessibility.post(notification: .announcement, argument: text)
@@ -110,7 +113,10 @@ final class AppFeedbackCenter: ObservableObject {
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
             if currentMessage?.id == message.id {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                let exitAnimation: Animation? = UIAccessibility.isReduceMotionEnabled
+                    ? nil
+                    : AnimationTokens.easing.easeOutMD
+                withAnimation(exitAnimation) {
                     currentMessage = nil
                 }
             }
@@ -119,7 +125,10 @@ final class AppFeedbackCenter: ObservableObject {
 
     func dismiss() {
         dismissTask?.cancel()
-        withAnimation(.easeInOut(duration: 0.2)) {
+        let exitAnimation: Animation? = UIAccessibility.isReduceMotionEnabled
+            ? nil
+            : AnimationTokens.easing.easeOutMD
+        withAnimation(exitAnimation) {
             currentMessage = nil
         }
     }

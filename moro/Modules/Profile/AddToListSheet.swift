@@ -123,7 +123,7 @@ struct AddToListSheet: View {
             Task { await toggle(list) }
         } label: {
             HStack(spacing: theme.spacing.m) {
-                Image(systemName: "list.bullet.rectangle")
+                Image(systemName: "list.bullet.rectangle.portrait")
                     .moroScaledFont(size: 16, weight: .regular)
                     .foregroundStyle(theme.colors.textSecondary)
                     .frame(width: 24)

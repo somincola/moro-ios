@@ -178,17 +178,10 @@ public enum MoroL10n {
     }
 
     public enum BookmarkReading {
-        public static var all: String { text("bookmarkReading.all") }
-        public static var unread: String { text("bookmarkReading.unread") }
-        public static var read: String { text("bookmarkReading.read") }
-        public static var markRead: String { text("bookmarkReading.markRead") }
-        public static var markUnread: String { text("bookmarkReading.markUnread") }
         public static var search: String { text("bookmarkReading.search") }
-        public static var scope: String { text("bookmarkReading.scope") }
         public static var offline: String { text("bookmarkReading.offline") }
         public static var noMatches: String { text("bookmarkReading.noMatches") }
         public static var loadMore: String { text("bookmarkReading.loadMore") }
-        public static var actions: String { text("bookmarkReading.actions") }
     }
 
     public enum Common {
@@ -1326,6 +1319,7 @@ public enum MoroL10n {
     public enum Lists {
         public static var cachedTimelineHint: String { text("lists.cachedTimelineHint") }
         public static var title: String { text("lists.title") }
+        public static var manage: String { text("lists.manage") }
         public static var newList: String { text("lists.newList") }
         public static var loadFailed: String { text("lists.loadFailed") }
         public static var retry: String { text("lists.retry") }
@@ -1348,6 +1342,9 @@ public enum MoroL10n {
         public static var formReplyListDetail: String { text("lists.form.replyListDetail") }
         public static var formReplyNoneDetail: String { text("lists.form.replyNoneDetail") }
         public static var formDraftHint: String { text("lists.form.draftHint") }
+        public static var exclusiveBadge: String { text("lists.exclusiveBadge") }
+        public static var formExclusiveTitle: String { text("lists.form.exclusiveTitle") }
+        public static var formExclusiveDetail: String { text("lists.form.exclusiveDetail") }
         public static var formEditTitle: String { text("lists.form.editTitle") }
         public static var formCancel: String { text("lists.form.cancel") }
         public static var formSave: String { text("lists.form.save") }
@@ -2254,6 +2251,33 @@ public enum MoroL10n {
     public enum ScheduledStatus {
         public static var mediaOnly: String { text("scheduledStatus.mediaOnly") }
         public static var noText: String { text("scheduledStatus.noText") }
+    }
+
+    public enum AccountNote {
+        public static var title: String { text("accountNote.title") }
+        public static var badgeTitle: String { text("accountNote.badgeTitle") }
+        public static var addAction: String { text("accountNote.addAction") }
+        public static var editAction: String { text("accountNote.editAction") }
+        public static var clearAction: String { text("accountNote.clearAction") }
+        public static var placeholder: String { text("accountNote.placeholder") }
+        public static var privacyHint: String { text("accountNote.privacyHint") }
+        public static var saved: String { text("accountNote.saved") }
+        public static var cleared: String { text("accountNote.cleared") }
+        public static var saveFailed: String { text("accountNote.saveFailed") }
+    }
+
+    public enum TimedMute {
+        public static var title: String { text("timedMute.title") }
+        public static func heading(_ username: String) -> String { format("timedMute.heading", username) }
+        public static var durationSection: String { text("timedMute.durationSection") }
+        public static var duration30Minutes: String { text("timedMute.duration.30m") }
+        public static var duration1Hour: String { text("timedMute.duration.1h") }
+        public static var duration6Hours: String { text("timedMute.duration.6h") }
+        public static var duration24Hours: String { text("timedMute.duration.24h") }
+        public static var duration7Days: String { text("timedMute.duration.7d") }
+        public static var durationIndefinite: String { text("timedMute.duration.indefinite") }
+        public static var hideNotifications: String { text("timedMute.hideNotifications") }
+        public static var hideNotificationsFooter: String { text("timedMute.hideNotificationsFooter") }
     }
 
     public enum PostHeader {
