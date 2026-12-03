@@ -10,6 +10,28 @@ Source history in this repository begins with the 1.0.2 commercial baseline. Ver
 
 [Latest release / 最新版本](https://github.com/somincola/moro-ios/releases/latest) · [All releases / 全部 Releases](https://github.com/somincola/moro-ios/releases) · [App Store](https://apps.apple.com/app/id6776115614)
 
+## 1.7.0
+
+App Store build / 构建号：**55**。
+
+[Release](https://github.com/somincola/moro-ios/releases/tag/v1.7.0) · [Source / 源码](https://github.com/somincola/moro-ios/tree/v1.7.0)
+
+### 中文
+
+新增限时静音功能：静音任意账号时，你可以自由选择静音时长（30 分钟、1 小时、6 小时、24 小时、7 天或永久），并可决定是否同时隐藏来自该账号的通知，到期后自动恢复。
+
+新增独占列表（Exclusive Lists）支持：在创建或编辑列表时开启「从首页隐藏」，列表成员的嘟文将仅出现在该列表中，不再混入首页时间线；列表页也同步焕新为顶部横向切换，并支持长按拖动排序与完整编辑。
+
+新增账号备注：可在任意用户主页添加仅自己可见的私人备注，并随 Mastodon 账号跨设备同步，方便随时记下关注原因或背景信息。同时优化了书签、喜欢页面与多处交互细节。
+
+### English
+
+Timed Mute is here: when muting an account, choose a duration (30 minutes, 1 hour, 6 hours, 24 hours, 7 days, or indefinitely) and decide whether to hide notifications from that account as well — it automatically unmutes when time is up.
+
+Exclusive Lists support: turn on “Hide from Home” when creating or editing a list so posts from its members appear only in that list instead of your Home timeline. Lists also get a cleaner tab switcher, drag-to-reorder management, and full list editing.
+
+Account Notes: add private notes on any profile — visible only to you and synced across devices with your Mastodon account — so you can remember who someone is or why you followed them. Bookmarks, Favorites, and transitions across the app have also been refined.
+
 ## 1.6.0
 
 App Store build / 构建号：**54**。
