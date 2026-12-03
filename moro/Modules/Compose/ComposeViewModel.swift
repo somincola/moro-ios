@@ -234,6 +234,7 @@ final class ComposeViewModel: ObservableObject {
     let apiClient: MastodonAPI
     private let feedCoordinator: FeedCoordinator
     private let instanceMetadataStore: InstanceMetadataStore
+    private let liveActivityController = ComposeLiveActivityController()
     private var cancellables = Set<AnyCancellable>()
     private let currentUserID: String?
     private static let minimumScheduleLeadTime: TimeInterval = 5 * 60
@@ -661,6 +662,7 @@ final class ComposeViewModel: ObservableObject {
         if let index = mediaAttachments.firstIndex(where: { $0.id == id }) {
             mediaAttachments[index].uploadState = state
         }
+        syncUploadLiveActivity()
     }
 
     /// Adds lightweight placeholders immediately after the system picker is confirmed.
@@ -716,6 +718,7 @@ final class ComposeViewModel: ObservableObject {
         }
         let removedAttachment = mediaAttachments.remove(at: index)
         mediaUploadStates.removeValue(forKey: removedAttachment.id)
+        syncUploadLiveActivity()
         return true
     }
 
@@ -1153,10 +1156,12 @@ final class ComposeViewModel: ObservableObject {
             mediaAttachments[index].sharedImportAttachmentID = sharedAttachmentID
             mediaUploadStates[attachment.id] = .uploaded
             mediaUploadStates.removeValue(forKey: tempID)
+            syncUploadLiveActivity()
             return .uploaded
         } catch {
             guard mediaAttachments.contains(where: { $0.id == tempID }) else {
                 mediaUploadStates.removeValue(forKey: tempID)
+                syncUploadLiveActivity()
                 return .removed
             }
             updateMediaUploadState(id: tempID, state: .failed(error: error))
@@ -1215,6 +1220,12 @@ final class ComposeViewModel: ObservableObject {
         
         isPublishing = true
         publishError = nil
+        liveActivityController.beginPublishing(
+            mediaCount: mediaAttachments.count,
+            isScheduled: scheduledPublishDate != nil,
+            accountHandle: liveActivityAccountHandle,
+            accent: liveActivityAccent
+        )
         
         defer {
             isPublishing = false
@@ -1294,6 +1305,11 @@ final class ComposeViewModel: ObservableObject {
 
             completedPublishResult = result
             hasPublished = true
+            liveActivityController.finishPublishing(
+                succeeded: true,
+                mediaCount: attachments.count,
+                isScheduled: publishDate != nil
+            )
             AppSettings.shared.recordRecentPostLanguage(payload.language)
 
             if case .posted(let status) = result {
@@ -1306,9 +1322,58 @@ final class ComposeViewModel: ObservableObject {
 
             return result
         } catch {
+            liveActivityController.finishPublishing(
+                succeeded: false,
+                mediaCount: mediaAttachments.count,
+                isScheduled: scheduledPublishDate != nil
+            )
             publishError = error
             throw error
         }
+    }
+
+    // MARK: - Live Activity
+
+    func cancelLiveActivityIfNeeded() {
+        guard !hasPublished else { return }
+        liveActivityController.cancelIfActive()
+    }
+
+    private var liveActivityAccountHandle: String {
+        MoroWidgetSharedStore.loadSnapshot()?.account.handle ?? ""
+    }
+
+    private var liveActivityAccent: MoroWidgetAccent {
+        MoroWidgetSharedStore.loadAccent()
+    }
+
+    private func syncUploadLiveActivity() {
+        var uploadingProgressSum = 0.0
+        var uploadingCount = 0
+        var uploadedCount = 0
+        var failedCount = 0
+
+        for attachment in mediaAttachments {
+            switch attachment.uploadState {
+            case .uploading(let progress):
+                uploadingCount += 1
+                uploadingProgressSum += min(max(progress, 0.0), 1.0)
+            case .uploaded:
+                uploadedCount += 1
+            case .failed:
+                failedCount += 1
+            }
+        }
+
+        liveActivityController.syncMediaUploadProgress(
+            uploadingProgressSum: uploadingProgressSum,
+            uploadingCount: uploadingCount,
+            uploadedCount: uploadedCount,
+            failedCount: failedCount,
+            totalCount: mediaAttachments.count,
+            accountHandle: liveActivityAccountHandle,
+            accent: liveActivityAccent
+        )
     }
     
     // MARK: - Validation

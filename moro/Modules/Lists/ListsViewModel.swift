@@ -29,6 +29,7 @@ final class ListsViewModel: ObservableObject {
 
     private let apiClient: MastodonAPI
     private let defaults: UserDefaults
+    private let accountKey: String
     private let orderKey: String?
 
     init(
@@ -38,6 +39,7 @@ final class ListsViewModel: ObservableObject {
     ) {
         self.apiClient = apiClient
         self.defaults = defaults
+        self.accountKey = accountKey
         self.orderKey = accountKey.isEmpty ? nil : "list_order_v1.\(accountKey)"
     }
 
@@ -51,6 +53,7 @@ final class ListsViewModel: ObservableObject {
         do {
             let fetched = try await apiClient.fetchLists()
             lists = applySavedOrder(to: fetched)
+            syncSpotlightIndex()
             loadingState = .loaded
             transientErrorMessage = nil
         } catch {
@@ -83,6 +86,7 @@ final class ListsViewModel: ObservableObject {
             )
             lists.append(created)
             persistCurrentOrder()
+            syncSpotlightIndex()
             transientErrorMessage = nil
             return created
         } catch {
@@ -118,6 +122,7 @@ final class ListsViewModel: ObservableObject {
                 lists.append(updated)
                 persistCurrentOrder()
             }
+            syncSpotlightIndex()
             transientErrorMessage = nil
             return true
         } catch {
@@ -138,6 +143,7 @@ final class ListsViewModel: ObservableObject {
             if hasSavedOrder {
                 persistCurrentOrder()
             }
+            syncSpotlightIndex()
             transientErrorMessage = nil
             AppFeedbackCenter.shared.showSuccess(MoroL10n.ListsVM.deleted)
             return true
@@ -154,6 +160,11 @@ final class ListsViewModel: ObservableObject {
     }
 
     // MARK: - Order Persistence
+
+    private func syncSpotlightIndex() {
+        guard !accountKey.isEmpty, defaults == .standard else { return }
+        MoroSpotlightIndexer.shared.indexLists(lists, accountKey: accountKey)
+    }
 
     private var hasSavedOrder: Bool {
         guard let orderKey else { return false }

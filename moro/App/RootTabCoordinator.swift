@@ -387,6 +387,80 @@ final class RootTabCoordinator: ObservableObject {
         }
     }
 
+    func openShortcutAction(_ action: MoroShortcutAction, account: Account?) {
+        closeDrawer()
+        showAddAccountLogin = false
+
+        switch action {
+        case .compose(let initialText):
+            guard composeContext == nil else { return }
+            let trimmed = initialText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if trimmed.isEmpty {
+                openCompose()
+            } else {
+                let now = Date()
+                let defaultVisibility: MastodonVisibility = switch AppSettings.shared.defaultPostVisibility {
+                case .public: .public
+                case .unlisted: .unlisted
+                case .followersOnly: .followers
+                case .mentionedOnly: .direct
+                }
+                let draft = ComposeDraft(
+                    id: UUID().uuidString,
+                    accountID: account?.id,
+                    category: .manual,
+                    target: ComposeDraftTarget(kind: .newPost),
+                    payload: ComposeDraftPayload(
+                        content: trimmed,
+                        contentWarning: "",
+                        isContentWarningActive: false,
+                        visibility: defaultVisibility,
+                        mediaAttachments: [],
+                        isPollActive: false,
+                        pollOptions: ["", ""],
+                        pollMultiple: false,
+                        pollExpiresIn: 24 * 60 * 60,
+                        isSchedulingEnabled: false,
+                        scheduledAt: nil,
+                        selectedLanguageCode: "",
+                        quotePolicyRawValue: ComposeViewModel.QuotePolicy.anyone.rawValue
+                    ),
+                    createdAt: now,
+                    updatedAt: now
+                )
+                openCompose(draft: draft)
+            }
+        case .openRemoteInstance(let domain):
+            composeContext = nil
+            presentedSheet = nil
+            navigate(to: .remoteInstanceTimeline(domain: domain), on: .home)
+        case .openLists:
+            composeContext = nil
+            presentedSheet = nil
+            openTabOrRoute(.lists, account: account)
+        case .openBookmarks:
+            composeContext = nil
+            presentedSheet = nil
+            openTabOrRoute(.bookmarks, account: account)
+        }
+    }
+
+    func openSpotlightStatus(_ status: Status) {
+        closeDrawer()
+        showAddAccountLogin = false
+        composeContext = nil
+        presentedSheet = nil
+        navigate(to: .statusDetail(status), on: .home)
+    }
+
+    func openSpotlightList(_ list: MastodonList, accountKey: String) {
+        closeDrawer()
+        showAddAccountLogin = false
+        composeContext = nil
+        presentedSheet = nil
+        navigate(to: .listTimeline(list, accountKey: accountKey), on: .home)
+    }
+
     func openProfile(_ account: Account?) {
         closeDrawer()
         if tabLayout.tabs.contains(.me) {

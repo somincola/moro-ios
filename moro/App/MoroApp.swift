@@ -5,6 +5,7 @@
 //  Created by Noah on 11/24/25.
 //
 
+import CoreSpotlight
 import SwiftUI
 import UIKit
 
@@ -130,6 +131,9 @@ struct MoroApp: App {
                 if !SharedComposeHandoff.shared.receive(url) {
                     AppQuickActionCenter.shared.receive(url: url)
                 }
+            }
+            .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                _ = AppQuickActionCenter.shared.handleSpotlightActivity(activity)
             }
             .task {
                 // Once per launch: drop shared photos that nothing will ever import.

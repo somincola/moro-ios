@@ -14,6 +14,12 @@ nonisolated enum MoroWidgetKind {
     static let comfort = "com.somincola.moro.widget.comfort"
 }
 
+nonisolated enum MoroControlWidgetKind {
+    static let compose = "com.somincola.moro.control.compose"
+    static let search = "com.somincola.moro.control.search"
+    static let inbox = "com.somincola.moro.control.inbox"
+}
+
 nonisolated struct MoroWidgetAccount: Codable, Equatable, Sendable {
     let id: String
     let username: String
@@ -405,6 +411,97 @@ nonisolated enum MoroWidgetHandoffStore {
 
         userDefaults.removeObject(forKey: key)
         guard let handoff = try? JSONDecoder().decode(MoroWidgetHandoff.self, from: data),
+            now.timeIntervalSince(handoff.createdAt) <= maximumAge
+        else {
+            return nil
+        }
+        return handoff
+    }
+}
+
+nonisolated enum MoroRemoteDomainNormalizer {
+    static func normalize(_ raw: String) -> String? {
+        var candidate = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !candidate.isEmpty else { return nil }
+        if candidate.hasPrefix("@") {
+            candidate.removeFirst()
+        }
+        if candidate.hasPrefix("https://") {
+            candidate = String(candidate.dropFirst("https://".count))
+        } else if candidate.hasPrefix("http://") {
+            candidate = String(candidate.dropFirst("http://".count))
+        }
+        if let slashIndex = candidate.firstIndex(of: "/") {
+            candidate = String(candidate[..<slashIndex])
+        }
+        if let queryIndex = candidate.firstIndex(of: "?") {
+            candidate = String(candidate[..<queryIndex])
+        }
+        if let hashIndex = candidate.firstIndex(of: "#") {
+            candidate = String(candidate[..<hashIndex])
+        }
+        if let portIndex = candidate.firstIndex(of: ":") {
+            candidate = String(candidate[..<portIndex])
+        }
+        candidate = candidate.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        guard !candidate.isEmpty,
+            candidate.contains("."),
+            !candidate.contains(".."),
+            !candidate.contains(" "),
+            candidate.rangeOfCharacter(from: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789.-").inverted) == nil
+        else {
+            return nil
+        }
+        return candidate
+    }
+}
+
+nonisolated enum MoroShortcutAction: Codable, Equatable, Hashable, Sendable {
+    case compose(initialText: String?)
+    case openRemoteInstance(domain: String)
+    case openLists
+    case openBookmarks
+}
+
+nonisolated struct MoroShortcutHandoff: Codable, Equatable, Sendable {
+    let action: MoroShortcutAction
+    let createdAt: Date
+}
+
+nonisolated enum MoroShortcutHandoffStore {
+    static let didWriteNotification = Notification.Name("com.somincola.moro.shortcut.handoffDidWrite")
+    private static let key = "moro_shortcut_pending_handoff_v1"
+
+    static func write(
+        action: MoroShortcutAction,
+        now: Date = Date(),
+        to userDefaults: UserDefaults? = MoroWidgetSharedStore.sharedUserDefaults(),
+        notificationCenter: NotificationCenter? = .default
+    ) {
+        guard let userDefaults,
+            let data = try? JSONEncoder().encode(
+                MoroShortcutHandoff(action: action, createdAt: now)
+            )
+        else {
+            return
+        }
+        userDefaults.set(data, forKey: key)
+        notificationCenter?.post(name: didWriteNotification, object: nil)
+    }
+
+    static func consume(
+        from userDefaults: UserDefaults? = MoroWidgetSharedStore.sharedUserDefaults(),
+        now: Date = Date(),
+        maximumAge: TimeInterval = 10 * 60
+    ) -> MoroShortcutHandoff? {
+        guard let userDefaults,
+            let data = userDefaults.data(forKey: key)
+        else {
+            return nil
+        }
+
+        userDefaults.removeObject(forKey: key)
+        guard let handoff = try? JSONDecoder().decode(MoroShortcutHandoff.self, from: data),
             now.timeIntervalSince(handoff.createdAt) <= maximumAge
         else {
             return nil

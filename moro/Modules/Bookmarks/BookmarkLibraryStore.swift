@@ -15,9 +15,13 @@ final class BookmarkLibraryStore {
     static let capacity = 200
     private(set) var cachedStatuses: [Status] = []
     private(set) var updatedAt: Date?
+    private let accountKey: String
+    private let indexesSpotlight: Bool
     private let fileURL: URL
 
-    init(accountKey: String, directory: URL? = nil) {
+    init(accountKey: String, directory: URL? = nil, indexesSpotlight: Bool? = nil) {
+        self.accountKey = accountKey
+        self.indexesSpotlight = indexesSpotlight ?? (directory == nil)
         let digest = SHA256.hash(data: Data(accountKey.utf8)).map { String(format: "%02x", $0) }.joined()
         let directory = directory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("BookmarkLibrary", isDirectory: true)
@@ -37,11 +41,17 @@ final class BookmarkLibraryStore {
             .filter { seen.insert($0.id).inserted }.prefix(Self.capacity))
         updatedAt = Date()
         persist()
+        if indexesSpotlight {
+            MoroSpotlightIndexer.shared.indexBookmarks(cachedStatuses, accountKey: accountKey)
+        }
     }
 
     func remove(id: String) {
         cachedStatuses.removeAll { $0.id == id || $0.displayStatus.id == id }
         persist()
+        if indexesSpotlight {
+            MoroSpotlightIndexer.shared.removeBookmark(statusID: id, accountKey: accountKey)
+        }
     }
 
     private func persist() {

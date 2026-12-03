@@ -200,6 +200,7 @@ final class AppCoordinator: ObservableObject {
 
             let removingActive = (sessionID == activeSessionID)
             authService.removeStoredSession(id: sessionID)
+            MoroSpotlightIndexer.shared.clearAccountIndex(accountKey: sessionID)
             reloadSessions()
 
             if !removingActive {
@@ -230,6 +231,7 @@ final class AppCoordinator: ObservableObject {
             startupSessionValidationTask?.cancel()
             guard let activeSessionID else {
                 authService.clearAllStoredSessions()
+                MoroSpotlightIndexer.shared.clearAll()
                 appState.reset()
                 AppQuickActionCenter.shared.syncShortcutItems(account: nil, unreadCount: 0)
                 CacheManager.shared.clearAll()
@@ -240,6 +242,7 @@ final class AppCoordinator: ObservableObject {
             }
 
             authService.removeStoredSession(id: activeSessionID)
+            MoroSpotlightIndexer.shared.clearAccountIndex(accountKey: activeSessionID)
             CacheManager.shared.clearAll()
 
             if let restored = try? await authService.restoreSession() {

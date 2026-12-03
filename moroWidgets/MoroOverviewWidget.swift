@@ -20,7 +20,7 @@ struct MoroOverviewWidget: Widget {
         }
         .configurationDisplayName("widget.overview.name")
         .description("widget.overview.description")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline])
         .contentMarginsDisabled()
     }
 }
@@ -47,6 +47,8 @@ private struct MoroOverviewWidgetView: View {
                 accessoryCircularContent
             case .accessoryRectangular:
                 accessoryRectangularContent
+            case .accessoryInline:
+                accessoryInlineContent
             case .systemMedium:
                 if let snapshot = entry.snapshot {
                     mediumContent(snapshot)
@@ -316,6 +318,29 @@ private struct MoroOverviewWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .widgetURL((unread > 0 ? MoroWidgetDestination.inbox : .home).deepLinkURL)
+    }
+
+    private var accessoryInlineContent: some View {
+        let snapshot = entry.snapshot
+        let unread = snapshot?.unreadCount ?? 0
+
+        return Group {
+            if snapshot != nil {
+                if unread > 0 {
+                    Label {
+                        Text(verbatim: String.localizedStringWithFormat(
+                            String(localized: "widget.overview.inlineUnread"), Int64(unread)))
+                    } icon: {
+                        Image(systemName: "bell.badge.fill")
+                    }
+                } else {
+                    Label("widget.overview.inlineQuiet", systemImage: "text.bubble")
+                }
+            } else {
+                Label("widget.comfort.eyebrow", systemImage: "text.bubble")
+            }
+        }
         .widgetURL((unread > 0 ? MoroWidgetDestination.inbox : .home).deepLinkURL)
     }
 }

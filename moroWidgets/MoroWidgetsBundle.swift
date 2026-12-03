@@ -14,5 +14,9 @@ struct MoroWidgetsBundle: WidgetBundle {
         MoroQuickActionsWidget()
         MoroProfileCardWidget()
         MoroComfortWidget()
+        MoroUploadLiveActivity()
+        MoroQuickComposeControl()
+        MoroQuickSearchControl()
+        MoroQuickInboxControl()
     }
 }

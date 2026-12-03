@@ -2123,6 +2123,7 @@ struct ComposeView: View {
 
     private func dismissComposer() {
         viewModel.cancelSharedImports()
+        viewModel.cancelLiveActivityIfNeeded()
         sharedImportTask?.cancel()
         sharedEditingSession.finish()
         inputMode = .idle

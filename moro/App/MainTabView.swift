@@ -235,8 +235,11 @@ struct MainTabView: View {
         }
         .onAppear {
             consumePendingQuickActionIfNeeded()
+            consumePendingShortcutActionIfNeeded()
+            consumePendingSpotlightTargetIfNeeded()
             consumePendingSharedDraftIfNeeded()
             syncHomeScreenQuickActions()
+            MoroSpotlightIndexer.shared.indexRemoteInstances(AppSettings.shared.savedRemoteInstances)
             ensureInboxStreamSubscription()
             updateNotificationListVisibility()
             #if DEBUG
@@ -252,6 +255,15 @@ struct MainTabView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: MoroWidgetHandoffStore.didWriteNotification)) { _ in
             consumePendingQuickActionIfNeeded()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AppQuickActionCenter.didReceiveShortcutAction)) { _ in
+            consumePendingShortcutActionIfNeeded()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: MoroShortcutHandoffStore.didWriteNotification)) { _ in
+            consumePendingShortcutActionIfNeeded()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AppQuickActionCenter.didReceiveSpotlightTarget)) { _ in
+            consumePendingSpotlightTargetIfNeeded()
         }
         .task(id: activeSessionID) {
             async let instanceMetadataLoad: Void = refreshInstanceMetadataIfNeeded()
@@ -275,6 +287,8 @@ struct MainTabView: View {
             guard newPhase == .active else { return }
             coordinator.noteAppBecameActive()
             consumePendingQuickActionIfNeeded()
+            consumePendingShortcutActionIfNeeded()
+            consumePendingSpotlightTargetIfNeeded()
             consumePendingSharedDraftIfNeeded()
             ensureInboxStreamSubscription()
             // The socket may have died or given up while suspended; don't wait out a backoff.
@@ -292,11 +306,15 @@ struct MainTabView: View {
         }
         .onChange(of: activeSessionID) { _, _ in
             consumePendingQuickActionIfNeeded()
+            consumePendingShortcutActionIfNeeded()
+            consumePendingSpotlightTargetIfNeeded()
             consumePendingSharedDraftIfNeeded()
             syncHomeScreenQuickActions()
         }
         .onChange(of: appState.currentAccount?.id) { _, _ in
             consumePendingQuickActionIfNeeded()
+            consumePendingShortcutActionIfNeeded()
+            consumePendingSpotlightTargetIfNeeded()
             consumePendingSharedDraftIfNeeded()
             syncHomeScreenQuickActions()
         }
@@ -499,6 +517,53 @@ struct MainTabView: View {
         coordinator.openQuickDestination(destination, account: currentDrawerAccount)
         if destination == .inbox {
             updateNotificationListVisibility()
+        }
+    }
+
+    private func consumePendingShortcutActionIfNeeded() {
+        guard let action = AppQuickActionCenter.shared.consumePendingShortcutAction() else {
+            return
+        }
+
+        coordinator.openShortcutAction(action, account: currentDrawerAccount)
+    }
+
+    private func consumePendingSpotlightTargetIfNeeded() {
+        guard let target = AppQuickActionCenter.shared.consumePendingSpotlightTarget() else {
+            return
+        }
+
+        switch target {
+        case .remoteInstance(let domain):
+            coordinator.openShortcutAction(.openRemoteInstance(domain: domain), account: currentDrawerAccount)
+
+        case .bookmark(let indexedAccountKey, let statusID):
+            let lookupKey = activeSessionID ?? indexedAccountKey
+            let cached = BookmarkLibraryStore(accountKey: lookupKey).cachedStatuses
+                .first { $0.id == statusID || $0.displayStatus.id == statusID }
+            if let cached {
+                coordinator.openSpotlightStatus(cached)
+                return
+            }
+            Task { @MainActor in
+                if let fetched = try? await apiClient.fetchStatusDetail(id: statusID) {
+                    coordinator.openSpotlightStatus(fetched)
+                } else {
+                    AppFeedbackCenter.shared.showError(MoroL10n.Spotlight.openFailed)
+                }
+            }
+
+        case .list(let indexedAccountKey, let listID):
+            let lookupKey = activeSessionID ?? indexedAccountKey
+            Task { @MainActor in
+                if let lists = try? await apiClient.fetchLists(),
+                    let list = lists.first(where: { $0.id == listID })
+                {
+                    coordinator.openSpotlightList(list, accountKey: lookupKey)
+                } else {
+                    coordinator.openShortcutAction(.openLists, account: currentDrawerAccount)
+                }
+            }
         }
     }
 
