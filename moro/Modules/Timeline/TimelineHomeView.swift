@@ -27,6 +27,7 @@ struct TimelineHomeView: View {
     @Environment(\.scenePhase) var scenePhase
     /// iPhone Duo: the split panel is open and its controls take over the system bar.
     @Environment(\.threadSplitPanelOwnsBar) var panelOwnsSystemBar
+    @Environment(\.threadSplitSelection) var threadSplitSelection
     @EnvironmentObject var appState: AppState
     @StateObject var actionSurface = PostActionSurfaceCenter()
 
@@ -791,6 +792,7 @@ struct TimelineHomeView: View {
                         TimelineObservedPage(viewModel: homeViewModel) {
                             timelineScrollView(viewModel: homeViewModel, timelineType: .home)
                         }
+                        .environment(\.threadSplitSelection, threadSplitSelection)
                     )
                 ),
                 .init(
@@ -800,6 +802,7 @@ struct TimelineHomeView: View {
                         TimelineObservedPage(viewModel: localViewModel) {
                             timelineScrollView(viewModel: localViewModel, timelineType: .local)
                         }
+                        .environment(\.threadSplitSelection, threadSplitSelection)
                     )
                 ),
                 .init(
@@ -812,6 +815,7 @@ struct TimelineHomeView: View {
                                 timelineType: .federated
                             )
                         }
+                        .environment(\.threadSplitSelection, threadSplitSelection)
                     )
                 ),
             ]
@@ -828,6 +832,7 @@ struct TimelineHomeView: View {
                         TimelineObservedPage(viewModel: pageViewModel) {
                             timelineScrollView(viewModel: pageViewModel, timelineType: type)
                         }
+                        .environment(\.threadSplitSelection, threadSplitSelection)
                     )
                 )
             }

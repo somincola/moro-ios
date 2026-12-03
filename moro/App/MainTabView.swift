@@ -47,6 +47,7 @@ struct MainTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.cacheManager) private var cacheManager
     @Environment(\.openURL) private var systemOpenURL
+    @Environment(\.moroSceneRoutingBridge) private var sceneRoutingBridge
     @EnvironmentObject private var appState: AppState
 
     let apiClient: MastodonAPI
@@ -59,6 +60,7 @@ struct MainTabView: View {
     private let showcaseStart: ShowcaseStart?
 
     @StateObject private var coordinator: RootTabCoordinator
+    @StateObject private var threadSplitSelection = ThreadSplitSelection()
     @ObservedObject private var notificationUnreadStore = NotificationUnreadStore.shared
     @ObservedObject private var inboxUnreadStore = InboxUnreadStore.shared
     private let sharedComposeImportCoordinator = SharedComposeImportCoordinator()
@@ -265,6 +267,12 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: AppQuickActionCenter.didReceiveSpotlightTarget)) { _ in
             consumePendingSpotlightTargetIfNeeded()
         }
+        .onReceive(sceneRoutingBridge?.$revision.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { _ in
+            consumePendingQuickActionIfNeeded()
+            consumePendingShortcutActionIfNeeded()
+            consumePendingSpotlightTargetIfNeeded()
+        }
+        .focusedSceneValue(\.moroWindowActions, windowActions)
         .task(id: activeSessionID) {
             async let instanceMetadataLoad: Void = refreshInstanceMetadataIfNeeded()
             ensureInboxStreamSubscription()
@@ -459,6 +467,7 @@ struct MainTabView: View {
         AnyView(
             content
                 .modifier(SystemColorSchemeMoroTheme())
+                .environment(\.threadSplitSelection, threadSplitSelection)
                 .environment(\.activeAccountKey, activeSessionID ?? "no-active-session")
                 .environment(\.mastodonAPIClient, apiClient)
                 .environment(\.settingsContext, settingsContext)
@@ -509,10 +518,43 @@ struct MainTabView: View {
         }
     }
 
+    private var windowActions: MoroWindowActions {
+        MoroWindowActions(
+            newPost: {
+                coordinator.openQuickDestination(.compose, account: currentDrawerAccount)
+            },
+            openSearch: {
+                coordinator.openQuickDestination(.search, account: currentDrawerAccount)
+            },
+            openSettings: {
+                coordinator.presentSettings()
+            },
+            selectTab: { tab in
+                coordinator.openTabOrRoute(tab, account: currentDrawerAccount)
+            },
+            toggleDrawer: {
+                if coordinator.isDrawerPresented {
+                    coordinator.closeDrawer()
+                } else {
+                    coordinator.openDrawer()
+                }
+            },
+            refreshActiveTab: {
+                coordinator.selectTab(coordinator.selectedTab)
+            }
+        )
+    }
+
     private func consumePendingQuickActionIfNeeded() {
-        guard let destination = AppQuickActionCenter.shared.consumePendingDestination() else {
-            return
+        let destination: MoroWidgetDestination?
+        if let sceneDestination = sceneRoutingBridge?.consumePendingDestination() {
+            destination = sceneDestination
+        } else if scenePhase == .active {
+            destination = AppQuickActionCenter.shared.consumePendingDestination()
+        } else {
+            destination = nil
         }
+        guard let destination else { return }
 
         coordinator.openQuickDestination(destination, account: currentDrawerAccount)
         if destination == .inbox {
@@ -521,17 +563,29 @@ struct MainTabView: View {
     }
 
     private func consumePendingShortcutActionIfNeeded() {
-        guard let action = AppQuickActionCenter.shared.consumePendingShortcutAction() else {
-            return
+        let action: MoroShortcutAction?
+        if let sceneAction = sceneRoutingBridge?.consumePendingShortcutAction() {
+            action = sceneAction
+        } else if scenePhase == .active {
+            action = AppQuickActionCenter.shared.consumePendingShortcutAction()
+        } else {
+            action = nil
         }
+        guard let action else { return }
 
         coordinator.openShortcutAction(action, account: currentDrawerAccount)
     }
 
     private func consumePendingSpotlightTargetIfNeeded() {
-        guard let target = AppQuickActionCenter.shared.consumePendingSpotlightTarget() else {
-            return
+        let target: MoroSpotlightTarget?
+        if let sceneTarget = sceneRoutingBridge?.consumePendingSpotlightTarget() {
+            target = sceneTarget
+        } else if scenePhase == .active {
+            target = AppQuickActionCenter.shared.consumePendingSpotlightTarget()
+        } else {
+            target = nil
         }
+        guard let target else { return }
 
         switch target {
         case .remoteInstance(let domain):
@@ -732,6 +786,7 @@ private struct HomeComposeButtonOverlay: View {
             buttonSurface
         }
         .buttonStyle(.plain)
+        .hoverEffect(.lift)
         .accessibilityLabel(MoroL10n.Navigation.compose)
         .accessibilityIdentifier("home.composeButton")
         .scaleEffect(scale)

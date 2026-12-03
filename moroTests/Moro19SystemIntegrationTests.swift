@@ -8,9 +8,11 @@
 //  - CoreSpotlight indexing, identifier round-tripping, and continuation routing
 //
 
+import CoreGraphics
 import CoreSpotlight
 import Foundation
 import Testing
+import UIKit
 
 @testable import moro
 
@@ -323,5 +325,81 @@ struct Moro19SystemIntegrationTests {
         #expect(backend.replacedDomains.count == 3)
         #expect(backend.deletedDomains.count == 1)
         #expect(backend.deletedDomains[0] == MoroSpotlightTarget.accountDomains(accountKey: "session-1"))
+    }
+
+    // MARK: - Multi-Window & iPadOS Adaptive Layout
+
+    @Test @MainActor func sceneRoutingBridgesIsolateDeepLinksAndSpotlightPerWindow() throws {
+        let windowA = MoroSceneRoutingBridge()
+        let windowB = MoroSceneRoutingBridge()
+
+        let composeURL = try #require(URL(string: "moro://open/compose"))
+        #expect(windowA.receive(url: composeURL) == true)
+        #expect(windowA.revision == 1)
+        #expect(windowB.revision == 0)
+        #expect(windowB.consumePendingDestination() == nil)
+        #expect(windowA.consumePendingDestination() == .compose)
+        #expect(windowA.consumePendingDestination() == nil)
+
+        let remoteURL = try #require(URL(string: "moro://remote/m.cmx.im"))
+        #expect(windowB.receive(url: remoteURL) == true)
+        #expect(windowA.consumePendingShortcutAction() == nil)
+        #expect(windowB.consumePendingShortcutAction() == .openRemoteInstance(domain: "m.cmx.im"))
+
+        let target = MoroSpotlightTarget.remoteInstance(domain: "mastodon.social")
+        let activity = NSUserActivity(activityType: CSSearchableItemActionType)
+        activity.userInfo = [CSSearchableItemActivityIdentifier: target.uniqueIdentifier]
+        #expect(windowA.handleSpotlightActivity(activity) == true)
+        #expect(windowB.consumePendingSpotlightTarget() == nil)
+        #expect(windowA.consumePendingSpotlightTarget() == target)
+    }
+
+    @Test @MainActor func threadSplitSelectionIsIndependentAcrossWindows() {
+        let windowASelection = ThreadSplitSelection()
+        let windowBSelection = ThreadSplitSelection()
+
+        windowASelection.set("status-1", for: .home)
+        #expect(windowASelection.contains("status-1") == true)
+        #expect(windowBSelection.contains("status-1") == false)
+
+        windowBSelection.set("status-2", for: .home)
+        #expect(windowASelection.contains("status-2") == false)
+        #expect(windowBSelection.contains("status-2") == true)
+    }
+
+    @Test func threadSplitSupportsWideIPadAndHingedDisplays() {
+        #expect(ThreadSplitLayout.supportsSplit(rootWidth: 1024, usesSystemHomeBar: false, userInterfaceIdiom: .pad) == true)
+        #expect(ThreadSplitLayout.supportsSplit(rootWidth: 700, usesSystemHomeBar: false, userInterfaceIdiom: .pad) == false)
+        #expect(ThreadSplitLayout.supportsSplit(rootWidth: 951, usesSystemHomeBar: true, userInterfaceIdiom: .phone) == true)
+        #expect(ThreadSplitLayout.supportsSplit(rootWidth: 951, usesSystemHomeBar: false, userInterfaceIdiom: .phone) == false)
+    }
+
+    @Test @MainActor func bottomTabBarHeightIgnoresSideAndTopIPadBars() {
+        let phoneBounds = CGRect(x: 0, y: 0, width: 393, height: 852)
+        let phoneBottomBar = CGRect(x: 0, y: 769, width: 393, height: 83)
+        #expect(
+            MainShellViewController.resolvedBottomTabBarHeight(
+                tabBarFrame: phoneBottomBar,
+                containerBounds: phoneBounds
+            ) == 83
+        )
+
+        let duoBounds = CGRect(x: 0, y: 0, width: 951, height: 700)
+        let duoSideBar = CGRect(x: 0, y: 0, width: 72, height: 700)
+        #expect(
+            MainShellViewController.resolvedBottomTabBarHeight(
+                tabBarFrame: duoSideBar,
+                containerBounds: duoBounds
+            ) == 0
+        )
+
+        let iPadBounds = CGRect(x: 0, y: 0, width: 1194, height: 834)
+        let iPadTopFloatingBar = CGRect(x: 340, y: 24, width: 514, height: 52)
+        #expect(
+            MainShellViewController.resolvedBottomTabBarHeight(
+                tabBarFrame: iPadTopFloatingBar,
+                containerBounds: iPadBounds
+            ) == 0
+        )
     }
 }

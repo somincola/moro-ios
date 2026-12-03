@@ -259,6 +259,7 @@ struct ComposeView: View {
                     Label(primaryActionTitle, systemImage: "arrow.up")
                 }
             }
+            .keyboardShortcut(.return, modifiers: .command)
         } else {
             Button {
                 Task { await publish() }
@@ -273,6 +274,7 @@ struct ComposeView: View {
                 }
             }
             .fontWeight(.semibold)
+            .keyboardShortcut(.return, modifiers: .command)
         }
     }
 

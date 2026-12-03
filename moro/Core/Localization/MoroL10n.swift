@@ -2488,4 +2488,10 @@ public enum MoroL10n {
         public static var remoteInstanceSubtitle: String { text("spotlight.remote.subtitle") }
         public static var openFailed: String { text("spotlight.openFailed") }
     }
+
+    public enum Commands {
+        public static var navigate: String { text("commands.navigate") }
+        public static var refresh: String { text("commands.refresh") }
+        public static var toggleMenu: String { text("commands.toggleMenu") }
+    }
 }

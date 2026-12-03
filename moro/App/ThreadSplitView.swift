@@ -62,6 +62,16 @@ enum ThreadSplitLayout {
         guard isFoldActive, let foldX else { return true }
         return !(foldX > rootWidth * 0.3 && foldX < rootWidth * 0.7)
     }
+
+    /// Two-column split activates on wide iPad windows and unfolded iPhone Duo displays.
+    static func supportsSplit(
+        rootWidth: CGFloat,
+        usesSystemHomeBar: Bool,
+        userInterfaceIdiom: UIUserInterfaceIdiom
+    ) -> Bool {
+        guard rootWidth >= splitMinimumWidth else { return false }
+        return usesSystemHomeBar || userInterfaceIdiom == .pad
+    }
 }
 
 /// Which post each tab's panel shows, so the list can mark the row it came from. Shared
@@ -118,12 +128,23 @@ extension EnvironmentValues {
     @Entry var threadSplitPanelBar: ThreadSplitPanelBar? = nil
     /// Set on the list while the panel owns the system bar: the list leaves its items out.
     @Entry var threadSplitPanelOwnsBar = false
+    /// Window-scoped split selection so multiple scenes never highlight each other's lists.
+    @Entry var threadSplitSelection: ThreadSplitSelection = .shared
 }
 
 /// Tints the row whose post is open in the panel.
 struct ThreadSplitRowHighlight: ViewModifier {
     let statusID: String
-    @ObservedObject private var selection = ThreadSplitSelection.shared
+    @Environment(\.threadSplitSelection) private var selection
+
+    func body(content: Content) -> some View {
+        content.modifier(ThreadSplitRowHighlightObserver(statusID: statusID, selection: selection))
+    }
+}
+
+private struct ThreadSplitRowHighlightObserver: ViewModifier {
+    let statusID: String
+    @ObservedObject var selection: ThreadSplitSelection
     @Environment(\.moroTheme) private var theme
 
     func body(content: Content) -> some View {
@@ -157,6 +178,7 @@ struct ThreadSplitView<ListColumn: View>: View {
     @ViewBuilder let list: () -> ListColumn
 
     @Environment(\.moroTheme) private var theme
+    @Environment(\.threadSplitSelection) private var splitSelection
     @EnvironmentObject private var appState: AppState
     @Environment(\.cacheManager) private var cacheManager
     /// The reader's list width as a share of the root, shared by every tab; 0 is automatic.
@@ -200,7 +222,11 @@ struct ThreadSplitView<ListColumn: View>: View {
     }
 
     private var isSplit: Bool {
-        coordinator.usesSystemHomeBar && rootWidth >= ThreadSplitLayout.splitMinimumWidth
+        ThreadSplitLayout.supportsSplit(
+            rootWidth: rootWidth,
+            usesSystemHomeBar: coordinator.usesSystemHomeBar,
+            userInterfaceIdiom: UIDevice.current.userInterfaceIdiom
+        )
     }
 
     /// The panel is on screen: wide enough, and something has been opened.
@@ -294,9 +320,9 @@ struct ThreadSplitView<ListColumn: View>: View {
         }
         .onChange(of: detailRoute, initial: true) { _, route in
             if case .statusDetail(let status) = route {
-                ThreadSplitSelection.shared.set(status.id, for: tab)
+                splitSelection.set(status.id, for: tab)
             } else {
-                ThreadSplitSelection.shared.set(nil, for: tab)
+                splitSelection.set(nil, for: tab)
             }
         }
     }
@@ -333,6 +359,7 @@ struct ThreadSplitView<ListColumn: View>: View {
             Label(MoroL10n.StatusDetail.openFullScreen, systemImage: "arrow.up.left.and.arrow.down.right")
                 .labelStyle(.iconOnly)
         }
+        .hoverEffect(.highlight)
         .keyboardShortcut(.return, modifiers: [.command, .shift])
         .accessibilityIdentifier("threadSplit.fullScreen")
     }
@@ -358,6 +385,7 @@ struct ThreadSplitView<ListColumn: View>: View {
             Label(MoroL10n.UtilityButton.back, systemImage: "chevron.left")
                 .labelStyle(.iconOnly)
         }
+        .hoverEffect(.highlight)
         .keyboardShortcut("[", modifiers: .command)
         .accessibilityIdentifier("threadSplit.back")
     }
@@ -379,6 +407,7 @@ struct ThreadSplitView<ListColumn: View>: View {
             Label(MoroL10n.Common.close, systemImage: "xmark")
                 .labelStyle(.iconOnly)
         }
+        .hoverEffect(.highlight)
         .keyboardShortcut(.cancelAction)
         .accessibilityIdentifier("threadSplit.close")
     }

@@ -216,11 +216,7 @@ struct MoroNavigationDrawer: View {
 
     private var windowSafeAreaInsets: EdgeInsets {
         #if os(iOS)
-        let insets = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .first(where: \.isKeyWindow)?
-            .safeAreaInsets ?? .zero
+        let insets = UIApplication.shared.moroActiveKeyWindow?.safeAreaInsets ?? .zero
         return EdgeInsets(
             top: insets.top,
             leading: insets.left,
