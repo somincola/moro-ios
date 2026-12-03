@@ -1,17 +1,28 @@
 import SwiftUI
+import UIKit
 
 struct ProfileFeaturedTagBar: View {
     @Environment(\.moroTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let tags: [FeaturedTag]
     let selection: String?
     let onSelect: (String?) -> Void
+
+    private var transitionAnimation: Animation? {
+        reduceMotion ? nil : .easeOut(duration: AnimationTokens.duration.sm)
+    }
 
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
                 ForEach(tags, id: \.id) { (tag: FeaturedTag) in
                     let selected = selection == tag.name
-                    Button { onSelect(selected ? nil : tag.name) } label: {
+                    Button {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        withAnimation(transitionAnimation) {
+                            onSelect(selected ? nil : tag.name)
+                        }
+                    } label: {
                         Text("#\(tag.name)")
                             .font(theme.typography.caption.weight(.medium))
                             .foregroundStyle(selected ? theme.colors.primaryForeground : theme.colors.textSecondary)
@@ -29,6 +40,7 @@ struct ProfileFeaturedTagBar: View {
                     .accessibilityIdentifier("profile.featuredTag.\(tag.name)")
                 }
             }
+            .animation(transitionAnimation, value: selection)
             .padding(.horizontal, theme.spacing.contentHorizontalInset)
             .padding(.vertical, 2)
         }

@@ -12,6 +12,15 @@ enum ContentState {
     case loaded
     case empty(EmptyStateSpec)
     case error(ErrorStateSpec)
+
+    fileprivate var transitionIdentity: Int {
+        switch self {
+        case .loading: return 0
+        case .loaded: return 1
+        case .empty: return 2
+        case .error: return 3
+        }
+    }
 }
 
 enum ContentStateAlignment {
@@ -85,6 +94,7 @@ struct ErrorStateSpec {
 }
 
 struct ContentStateContainer<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let state: ContentState
     let content: () -> Content
 
@@ -97,18 +107,28 @@ struct ContentStateContainer<Content: View>: View {
     }
 
     var body: some View {
-        switch state {
-        case .loading(let skeletonStyle):
-            // Same column as the loaded rows, so wide screens don't flash an edge-to-edge skeleton.
-            ContentSkeletonView(style: skeletonStyle)
-                .moroReadableColumn()
-        case .loaded:
-            content()
-        case .empty(let spec):
-            EmptyStateView(spec: spec)
-        case .error(let spec):
-            ErrorStateView(spec: spec)
+        ZStack {
+            switch state {
+            case .loading(let skeletonStyle):
+                // Same column as the loaded rows, so wide screens don't flash an edge-to-edge skeleton.
+                ContentSkeletonView(style: skeletonStyle)
+                    .moroReadableColumn()
+                    .transition(.opacity)
+            case .loaded:
+                content()
+                    .transition(.opacity)
+            case .empty(let spec):
+                EmptyStateView(spec: spec)
+                    .transition(.opacity)
+            case .error(let spec):
+                ErrorStateView(spec: spec)
+                    .transition(.opacity)
+            }
         }
+        .animation(
+            reduceMotion ? nil : AnimationTokens.easing.easeOutMD,
+            value: state.transitionIdentity
+        )
     }
 }
 

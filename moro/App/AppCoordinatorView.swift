@@ -14,7 +14,9 @@ struct AppCoordinatorView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revealsLoginUnderOnboarding = false
+    @State private var noticeDragOffset: CGFloat = 0
 
     private var effectiveTheme: MoroTheme {
         MoroTheme(
@@ -95,14 +97,43 @@ struct AppCoordinatorView: View {
                     icon: iconName(for: message.kind),
                     text: message.text
                 )
+                .id(message.id)
                 .frame(maxWidth: 420)
                 .padding(.horizontal, MoroLayoutMetrics.contentHorizontalInset)
                 .padding(.top, 8)
+                .offset(y: min(0, noticeDragOffset))
                 .onTapGesture {
+                    noticeDragOffset = 0
                     feedbackCenter.dismiss()
                 }
+                .gesture(
+                    DragGesture(minimumDistance: 6)
+                        .onChanged { value in
+                            guard value.translation.height < 0 else { return }
+                            noticeDragOffset = value.translation.height * 0.65
+                        }
+                        .onEnded { value in
+                            if value.translation.height <= -16 {
+                                noticeDragOffset = 0
+                                feedbackCenter.dismiss()
+                            } else {
+                                withAnimation(reduceMotion ? nil : AnimationTokens.easing.springFirm) {
+                                    noticeDragOffset = 0
+                                }
+                            }
+                        }
+                )
                 .accessibilityIdentifier("app.feedbackNotice")
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .asymmetric(
+                            insertion: .move(edge: .top)
+                                .combined(with: .opacity)
+                                .combined(with: .scale(scale: 0.96, anchor: .top)),
+                            removal: .move(edge: .top).combined(with: .opacity)
+                        )
+                )
                 .zIndex(999)
             }
         }

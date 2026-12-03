@@ -20,6 +20,7 @@ struct ListsRouteView: View {
 
 struct ListsView: View {
     @Environment(\.moroTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.activeAccountKey) private var activeAccountKey
     @Environment(\.appRouter) private var router
     @StateObject private var viewModel: ListsViewModel
@@ -270,6 +271,7 @@ struct ListsView: View {
                 )
                 .padding(.horizontal, theme.spacing.contentHorizontalInset)
                 .padding(.vertical, theme.spacing.s)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
 
             MoroScrollableTabBar(
@@ -298,8 +300,16 @@ struct ListsView: View {
                     }
                 }
             }
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: AnimationTokens.duration.sm),
+                value: selectedListID
+            )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .animation(
+            reduceMotion ? nil : AnimationTokens.easing.easeOutMD,
+            value: viewModel.transientErrorMessage
+        )
         .background(theme.colors.surfaceBase)
     }
 
@@ -418,6 +428,7 @@ struct ListsView: View {
             }
             .onMove { source, destination in
                 viewModel.moveLists(from: source, to: destination)
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
 
             // Creating beside the lists: where the new list will land (at the end).
@@ -575,6 +586,7 @@ private struct ListsManagementSheet: View {
                         }
                         .onMove { source, destination in
                             viewModel.moveLists(from: source, to: destination)
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         }
                     }
                     .listStyle(.plain)
@@ -730,6 +742,7 @@ private struct ListDirectoryRow: View {
                     .foregroundStyle(
                         isPinned ? theme.colors.themeTint : theme.colors.textTertiary
                     )
+                    .contentTransition(.symbolEffect(.replace))
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }

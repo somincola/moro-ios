@@ -116,6 +116,7 @@ struct MoroChoicePage<Value: Hashable>: View {
 /// One selectable card row; shares the report reason card's selection mark.
 struct MoroChoiceRow: View {
     @Environment(\.moroTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let title: String
     let detail: String?
@@ -139,6 +140,7 @@ struct MoroChoiceRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 MoroSelectionIndicator(isSelected: isSelected)
+                    .animation(reduceMotion ? nil : AnimationTokens.easing.springFirm, value: isSelected)
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)

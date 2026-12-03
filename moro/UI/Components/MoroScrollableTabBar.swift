@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Horizontally scrollable page tabs with an accent underline under the selected title.
 struct MoroScrollableTabBar<Tab: Hashable>: View {
@@ -12,6 +13,10 @@ struct MoroScrollableTabBar<Tab: Hashable>: View {
     let accessibilityIdentifier: (Tab) -> String
     let onSelect: (Tab) -> Void
 
+    private var transitionAnimation: Animation? {
+        reduceMotion ? nil : AnimationTokens.easing.springFirm
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
@@ -20,7 +25,11 @@ struct MoroScrollableTabBar<Tab: Hashable>: View {
                         ForEach(tabs, id: \.self) { tab in
                             let selected = selection == tab
                             Button {
-                                onSelect(tab)
+                                guard selection != tab else { return }
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                withAnimation(transitionAnimation) {
+                                    onSelect(tab)
+                                }
                             } label: {
                                 VStack(spacing: 0) {
                                     Text(verbatim: title(tab))
@@ -54,6 +63,7 @@ struct MoroScrollableTabBar<Tab: Hashable>: View {
                         }
                     }
                     .padding(.horizontal, theme.spacing.contentHorizontalInset)
+                    .animation(transitionAnimation, value: selection)
                 }
                 .scrollIndicators(.hidden)
                 .onAppear {
@@ -62,7 +72,7 @@ struct MoroScrollableTabBar<Tab: Hashable>: View {
                 }
                 .onChange(of: selection) { _, newValue in
                     guard let newValue else { return }
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
+                    withAnimation(transitionAnimation) {
                         proxy.scrollTo(newValue, anchor: .center)
                     }
                 }

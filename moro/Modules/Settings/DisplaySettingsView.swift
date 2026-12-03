@@ -4,6 +4,7 @@ import UIKit
 struct DisplaySettingsView: View {
     @ObservedObject private var settings = AppSettings.shared
     @Environment(\.moroTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.settingsContext) private var settingsContext
     @State private var fontSizeStep: Double
@@ -35,6 +36,11 @@ struct DisplaySettingsView: View {
                         .font(theme.typography.caption)
                         .foregroundStyle(theme.colors.textSecondary)
                         .textCase(nil)
+                        .contentTransition(.opacity)
+                        .animation(
+                            reduceMotion ? nil : .easeOut(duration: AnimationTokens.duration.sm),
+                            value: previewFontSize
+                        )
                 }
             } footer: {
                 Text(MoroL10n.Display.fontSizeHint)
@@ -65,6 +71,9 @@ struct DisplaySettingsView: View {
         .navigationTitle(MoroL10n.Settings.appearanceDisplay)
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.selection, trigger: settings.themeColor)
+        .onChange(of: previewFontSize) { _, _ in
+            UISelectionFeedbackGenerator().selectionChanged()
+        }
         .onChange(of: settings.postFontSize) { _, size in
             fontSizeStep = Double(MoroPostFontSize.allCases.firstIndex(of: size) ?? 1)
         }
@@ -149,7 +158,7 @@ struct DisplaySettingsView: View {
                         }
                     }
                     .padding(.horizontal, 14)
-                    .animation(.snappy(duration: 0.18), value: previewFontSize)
+                    .animation(reduceMotion ? nil : AnimationTokens.easing.springFirm, value: previewFontSize)
                     .accessibilityHidden(true)
                 }
                 Text(verbatim: "Aa").moroScaledFont(size: 20)
@@ -186,7 +195,11 @@ struct DisplaySettingsView: View {
     private func appearanceCard(_ appearance: AppSettings.Appearance) -> some View {
         let selected = settings.appearance == appearance
         return Button {
-            settings.appearance = appearance
+            guard settings.appearance != appearance else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(reduceMotion ? nil : AnimationTokens.easing.springFirm) {
+                settings.appearance = appearance
+            }
         } label: {
             // A miniature of the app in that mode, with the name underneath, the way the
             // system's own appearance picker reads.
@@ -222,7 +235,7 @@ struct DisplaySettingsView: View {
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
-            .animation(.snappy(duration: 0.2), value: selected)
+            .animation(reduceMotion ? nil : AnimationTokens.easing.springFirm, value: selected)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(appearance.title)

@@ -9,6 +9,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(\.moroTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.settingsContext) private var ctx
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var appState: AppState
@@ -236,6 +237,7 @@ struct SettingsView: View {
         }
         // Height comes from the shared list minimum so every settings row matches.
         .padding(.vertical, Metrics.rowVerticalPadding)
+        .animation(reduceMotion ? nil : AnimationTokens.easing.easeOutMD, value: value)
         .alignmentGuide(.listRowSeparatorLeading) { dimensions in
             dimensions[.leading] + iconColumnWidth + Metrics.rowSpacing
         }
@@ -245,8 +247,10 @@ struct SettingsView: View {
         Text(value)
             .font(theme.typography.body)
             .monospacedDigit()
+            .contentTransition(.numericText())
             .foregroundStyle(theme.colors.textSecondary)
             .fixedSize()
+            .transition(.opacity)
     }
 
     @ViewBuilder

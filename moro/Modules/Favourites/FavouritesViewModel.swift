@@ -8,6 +8,7 @@
 import Combine
 import Foundation
 import SwiftUI
+import UIKit
 
 @MainActor
 final class FavouritesViewModel: ObservableObject {
@@ -121,9 +122,13 @@ final class FavouritesViewModel: ObservableObject {
         let removedStatus = statuses[originalIndex]
         let expectedCount = max(0, target.favouritesCount - 1)
 
+        let removalAnimation: Animation? = UIAccessibility.isReduceMotionEnabled
+            ? nil
+            : AnimationTokens.easing.easeOutMD
+
         removingIDs.insert(targetID)
         removedDuringPaging.insert(targetID)
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(removalAnimation) {
             _ = statuses.remove(at: originalIndex)
         }
         AppFeedbackCenter.shared.showSuccess(MoroL10n.FavouritesVM.unfavourited, autoDismissAfter: 3.0)
@@ -143,7 +148,7 @@ final class FavouritesViewModel: ObservableObject {
         } catch {
             removedDuringPaging.remove(targetID)
             if !statuses.contains(where: { $0.id == removedStatus.id || $0.displayStatus.id == targetID }) {
-                withAnimation(.snappy(duration: 0.25)) {
+                withAnimation(removalAnimation) {
                     statuses.insert(removedStatus, at: min(originalIndex, statuses.count))
                 }
             }

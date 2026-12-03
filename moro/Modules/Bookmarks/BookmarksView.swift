@@ -16,6 +16,7 @@ struct BookmarksView: View {
     @StateObject private var actionSurface = PostActionSurfaceCenter()
     @StateObject private var postMenuActionCenter: PostMenuActionCenter
     @Environment(\.moroTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.cacheManager) private var cacheManager
     @Environment(\.appRouter) private var router
     @EnvironmentObject private var appState: AppState
@@ -90,6 +91,7 @@ struct BookmarksView: View {
                     )
                     .padding(.horizontal, theme.spacing.m)
                     .padding(.vertical, theme.spacing.s)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                 }
 
                 if items.isEmpty && isSearching {
@@ -109,23 +111,26 @@ struct BookmarksView: View {
                             loadMoreControl
                         }
                     }
+                    .transition(.opacity)
                 } else {
                     ForEach(items.indexed(), id: \.element.id) { index, status in
                         let isNearBottom = !isSearching && items.count - index <= 3
-                        TimelinePostRow(
-                            status: status,
-                            threadContext: .none,
-                            translationAPIClient: apiClient,
-                            accountCache: cacheManager.accountCache,
-                            actions: buildPostActions(for: status)
-                        )
+                        VStack(spacing: 0) {
+                            TimelinePostRow(
+                                status: status,
+                                threadContext: .none,
+                                translationAPIClient: apiClient,
+                                accountCache: cacheManager.accountCache,
+                                actions: buildPostActions(for: status)
+                            )
+                            MoroDivider()
+                        }
+                        .transition(.opacity)
                         .onAppear {
                             if isNearBottom {
                                 Task { await viewModel.loadMore() }
                             }
                         }
-
-                        MoroDivider()
                     }
 
                     if isSearching, viewModel.hasMore, !viewModel.isOfflineSnapshot {
@@ -139,6 +144,8 @@ struct BookmarksView: View {
                     }
                 }
             }
+            .animation(reduceMotion ? nil : AnimationTokens.easing.easeOutMD, value: viewModel.transientErrorMessage)
+            .animation(reduceMotion ? nil : AnimationTokens.easing.easeOutMD, value: items.isEmpty && isSearching)
             .moroReadableColumn()
         }
         .background(theme.colors.surfaceBase)

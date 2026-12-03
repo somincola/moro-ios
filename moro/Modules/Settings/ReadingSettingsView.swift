@@ -142,6 +142,7 @@ private struct SensitiveMediaChoiceView: View {
 private struct TimelineReadingPositionSettingsView: View {
     @ObservedObject private var settings = AppSettings.shared
     @Environment(\.moroTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let steps = AppSettings.smartRefreshMinuteSteps
 
@@ -172,7 +173,7 @@ private struct TimelineReadingPositionSettingsView: View {
                     ) {
                         guard settings.timelineOpenBehavior != behavior else { return }
                         UISelectionFeedbackGenerator().selectionChanged()
-                        withAnimation(.snappy(duration: 0.22)) {
+                        withAnimation(reduceMotion ? nil : AnimationTokens.easing.easeOutMD) {
                             settings.timelineOpenBehavior = behavior
                         }
                     }
@@ -212,6 +213,11 @@ private struct TimelineReadingPositionSettingsView: View {
                             )
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .animation(
+                                reduceMotion ? nil : .easeOut(duration: AnimationTokens.duration.sm),
+                                value: settings.smartRefreshIntervalMinutes
+                            )
                             .foregroundStyle(theme.colors.textSecondary)
                         }
 

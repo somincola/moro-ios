@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import SwiftUI
+import UIKit
 
 @MainActor
 final class BookmarksViewModel: ObservableObject {
@@ -114,9 +115,13 @@ final class BookmarksViewModel: ObservableObject {
         guard let originalIndex = statuses.firstIndex(where: { $0.id == status.id || $0.displayStatus.id == targetID }) else { return }
         let removedStatus = statuses[originalIndex]
 
+        let removalAnimation: Animation? = UIAccessibility.isReduceMotionEnabled
+            ? nil
+            : AnimationTokens.easing.easeOutMD
+
         removingIDs.insert(targetID)
         removedDuringPaging.insert(targetID)
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(removalAnimation) {
             _ = statuses.remove(at: originalIndex)
         }
         rebuildSearchIndex()
@@ -133,7 +138,7 @@ final class BookmarksViewModel: ObservableObject {
         } catch {
             removedDuringPaging.remove(targetID)
             if !statuses.contains(where: { $0.id == removedStatus.id || $0.displayStatus.id == targetID }) {
-                withAnimation(.snappy(duration: 0.25)) {
+                withAnimation(removalAnimation) {
                     statuses.insert(removedStatus, at: min(originalIndex, statuses.count))
                 }
                 rebuildSearchIndex()

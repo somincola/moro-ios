@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 /// Available timeline types
 enum TimelineType: Hashable, Identifiable {
@@ -91,6 +92,7 @@ struct TimelineSwitcher: View {
     var onManageLists: (() -> Void)?
     var onManageTopics: (() -> Void)?
     @Environment(\.moroTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var items: [TimelineType] {
         TimelineType.builtin + pinnedTimelines
@@ -101,6 +103,7 @@ struct TimelineSwitcher: View {
             ForEach(items) { type in
                 Button {
                     guard selectedTimeline != type else { return }
+                    UISelectionFeedbackGenerator().selectionChanged()
                     selectedTimeline = type
                 } label: {
                     Label(
@@ -145,6 +148,11 @@ struct TimelineSwitcher: View {
             Text(selectedTimeline.localizedTitle)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
+                .contentTransition(.opacity)
+                .animation(
+                    reduceMotion ? nil : .easeOut(duration: AnimationTokens.duration.sm),
+                    value: selectedTimeline.id
+                )
 
             Image(systemName: "chevron.down")
                 .moroScaledFont(size: 11, weight: .semibold, relativeTo: .caption)

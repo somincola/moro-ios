@@ -24,6 +24,7 @@ struct FavouritesView: View {
     @StateObject private var actionSurface = PostActionSurfaceCenter()
     @StateObject private var postMenuActionCenter: PostMenuActionCenter
     @Environment(\.moroTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.cacheManager) private var cacheManager
     @Environment(\.appRouter) private var router
     @EnvironmentObject private var appState: AppState
@@ -103,24 +104,27 @@ struct FavouritesView: View {
                     )
                     .padding(.horizontal, theme.spacing.m)
                     .padding(.vertical, theme.spacing.s)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                 }
 
                 ForEach(viewModel.statuses.indexed(), id: \.element.id) { index, status in
                     let isNearBottom = viewModel.statuses.count - index <= 3
-                    TimelinePostRow(
-                        status: status,
-                        threadContext: .none,
-                        translationAPIClient: apiClient,
-                        accountCache: cacheManager.accountCache,
-                        actions: buildPostActions(for: status)
-                    )
+                    VStack(spacing: 0) {
+                        TimelinePostRow(
+                            status: status,
+                            threadContext: .none,
+                            translationAPIClient: apiClient,
+                            accountCache: cacheManager.accountCache,
+                            actions: buildPostActions(for: status)
+                        )
+                        MoroDivider()
+                    }
+                    .transition(.opacity)
                     .onAppear {
                         if isNearBottom {
                             Task { await viewModel.loadMore() }
                         }
                     }
-
-                    MoroDivider()
                 }
 
                 if viewModel.hasMore || viewModel.isLoadingMore || viewModel.loadMoreFailed {
@@ -131,6 +135,7 @@ struct FavouritesView: View {
                     )
                 }
             }
+            .animation(reduceMotion ? nil : AnimationTokens.easing.easeOutMD, value: viewModel.transientErrorMessage)
             .moroReadableColumn()
         }
         .background(theme.colors.surfaceBase)
