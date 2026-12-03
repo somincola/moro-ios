@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import MoroLocalization
 
 /// Error structure returned by Mastodon API
 public struct MastodonServerError: Decodable, Error, Sendable {
@@ -66,7 +67,7 @@ extension MastodonServerError: LocalizedError {
 
 // MARK: - Common Server Errors
 
-extension MastodonServerError {
+public extension MastodonServerError {
     /// `error` and `error_description` together, for keyword checks that must see both.
     var combinedMessage: String {
         guard let serverDescription, !serverDescription.isEmpty else { return error }

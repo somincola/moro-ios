@@ -8,7 +8,7 @@
 
 import Foundation
 
-nonisolated struct HTMLParser {
+public struct HTMLParser {
     private static let inlineImageAltRegex = try? NSRegularExpression(
         pattern: #"<img\b[^>]*\balt=(?:"([^"]*)"|'([^']*)')[^>]*>"#,
         options: [.caseInsensitive]
@@ -43,7 +43,7 @@ nonisolated struct HTMLParser {
 
     /// Strip HTML tags and decode HTML entities, returning plain text
     /// Handles invisible spans, preserves paragraph breaks, and removes ellipsis
-    static func stripHTML(_ html: String) -> String {
+    public static func stripHTML(_ html: String) -> String {
         let cacheKey = html as NSString
         if let cached = cache.object(forKey: cacheKey) {
             return cached as String
@@ -92,7 +92,7 @@ nonisolated struct HTMLParser {
     }
 
     /// Replace inline HTML image tags with their `alt` text so custom emoji survive stripping.
-    static func replacingInlineImageTagsWithAltText(_ html: String) -> String {
+    public static func replacingInlineImageTagsWithAltText(_ html: String) -> String {
         guard let inlineImageAltRegex else { return html }
 
         let matches = inlineImageAltRegex.matches(
@@ -125,7 +125,7 @@ nonisolated struct HTMLParser {
     }
 
     /// Replace HTML line break tags, including variants like `<br/>`, `<br />`, and `<br class="...">`.
-    static func replacingLineBreakTags(in html: String, with replacement: String) -> String {
+    public static func replacingLineBreakTags(in html: String, with replacement: String) -> String {
         guard let lineBreakTagRegex else {
             return html
                 .replacingOccurrences(of: "<br>", with: replacement, options: .caseInsensitive)
@@ -142,7 +142,7 @@ nonisolated struct HTMLParser {
     }
 
     /// Remove opening paragraph tags and replace closing tags with a semantic block break.
-    static func replacingParagraphTags(in html: String, with paragraphBreak: String) -> String {
+    public static func replacingParagraphTags(in html: String, with paragraphBreak: String) -> String {
         var result = html
 
         if let closingParagraphTagRegex {
@@ -175,7 +175,7 @@ nonisolated struct HTMLParser {
     }
 
     /// Decode common and numeric HTML entities.
-    static func decodeEntities(_ text: String) -> String {
+    public static func decodeEntities(_ text: String) -> String {
         var result = text
         result = result.replacingOccurrences(of: "&lt;", with: "<")
         result = result.replacingOccurrences(of: "&gt;", with: ">")
@@ -226,7 +226,7 @@ nonisolated struct HTMLParser {
     }
     
     /// Extract mentions from HTML content
-    static func extractMentions(_ html: String) -> [String] {
+    public static func extractMentions(_ html: String) -> [String] {
         let pattern = "<span class=\"h-card\">.*?<a href=\"([^\"]+)\".*?>@([^<]+)</a>"
         var mentions: [String] = []
         
@@ -244,7 +244,7 @@ nonisolated struct HTMLParser {
     }
     
     /// Extract hashtags from HTML content
-    static func extractHashtags(_ html: String) -> [String] {
+    public static func extractHashtags(_ html: String) -> [String] {
         let pattern = "<a href=\"[^\"]*tag/[^\"]+\".*?>#([^<]+)</a>"
         var tags: [String] = []
         

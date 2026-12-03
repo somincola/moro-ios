@@ -7,7 +7,7 @@
 
 import Foundation
 
-extension Date {
+public extension Date {
     /// Returns a human-readable relative time string (e.g., "2h", "3d", "1w")
     var relativeFormatted: String {
         let now = Date()

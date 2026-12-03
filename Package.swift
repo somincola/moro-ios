@@ -7,11 +7,16 @@ let package = Package(
     defaultLocalization: "en",
     platforms: [
         .iOS(.v17),
+        .macOS(.v14),
     ],
     products: [
         .library(
             name: "MoroLocalization",
             targets: ["MoroLocalization"]
+        ),
+        .library(
+            name: "MoroCore",
+            targets: ["MoroCore"]
         ),
     ],
     targets: [
@@ -25,6 +30,25 @@ let package = Package(
             ],
             resources: [
                 .process("Resources/Localizations/Moro.xcstrings"),
+            ]
+        ),
+        .target(
+            name: "MoroCore",
+            dependencies: [
+                "MoroLocalization",
+            ],
+            path: "moro",
+            sources: [
+                "Core/API/APIError.swift",
+                "Core/API/MastodonServerError.swift",
+                "Core/Utils/AutoRefreshSchedule.swift",
+                "Core/Utils/CoalescedRefresh.swift",
+                "Core/Utils/Date+Extensions.swift",
+                "Core/Utils/DateFormatterCache.swift",
+                "Core/Utils/HTMLParser.swift",
+                "Core/Utils/IndexedCollection.swift",
+                "Core/Utils/MastodonAccountDeletionURL.swift",
+                "Core/Utils/MastodonTextCounter.swift",
             ]
         ),
     ]
