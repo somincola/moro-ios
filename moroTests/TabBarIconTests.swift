@@ -40,7 +40,7 @@ final class TabBarIconTests: XCTestCase {
             .explore: ("magnifyingglass", "magnifyingglass"),
             .inbox: ("bell", "bell.fill"),
             .me: ("person", "person.fill"),
-            .lists: ("list.bullet", "list.bullet"),
+            .lists: ("list.bullet.rectangle.portrait", "list.bullet.rectangle.portrait.fill"),
             .bookmarks: ("bookmark", "bookmark.fill"),
             .favourites: ("heart", "heart.fill"),
             .settings: ("gearshape", "gearshape.fill"),

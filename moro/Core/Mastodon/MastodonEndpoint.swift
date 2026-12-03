@@ -40,6 +40,7 @@ enum MastodonEndpoint {
     case rejectFollowRequest(id: String)
     case muteAccount(id: String)
     case unmuteAccount(id: String)
+    case setAccountNote(id: String)
     case blockAccount(id: String)
     case unblockAccount(id: String)
     case updateAccountCredentials
@@ -153,7 +154,7 @@ enum MastodonEndpoint {
         case .createOAuthApp, .oauthToken, .postStatus, .favouriteStatus, .unfavouriteStatus,
             .reblogStatus, .unreblogStatus, .bookmarkStatus, .unbookmarkStatus, .votePoll,
             .uploadMedia, .followAccount, .unfollowAccount, .muteAccount, .unmuteAccount,
-            .blockAccount, .unblockAccount, .report, .pinStatus, .unpinStatus, .saveMarker,
+            .setAccountNote, .blockAccount, .unblockAccount, .report, .pinStatus, .unpinStatus, .saveMarker,
             .readConversation, .createFilter, .createFilterKeyword, .blockDomain,
             .oauthTokenClientCredentials, .registerAccount, .createList, .addAccountsToList,
             .authorizeFollowRequest, .rejectFollowRequest, .dismissAnnouncement, .statusTranslate,
@@ -232,6 +233,8 @@ enum MastodonEndpoint {
             return "/api/v1/accounts/\(id)/mute"
         case .unmuteAccount(let id):
             return "/api/v1/accounts/\(id)/unmute"
+        case .setAccountNote(let id):
+            return "/api/v1/accounts/\(id)/note"
         case .blockAccount(let id):
             return "/api/v1/accounts/\(id)/block"
         case .unblockAccount(let id):

@@ -63,7 +63,11 @@ final class ListsViewModel: ObservableObject {
         }
     }
 
-    func createList(title: String, repliesPolicy: MastodonList.RepliesPolicy?) async -> MastodonList? {
+    func createList(
+        title: String,
+        repliesPolicy: MastodonList.RepliesPolicy?,
+        exclusive: Bool = false
+    ) async -> MastodonList? {
         let cleanedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanedTitle.isEmpty, !isMutating else { return nil }
 
@@ -72,7 +76,11 @@ final class ListsViewModel: ObservableObject {
         defer { isMutating = false }
 
         do {
-            let created = try await apiClient.createList(title: cleanedTitle, repliesPolicy: repliesPolicy)
+            let created = try await apiClient.createList(
+                title: cleanedTitle,
+                repliesPolicy: repliesPolicy,
+                exclusive: exclusive
+            )
             lists.append(created)
             persistCurrentOrder()
             transientErrorMessage = nil
@@ -83,7 +91,12 @@ final class ListsViewModel: ObservableObject {
         }
     }
 
-    func updateList(_ list: MastodonList, title: String, repliesPolicy: MastodonList.RepliesPolicy?) async -> Bool {
+    func updateList(
+        _ list: MastodonList,
+        title: String,
+        repliesPolicy: MastodonList.RepliesPolicy?,
+        exclusive: Bool? = nil
+    ) async -> Bool {
         let cleanedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanedTitle.isEmpty else { return false }
         guard !isMutating else { return false }
@@ -96,7 +109,8 @@ final class ListsViewModel: ObservableObject {
             let updated = try await apiClient.updateList(
                 id: list.id,
                 title: cleanedTitle,
-                repliesPolicy: repliesPolicy
+                repliesPolicy: repliesPolicy,
+                exclusive: exclusive
             )
             if let index = lists.firstIndex(where: { $0.id == list.id }) {
                 lists[index] = updated

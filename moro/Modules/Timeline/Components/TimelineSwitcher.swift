@@ -42,7 +42,7 @@ enum TimelineType: Hashable, Identifiable {
         case .home: return "house"
         case .local: return "building.2"
         case .federated: return "globe"
-        case .list: return "list.bullet"
+        case .list: return "list.bullet.rectangle.portrait"
         }
     }
 
@@ -117,7 +117,7 @@ struct TimelineSwitcher: View {
                 Divider()
 
                 Button(action: onManageLists) {
-                    Label(MoroL10n.Navigation.lists, systemImage: "list.bullet.rectangle")
+                    Label(MoroL10n.Navigation.lists, systemImage: "list.bullet.rectangle.portrait")
                 }
             }
             if let onManageTopics {

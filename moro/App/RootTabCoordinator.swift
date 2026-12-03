@@ -28,7 +28,7 @@ enum MainTab: String, Hashable, CaseIterable {
         case .explore: return "magnifyingglass"
         case .inbox: return "bell"
         case .me: return "person"
-        case .lists: return "list.bullet"
+        case .lists: return "list.bullet.rectangle.portrait"
         case .bookmarks: return "bookmark"
         case .favourites: return "heart"
         case .settings: return "gearshape"
@@ -41,7 +41,7 @@ enum MainTab: String, Hashable, CaseIterable {
         case .explore: return "magnifyingglass"
         case .inbox: return "bell.fill"
         case .me: return "person.fill"
-        case .lists: return defaultIcon
+        case .lists: return "list.bullet.rectangle.portrait.fill"
         case .bookmarks: return "bookmark.fill"
         case .favourites: return "heart.fill"
         case .settings: return "gearshape.fill"

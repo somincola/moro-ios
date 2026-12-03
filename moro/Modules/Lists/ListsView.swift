@@ -99,6 +99,7 @@ struct ListsView: View {
                 }
             )
             .environment(\.activeAccountKey, activeAccountKey)
+            .moroNavigationSheetSurface(detents: [.large])
         }
         .sheet(isPresented: $showEditor, onDismiss: openCreatedListMembers) {
             ListEditorSheet(
@@ -111,6 +112,7 @@ struct ListsView: View {
                     await saveEditor()
                 }
             )
+            .moroNavigationSheetSurface(detents: [.large])
         }
     }
 
@@ -153,7 +155,7 @@ struct ListsView: View {
                 Button {
                     showManagementSheet = true
                 } label: {
-                    Label(MoroL10n.Lists.manage, systemImage: "slider.horizontal.3")
+                    Label(MoroL10n.Lists.manage, systemImage: "list.bullet")
                 }
                 .accessibilityIdentifier("lists.manage")
             }
@@ -247,7 +249,7 @@ struct ListsView: View {
         if viewModel.lists.isEmpty {
             return .empty(
                 EmptyStateSpec(
-                    icon: "list.bullet.rectangle",
+                    icon: "list.bullet.rectangle.portrait",
                     title: MoroL10n.Lists.emptyTitle,
                     message: MoroL10n.Lists.emptyMessage,
                     actionTitle: MoroL10n.Lists.newList,
@@ -358,7 +360,7 @@ struct ListsView: View {
                     .foregroundStyle(theme.colors.textPrimary)
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
-                Text(ListRowHelpers.repliesPolicyLabel(for: list.repliesPolicy))
+                Text(ListRowHelpers.subtitle(for: list))
                     .font(theme.typography.caption)
                     .foregroundStyle(theme.colors.textSecondary)
                     .lineLimit(1)
@@ -475,11 +477,20 @@ struct ListsView: View {
         guard !title.isEmpty else { return }
 
         if let editingList = editorDraft.editingList {
-            guard await viewModel.updateList(editingList, title: title, repliesPolicy: editorDraft.repliesPolicy)
+            guard await viewModel.updateList(
+                editingList,
+                title: title,
+                repliesPolicy: editorDraft.repliesPolicy,
+                exclusive: editorDraft.exclusive
+            )
             else { return }
             settings.renamePinnedTimelineList(id: editingList.id, title: title, accountKey: activeAccountKey)
         } else {
-            guard let created = await viewModel.createList(title: title, repliesPolicy: editorDraft.repliesPolicy)
+            guard let created = await viewModel.createList(
+                title: title,
+                repliesPolicy: editorDraft.repliesPolicy,
+                exclusive: editorDraft.exclusive
+            )
             else { return }
             selectList(id: created.id)
             createdListToOpen = created
@@ -526,7 +537,7 @@ private struct ListsManagementSheet: View {
                 if viewModel.lists.isEmpty {
                     EmptyStateView(
                         spec: EmptyStateSpec(
-                            icon: "list.bullet.rectangle",
+                            icon: "list.bullet.rectangle.portrait",
                             title: MoroL10n.Lists.emptyTitle,
                             message: MoroL10n.Lists.emptyMessage,
                             actionTitle: MoroL10n.Lists.newList,
@@ -625,6 +636,7 @@ private struct ListsManagementSheet: View {
                 onCancel: { showEditor = false },
                 onSave: { await saveEditor() }
             )
+            .moroNavigationSheetSurface(detents: [.large])
         }
     }
 
@@ -645,11 +657,20 @@ private struct ListsManagementSheet: View {
         guard !title.isEmpty else { return }
 
         if let editingList = editorDraft.editingList {
-            guard await viewModel.updateList(editingList, title: title, repliesPolicy: editorDraft.repliesPolicy)
+            guard await viewModel.updateList(
+                editingList,
+                title: title,
+                repliesPolicy: editorDraft.repliesPolicy,
+                exclusive: editorDraft.exclusive
+            )
             else { return }
             settings.renamePinnedTimelineList(id: editingList.id, title: title, accountKey: activeAccountKey)
         } else {
-            guard let created = await viewModel.createList(title: title, repliesPolicy: editorDraft.repliesPolicy)
+            guard let created = await viewModel.createList(
+                title: title,
+                repliesPolicy: editorDraft.repliesPolicy,
+                exclusive: editorDraft.exclusive
+            )
             else { return }
             selectedListID = created.id
             createdListToOpen = created
@@ -668,6 +689,14 @@ private struct ListsManagementSheet: View {
 // MARK: - Shared Directory Row & Actions
 
 private enum ListRowHelpers {
+    static func subtitle(for list: MastodonList) -> String {
+        let reply = repliesPolicyLabel(for: list.repliesPolicy)
+        if list.exclusive == true {
+            return "\(reply) · \(MoroL10n.Lists.exclusiveBadge)"
+        }
+        return reply
+    }
+
     static func repliesPolicyLabel(for policy: MastodonList.RepliesPolicy?) -> String {
         switch policy {
         case .some(.followed):
@@ -683,16 +712,24 @@ private enum ListRowHelpers {
 }
 
 private struct ListDirectoryActionsMenu: View {
+    let isPinned: Bool
+    let onTogglePin: () -> Void
     let onMembers: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
 
     var body: some View {
+        Button(action: onTogglePin) {
+            Label(
+                isPinned ? MoroL10n.PinnedTimeline.unpin : MoroL10n.PinnedTimeline.pin,
+                systemImage: isPinned ? "pin.slash" : "pin"
+            )
+        }
         Button(action: onMembers) {
             Label(MoroL10n.Lists.members, systemImage: "person.2")
         }
         Button(action: onEdit) {
-            Label(MoroL10n.Lists.rename, systemImage: "pencil")
+            Label(MoroL10n.Lists.formEditTitle, systemImage: "square.and.pencil")
         }
         Divider()
         Button(role: .destructive, action: onDelete) {
@@ -723,7 +760,7 @@ private struct ListDirectoryRow: View {
                         .foregroundStyle(theme.colors.textPrimary)
                         .lineLimit(1)
 
-                    Text(ListRowHelpers.repliesPolicyLabel(for: list.repliesPolicy))
+                    Text(ListRowHelpers.subtitle(for: list))
                         .font(theme.typography.caption)
                         .foregroundStyle(theme.colors.textSecondary)
                         .lineLimit(1)
@@ -734,25 +771,10 @@ private struct ListDirectoryRow: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("lists.row.\(list.id)")
 
-            Button {
-                handlePinTap(isPinned: isPinned)
-            } label: {
-                Image(systemName: isPinned ? "pin.fill" : "pin")
-                    .moroScaledFont(size: 13, weight: .semibold)
-                    .foregroundStyle(
-                        isPinned ? theme.colors.themeTint : theme.colors.textTertiary
-                    )
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(
-                isPinned ? MoroL10n.PinnedTimeline.unpin : MoroL10n.PinnedTimeline.pin
-            )
-
             Menu {
                 ListDirectoryActionsMenu(
+                    isPinned: isPinned,
+                    onTogglePin: { handlePinTap(isPinned: isPinned) },
                     onMembers: onMembers,
                     onEdit: onEdit,
                     onDelete: onDelete
@@ -793,18 +815,21 @@ private struct ListEditorDraft {
     var editingList: MastodonList?
     var title: String
     var repliesPolicy: MastodonList.RepliesPolicy
+    var exclusive: Bool
 
     static let new = ListEditorDraft(
         editingList: nil,
         title: "",
-        repliesPolicy: .list
+        repliesPolicy: .list,
+        exclusive: false
     )
 
     static func from(_ list: MastodonList) -> ListEditorDraft {
         ListEditorDraft(
             editingList: list,
             title: list.title,
-            repliesPolicy: list.repliesPolicy ?? .list
+            repliesPolicy: list.repliesPolicy ?? .list,
+            exclusive: list.exclusive ?? false
         )
     }
 
@@ -814,14 +839,15 @@ private struct ListEditorDraft {
 /// The editor's fields: in a sheet, or beside the lists on iPhone Duo.
 private struct ListEditorForm: View {
     @Environment(\.moroTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var draft: ListEditorDraft
     let isSaving: Bool
     let error: String?
     @FocusState private var isNameFocused: Bool
 
     var body: some View {
-        Form {
-            Section(MoroL10n.Lists.formNameSection) {
+        MoroSettingsList {
+            Section {
                 TextField(MoroL10n.Lists.formNamePlaceholder, text: $draft.title)
                     .focused($isNameFocused)
                     .accessibilityIdentifier("lists.editor.name")
@@ -830,16 +856,27 @@ private struct ListEditorForm: View {
                         .font(theme.typography.caption)
                         .foregroundStyle(theme.colors.error)
                 }
+            } header: {
+                MoroSettingsSectionHeader(title: MoroL10n.Lists.formNameSection)
             }
 
-            Section(MoroL10n.Lists.formReplySection) {
+            Section {
                 ForEach(Self.replyOptions, id: \.policy) { option in
                     replyOptionRow(option)
                 }
+            } header: {
+                MoroSettingsSectionHeader(title: MoroL10n.Lists.formReplySection)
+            }
+
+            Section {
+                Toggle(MoroL10n.Lists.formExclusiveTitle, isOn: $draft.exclusive)
+                    .accessibilityIdentifier("lists.editor.exclusive")
+            } footer: {
+                Text(MoroL10n.Lists.formExclusiveDetail)
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(theme.colors.surfaceBase)
+        .moroSettingsSwitchStyle()
+        .moroSettingsListChrome()
         .disabled(isSaving)
         .overlay {
             if isSaving {
@@ -866,11 +903,11 @@ private struct ListEditorForm: View {
 
     private static var replyOptions: [ReplyOption] {
         [
-            ReplyOption(policy: .list, icon: "person.3", title: MoroL10n.Lists.formReplyList,
+            ReplyOption(policy: .list, icon: "bubble.left.and.bubble.right", title: MoroL10n.Lists.formReplyList,
                 detail: MoroL10n.Lists.formReplyListDetail),
-            ReplyOption(policy: .followed, icon: "person.crop.circle.badge.checkmark",
+            ReplyOption(policy: .followed, icon: "person.bubble",
                 title: MoroL10n.Lists.formReplyFollowed, detail: MoroL10n.Lists.formReplyFollowedDetail),
-            ReplyOption(policy: MastodonList.RepliesPolicy.none, icon: "eye.slash", title: MoroL10n.Lists.formReplyNone,
+            ReplyOption(policy: MastodonList.RepliesPolicy.none, icon: "minus.circle", title: MoroL10n.Lists.formReplyNone,
                 detail: MoroL10n.Lists.formReplyNoneDetail),
         ]
     }
@@ -880,13 +917,17 @@ private struct ListEditorForm: View {
     private func replyOptionRow(_ option: ReplyOption) -> some View {
         let isSelected = draft.repliesPolicy == option.policy
         return Button {
-            withAnimation(.snappy(duration: 0.2)) { draft.repliesPolicy = option.policy }
+            guard draft.repliesPolicy != option.policy else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(reduceMotion ? nil : AnimationTokens.easing.springFirm) {
+                draft.repliesPolicy = option.policy
+            }
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: option.icon)
-                    .moroScaledFont(size: 15, weight: .medium)
+                    .moroScaledFont(size: 16, weight: .regular)
                     .foregroundStyle(isSelected ? theme.colors.themeTint : theme.colors.textSecondary)
-                    .frame(width: 28)
+                    .frame(width: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(option.title)
                         .font(theme.typography.body)
@@ -896,9 +937,8 @@ private struct ListEditorForm: View {
                         .foregroundStyle(theme.colors.textSecondary)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .moroScaledFont(size: 20, weight: .regular)
-                    .foregroundStyle(isSelected ? theme.colors.themeTint : theme.colors.textTertiary)
+                MoroSelectionIndicator(isSelected: isSelected)
+                    .animation(reduceMotion ? nil : AnimationTokens.easing.springFirm, value: isSelected)
             }
             .padding(.vertical, 4)
             .contentShape(Rectangle())
@@ -1058,7 +1098,7 @@ struct ListTimelineView: View {
         if viewModel.statuses.isEmpty {
             return .empty(
                 EmptyStateSpec(
-                    icon: "list.bullet.rectangle",
+                    icon: "list.bullet.rectangle.portrait",
                     title: MoroL10n.Lists.timelineEmptyTitle,
                     message: MoroL10n.Lists.timelineEmptyMessage,
                     actionTitle: MoroL10n.Lists.timelineRefresh,

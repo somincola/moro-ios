@@ -24,7 +24,7 @@ private struct MoroSheetSurfaceModifier: ViewModifier {
 }
 
 extension View {
-    /// Apply Moro's default sheet appearance and behavior.
+    /// Apply Moro's default sheet appearance and behavior (for non-navbar compact/drawer sheets).
     func moroSheetSurface(
         detents: Set<PresentationDetent>,
         dragIndicator: Visibility = .visible,
@@ -35,6 +35,20 @@ extension View {
                 detents: detents,
                 dragIndicator: dragIndicator,
                 cornerRadius: cornerRadius
+            )
+        )
+    }
+
+    /// Standard surface for sheets that host a `NavigationStack` with toolbar buttons:
+    /// hides the redundant top grabber and lets the system match concentric glass corner radius.
+    func moroNavigationSheetSurface(
+        detents: Set<PresentationDetent> = [.large]
+    ) -> some View {
+        modifier(
+            MoroSheetSurfaceModifier(
+                detents: detents,
+                dragIndicator: .hidden,
+                cornerRadius: nil
             )
         )
     }

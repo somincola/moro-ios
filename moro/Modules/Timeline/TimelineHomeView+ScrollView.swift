@@ -604,7 +604,7 @@ extension TimelineHomeView {
             )
         case .list:
             return EmptyStateSpec(
-                icon: "list.bullet.rectangle",
+                icon: "list.bullet.rectangle.portrait",
                 title: MoroL10n.Lists.timelineEmptyTitle,
                 message: MoroL10n.Lists.timelineEmptyMessage,
                 actionTitle: MoroL10n.Timeline.refresh,

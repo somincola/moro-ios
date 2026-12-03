@@ -8602,6 +8602,8 @@ final class MockMastodonAPI: MastodonAPI {
     var searchFollowedAccountsHandler: ((String, Int) async throws -> [Account])?
     var fetchListsHandler: (() async throws -> [MastodonList])?
     var createListHandler: ((String, MastodonList.RepliesPolicy?) async throws -> MastodonList)?
+    var createListExclusiveHandler: ((String, MastodonList.RepliesPolicy?, Bool?) async throws -> MastodonList)?
+    var updateListHandler: ((String, String, MastodonList.RepliesPolicy?, Bool?) async throws -> MastodonList)?
     var deleteListHandler: ((String) async throws -> Void)?
     var listAccountsHandler: ((String, Int) async throws -> [Account])?
     var addListAccountsHandler: ((String, [String]) async throws -> Void)?
@@ -8790,7 +8792,12 @@ final class MockMastodonAPI: MastodonAPI {
         throw MockError.unimplemented
     }
     var muteAccountHandler: ((String) async throws -> Relationship)?
-    func muteAccount(id: String) async throws -> Relationship {
+    var muteAccountTimedHandler: ((String, Bool, Int) async throws -> Relationship)?
+    var setAccountNoteHandler: ((String, String) async throws -> Relationship)?
+    func muteAccount(id: String, notifications: Bool, duration: Int) async throws -> Relationship {
+        if let muteAccountTimedHandler {
+            return try await muteAccountTimedHandler(id, notifications, duration)
+        }
         guard let muteAccountHandler else { throw MockError.unimplemented }
         return try await muteAccountHandler(id)
     }
@@ -8799,6 +8806,10 @@ final class MockMastodonAPI: MastodonAPI {
             return try await unmuteAccountHandler(id)
         }
         throw MockError.unimplemented
+    }
+    func setAccountNote(id: String, comment: String) async throws -> Relationship {
+        guard let setAccountNoteHandler else { throw MockError.unimplemented }
+        return try await setAccountNoteHandler(id, comment)
     }
     var blockAccountHandler: ((String) async throws -> Relationship)?
     func blockAccount(id: String) async throws -> Relationship {
@@ -9103,16 +9114,25 @@ final class MockMastodonAPI: MastodonAPI {
         return try await searchFollowedAccountsHandler(query, limit)
     }
     func fetchAccountLists(accountID: String) async throws -> [MastodonList] { throw MockError.unimplemented }
-    func createList(title: String, repliesPolicy: MastodonList.RepliesPolicy?) async throws
-        -> MastodonList
-    {
+    func createList(
+        title: String,
+        repliesPolicy: MastodonList.RepliesPolicy?,
+        exclusive: Bool?
+    ) async throws -> MastodonList {
+        if let createListExclusiveHandler {
+            return try await createListExclusiveHandler(title, repliesPolicy, exclusive)
+        }
         guard let createListHandler else { throw MockError.unimplemented }
         return try await createListHandler(title, repliesPolicy)
     }
-    func updateList(id: String, title: String, repliesPolicy: MastodonList.RepliesPolicy?) async throws
-        -> MastodonList
-    {
-        throw MockError.unimplemented
+    func updateList(
+        id: String,
+        title: String,
+        repliesPolicy: MastodonList.RepliesPolicy?,
+        exclusive: Bool?
+    ) async throws -> MastodonList {
+        guard let updateListHandler else { throw MockError.unimplemented }
+        return try await updateListHandler(id, title, repliesPolicy, exclusive)
     }
     func deleteList(id: String) async throws {
         guard let deleteListHandler else { throw MockError.unimplemented }
