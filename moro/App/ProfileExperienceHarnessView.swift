@@ -89,7 +89,7 @@ struct ProfileExperienceHarnessView: View {
             SettingsSheetView(apiClient: client)
                 .environmentObject(appState)
                 .moroTheme(theme)
-                .moroSheetSurface(detents: [.large], cornerRadius: 20)
+                .moroNavigationSheetSurface(detents: [.large])
         }
     }
 

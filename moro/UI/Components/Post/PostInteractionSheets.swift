@@ -95,7 +95,7 @@ struct PostInteractionSheets: ViewModifier {
         if composeAsSheet {
             content.sheet(item: $actionSurface.composeContext, onDismiss: onComposeDismiss) { wrapper in
                 composer(wrapper)
-                    .moroSheetSurface(detents: [.medium, .large], cornerRadius: 24)
+                    .moroNavigationSheetSurface(detents: [.large])
             }
         } else {
             content.fullScreenCover(item: $actionSurface.composeContext, content: composer)

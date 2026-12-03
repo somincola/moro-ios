@@ -254,6 +254,19 @@ struct AppRouteViewFactory {
                     .toolbar(.hidden, for: .tabBar)
             )
 
+        case .remoteInstances:
+            return AnyView(
+                RemoteInstanceManagerView(apiClient: apiClient)
+                    .toolbar(.hidden, for: .tabBar)
+            )
+
+        case .remoteInstanceTimeline(let domain):
+            return AnyView(
+                RemoteInstanceTimelineView(domain: domain, apiClient: apiClient)
+                    .id("remote:" + domain)
+                    .toolbar(.hidden, for: .tabBar)
+            )
+
         case .instanceDetails:
             return AnyView(
                 InstanceDetailsView(apiClient: apiClient)

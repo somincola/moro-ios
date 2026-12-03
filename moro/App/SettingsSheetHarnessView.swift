@@ -70,7 +70,7 @@ struct SettingsSheetHarnessView: View {
                         accountSessions: session.map { [$0] } ?? [], activeSessionID: session?.id
                     ))
                     .environment(\.activeAccountKey, session?.id ?? "no-active-session")
-                    .moroSheetSurface(detents: [.large], cornerRadius: 20)
+                    .moroNavigationSheetSurface(detents: [.large])
                     .moroTheme(harnessTheme)
                     .dynamicTypeSize(harnessTheme.dynamicTypeSize)
                     .preferredColorScheme(harnessTheme.colorScheme)

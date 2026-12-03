@@ -89,6 +89,11 @@ enum Route: Hashable {
 
     case followedTopics
 
+    /// Manage saved remote Mastodon instances
+    case remoteInstances
+    /// Browse a remote instance's public local timeline
+    case remoteInstanceTimeline(domain: String)
+
     /// Navigate to scheduled statuses list
     case scheduledStatuses
 
@@ -159,6 +164,11 @@ enum Route: Hashable {
             hasher.combine("favourites")
         case .followedTopics:
             hasher.combine("followedTopics")
+        case .remoteInstances:
+            hasher.combine("remoteInstances")
+        case .remoteInstanceTimeline(let domain):
+            hasher.combine("remoteInstanceTimeline")
+            hasher.combine(domain)
         case .lists:
             hasher.combine("lists")
         case .listTimeline(let list, let accountKey):
@@ -219,6 +229,10 @@ enum Route: Hashable {
             return true
         case (.followedTopics, .followedTopics):
             return true
+        case (.remoteInstances, .remoteInstances):
+            return true
+        case (.remoteInstanceTimeline(let l), .remoteInstanceTimeline(let r)):
+            return l == r
         case (.lists, .lists):
             return true
         case (.listTimeline(let l, let lKey), .listTimeline(let r, let rKey)):

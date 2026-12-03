@@ -17,6 +17,8 @@ struct NotificationDisplayItem: Identifiable {
     var collection: NotificationCollectionSummary?
     let report: ReportResponse?
     var sourceNotificationIDs: [String]
+    var serverGroupKey: String?
+    var totalActorCount: Int
 
     var primaryAccount: Account? { accounts.first }
     /// Content events identify the author of the affected post, including quoted edits.
@@ -29,7 +31,7 @@ struct NotificationDisplayItem: Identifiable {
             return primaryAccount
         }
     }
-    var actorCount: Int { accounts.count }
+    var actorCount: Int { max(totalActorCount, accounts.count) }
     var kind: NotificationKind { NotificationKind(rawValue: type) }
     var effectiveStatusTarget: Status? {
         guard let status else { return nil }
@@ -61,12 +63,25 @@ struct NotificationDisplayItem: Identifiable {
         self.id = groupKey ?? notification.id
         self.type = notification.type
         self.createdAt = notification.createdAt
-        self.accounts = [notification.account]
+        let initialAccounts: [Account]
+        if let samples = notification.groupedSampleAccounts, !samples.isEmpty {
+            var seen: Set<String> = []
+            initialAccounts = samples.filter { seen.insert($0.id).inserted }
+        } else {
+            initialAccounts = [notification.account]
+        }
+        self.accounts = initialAccounts
         self.status = notification.status
         self.fallback = notification.fallback
         self.collection = notification.collection
         self.report = notification.report
         self.sourceNotificationIDs = [notification.id]
+        if let rawGroupKey = notification.groupKey, !rawGroupKey.hasPrefix("ungrouped-") {
+            self.serverGroupKey = rawGroupKey
+        } else {
+            self.serverGroupKey = nil
+        }
+        self.totalActorCount = max(notification.groupedActorCount ?? 0, initialAccounts.count)
     }
 
     mutating func merge(_ notification: NotificationItem) {
@@ -83,17 +98,28 @@ struct NotificationDisplayItem: Identifiable {
         if collection == nil {
             collection = notification.collection
         }
-
-        if let existingIndex = accounts.firstIndex(where: { $0.id == notification.account.id }) {
-            if isNewest && existingIndex != 0 {
-                let account = accounts.remove(at: existingIndex)
-                accounts.insert(account, at: 0)
-            }
-        } else if isNewest {
-            accounts.insert(notification.account, at: 0)
-        } else {
-            accounts.append(notification.account)
+        if serverGroupKey == nil, let rawGroupKey = notification.groupKey, !rawGroupKey.hasPrefix("ungrouped-") {
+            serverGroupKey = rawGroupKey
         }
+
+        let incomingAccounts = (notification.groupedSampleAccounts?.isEmpty == false)
+            ? notification.groupedSampleAccounts!
+            : [notification.account]
+
+        for account in incomingAccounts {
+            if let existingIndex = accounts.firstIndex(where: { $0.id == account.id }) {
+                if isNewest && existingIndex != 0 && account.id == notification.account.id {
+                    let moved = accounts.remove(at: existingIndex)
+                    accounts.insert(moved, at: 0)
+                }
+            } else if isNewest {
+                accounts.insert(account, at: 0)
+            } else {
+                accounts.append(account)
+            }
+        }
+
+        totalActorCount = max(totalActorCount, notification.groupedActorCount ?? 0, accounts.count)
 
         if !sourceNotificationIDs.contains(notification.id) {
             sourceNotificationIDs.append(notification.id)

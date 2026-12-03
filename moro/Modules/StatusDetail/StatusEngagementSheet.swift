@@ -100,7 +100,7 @@ struct StatusEngagementSheet: View {
             Task { await model.load(kind) }
         }
         .withRouter(apiClient: apiClient, router: router)
-        .moroSheetSurface(detents: router.path.isEmpty && !dynamicTypeSize.isAccessibilitySize ? [.medium, .large] : [.large])
+        .moroNavigationSheetSurface(detents: router.path.isEmpty && !dynamicTypeSize.isAccessibilitySize ? [.medium, .large] : [.large])
     }
 
     private func tabTitle(_ kind: StatusEngagementKind) -> String {

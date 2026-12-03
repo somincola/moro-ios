@@ -172,11 +172,16 @@ private struct NotificationFeedView: View {
         .sheet(item: $actorsSheet) { item in
             NotificationActorsSheet(
                 title: item.title,
-                accounts: item.accounts
+                initialAccounts: item.accounts,
+                serverGroupKey: item.serverGroupKey,
+                totalActorCount: item.totalActorCount,
+                loadGroupAccounts: { groupKey in
+                    await viewModel.fetchGroupAccounts(groupKey: groupKey)
+                }
             ) { account in
                 router.navigate(to: .userProfile(account))
             }
-            .moroSheetSurface(detents: [.medium, .large])
+            .moroNavigationSheetSurface(detents: [.medium, .large])
         }
     }
 
@@ -343,7 +348,9 @@ private struct NotificationFeedView: View {
                                         actorsSheet = NotificationActorsSheetState(
                                             id: notification.id,
                                             title: actorsSheetTitle(for: notification),
-                                            accounts: notification.accounts
+                                            accounts: notification.accounts,
+                                            serverGroupKey: notification.serverGroupKey,
+                                            totalActorCount: notification.actorCount
                                         )
                                     },
                                     onAcceptFollowRequest: {
@@ -666,61 +673,125 @@ private struct NotificationActorsSheetState: Identifiable {
     let id: String
     let title: String
     let accounts: [Account]
+    let serverGroupKey: String?
+    let totalActorCount: Int
 }
 
 private struct NotificationActorsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.moroTheme) private var theme
     @State private var playbackScope = MediaPlaybackScope(allowsAnimatedAvatars: true)
+    @State private var accounts: [Account]
+    @State private var isLoadingMoreActors = false
 
     let title: String
-    let accounts: [Account]
+    let serverGroupKey: String?
+    let totalActorCount: Int
+    let loadGroupAccounts: (String) async -> [Account]
     let onSelect: (Account) -> Void
+
+    init(
+        title: String,
+        initialAccounts: [Account],
+        serverGroupKey: String?,
+        totalActorCount: Int,
+        loadGroupAccounts: @escaping (String) async -> [Account],
+        onSelect: @escaping (Account) -> Void
+    ) {
+        self.title = title
+        self._accounts = State(initialValue: initialAccounts)
+        self.serverGroupKey = serverGroupKey
+        self.totalActorCount = totalActorCount
+        self.loadGroupAccounts = loadGroupAccounts
+        self.onSelect = onSelect
+    }
 
     var body: some View {
         NavigationStack {
-            List(accounts) { account in
-                Button {
-                    dismiss()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                        onSelect(account)
-                    }
-                } label: {
-                    HStack(spacing: 12) {
-                        MoroAvatar(
-                            imageURL: account.avatarAnimatedURL,
-                            staticImageURL: account.avatarURL,
-                            initials: account.displayNameInitials, seed: account.placeholderSeed,
-                            size: 40,
-                            allowsAnimation: true
-                        )
-                        VStack(alignment: .leading, spacing: 2) {
-                            AccountDisplayNameView(
-                                account: account,
-                                typography: .subtitle,
-                                textColor: theme.colors.textPrimary
-                            )
-                            Text("@\(account.acct)")
-                                .font(theme.typography.caption)
-                                .foregroundStyle(theme.colors.textSecondary)
+            List {
+                ForEach(accounts) { account in
+                    Button {
+                        dismiss()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            onSelect(account)
                         }
+                    } label: {
+                        HStack(spacing: 12) {
+                            MoroAvatar(
+                                imageURL: account.avatarAnimatedURL,
+                                staticImageURL: account.avatarURL,
+                                initials: account.displayNameInitials, seed: account.placeholderSeed,
+                                size: 40,
+                                allowsAnimation: true
+                            )
+                            VStack(alignment: .leading, spacing: 2) {
+                                AccountDisplayNameView(
+                                    account: account,
+                                    typography: .subtitle,
+                                    textColor: theme.colors.textPrimary
+                                )
+                                Text("@\(account.acct)")
+                                    .font(theme.typography.caption)
+                                    .foregroundStyle(theme.colors.textSecondary)
+                            }
+                        }
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
+                    .buttonStyle(.plain)
+                    .listRowBackground(theme.colors.surfaceBase)
+                    .listRowSeparatorTint(theme.colors.borderSubtle)
+                    .accessibilityIdentifier("notifications.actor.\(account.id)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("notifications.actor.\(account.id)")
+
+                if isLoadingMoreActors {
+                    HStack {
+                        Spacer()
+                        ProgressView()
+                        Spacer()
+                    }
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(theme.colors.surfaceBase)
+                }
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(theme.colors.surfaceBase)
             .onScrollPhaseChange { _, phase in playbackScope.isScrolling = phase != .idle }
             .moroReadableListMargins()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    MoroToolbarButton(MoroL10n.Common.close, kind: .close) {
+                        dismiss()
+                    }
+                }
+            }
+            .task {
+                await loadAllGroupAccountsIfNeeded()
+            }
         }
         .environment(\.moroPlaybackScope, playbackScope)
         .onAppear { playbackScope.isActive = true }
         .onDisappear {
             playbackScope.isActive = false
             playbackScope.isScrolling = false
+        }
+    }
+
+    private func loadAllGroupAccountsIfNeeded() async {
+        guard let serverGroupKey,
+            !serverGroupKey.isEmpty,
+            totalActorCount > accounts.count
+        else { return }
+
+        isLoadingMoreActors = true
+        defer { isLoadingMoreActors = false }
+
+        let fetched = await loadGroupAccounts(serverGroupKey)
+        if !fetched.isEmpty {
+            var seen: Set<String> = []
+            accounts = (accounts + fetched).filter { seen.insert($0.id).inserted }
         }
     }
 }

@@ -25,7 +25,7 @@ enum RelationshipControlSurfaceTone {
         case .primary:
             return .clear
         case .secondary:
-            return theme.colors.textTertiary.opacity(0.45)
+            return theme.colors.textTertiary.opacity(0.32)
         }
     }
 }
@@ -39,7 +39,7 @@ extension View {
             .clipShape(Capsule())
             .overlay {
                 Capsule()
-                    .stroke(tone.borderColor(theme: theme), lineWidth: 1)
+                    .strokeBorder(tone.borderColor(theme: theme), lineWidth: 0.75)
             }
     }
 }
@@ -131,6 +131,7 @@ struct FollowButton: View {
             .frame(height: 36)
             .moroRelationshipControlSurface(buttonState.surfaceTone, theme: theme)
         }
+        .buttonStyle(MoroCapsulePressStyle())
         .disabled(buttonState == .domainBlocked || isLoading || isInteractionDisabled)
         .accessibilityLabel(buttonState.title)
         .accessibilityIdentifier("profile.follow")

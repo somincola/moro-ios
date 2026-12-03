@@ -225,6 +225,7 @@ protocol MastodonAPI {
     func fetchTranslationLanguages() async throws -> [String: [String]]
     func fetchScheduledStatuses(maxID: String?, sinceID: String?, limit: Int) async throws
         -> [ScheduledStatus]
+    func updateScheduledStatus(id: String, scheduledAt: Date) async throws -> ScheduledStatus
     func cancelScheduledStatus(id: String) async throws
     func fetchNotifications(
         maxID: String?,
@@ -234,6 +235,7 @@ protocol MastodonAPI {
     ) async throws
         -> [NotificationItem]
     func fetchNotification(id: String) async throws -> NotificationItem
+    func fetchNotificationGroupAccounts(groupKey: String) async throws -> [Account]
     func fetchUnreadNotificationCount() async throws -> Int
     func fetchNotificationPolicy() async throws -> ServerNotificationPolicy
     func updateNotificationPolicy(_ policy: ServerNotificationPolicy) async throws
@@ -433,6 +435,12 @@ extension MastodonAPI {
     func fetchNotification(id: String) async throws -> NotificationItem {
         throw APIError.http(statusCode: 501, data: nil)
     }
+    func fetchNotificationGroupAccounts(groupKey: String) async throws -> [Account] {
+        []
+    }
+    func updateScheduledStatus(id: String, scheduledAt: Date) async throws -> ScheduledStatus {
+        throw APIError.http(statusCode: 501, data: nil)
+    }
     func fetchNotificationPolicy() async throws -> ServerNotificationPolicy {
         throw APIError.http(statusCode: 404, data: nil)
     }
@@ -493,6 +501,16 @@ struct NotificationItem: Identifiable, Codable {
     let fallback: NotificationFallback?
     let collection: NotificationCollectionSummary?
     let report: ReportResponse?
+    /// Total actor count reported by Mastodon `/api/v2/notifications` when server-side grouping is used.
+    let groupedActorCount: Int?
+    /// Expanded sample accounts returned by Mastodon `/api/v2/notifications`.
+    let groupedSampleAccounts: [Account]?
+    /// Pagination cursor (`page_min_id`) for `/api/v2/notifications` groups so `max_id` advances cleanly.
+    let groupPaginationCursor: String?
+
+    var paginationCursor: String {
+        groupPaginationCursor ?? id
+    }
 
     init(
         id: String,
@@ -503,7 +521,10 @@ struct NotificationItem: Identifiable, Codable {
         status: Status?,
         fallback: NotificationFallback? = nil,
         collection: NotificationCollectionSummary? = nil,
-        report: ReportResponse? = nil
+        report: ReportResponse? = nil,
+        groupedActorCount: Int? = nil,
+        groupedSampleAccounts: [Account]? = nil,
+        groupPaginationCursor: String? = nil
     ) {
         self.id = id
         self.type = type
@@ -514,6 +535,9 @@ struct NotificationItem: Identifiable, Codable {
         self.fallback = fallback
         self.collection = collection
         self.report = report
+        self.groupedActorCount = groupedActorCount
+        self.groupedSampleAccounts = groupedSampleAccounts
+        self.groupPaginationCursor = groupPaginationCursor
     }
 
     enum CodingKeys: String, CodingKey {
@@ -526,6 +550,93 @@ struct NotificationItem: Identifiable, Codable {
         case fallback
         case collection
         case report
+        case groupedActorCount = "moro_grouped_actor_count"
+        case groupedSampleAccounts = "moro_grouped_sample_accounts"
+        case groupPaginationCursor = "moro_group_pagination_cursor"
+    }
+}
+
+/// Mastodon 4.3+ `/api/v2/notifications` grouped notification payload.
+struct GroupedNotificationsResponse: Decodable {
+    let accounts: [Account]
+    let statuses: [Status]
+    let notificationGroups: [GroupedNotificationEntry]
+
+    enum CodingKeys: String, CodingKey {
+        case accounts
+        case statuses
+        case notificationGroups = "notification_groups"
+    }
+
+    func toNotificationItems() -> [NotificationItem] {
+        let accountsByID = Dictionary(accounts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let statusesByID = Dictionary(statuses.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+
+        return notificationGroups.compactMap { group in
+            let sampleAccounts = group.sampleAccountIDs.compactMap { accountsByID[$0] }
+            let status = group.statusID.flatMap { statusesByID[$0] }
+            guard let primaryAccount = sampleAccounts.first ?? status?.account else {
+                return nil
+            }
+            let resolvedSamples = sampleAccounts.isEmpty ? [primaryAccount] : sampleAccounts
+            let actorCount = max(group.notificationsCount, resolvedSamples.count)
+            return NotificationItem(
+                id: group.mostRecentNotificationID,
+                type: group.type,
+                groupKey: group.groupKey,
+                createdAt: group.latestPageNotificationAt ?? status?.createdAt ?? Date(),
+                account: primaryAccount,
+                status: status,
+                report: group.report,
+                groupedActorCount: actorCount,
+                groupedSampleAccounts: resolvedSamples,
+                groupPaginationCursor: group.pageMinID ?? group.mostRecentNotificationID
+            )
+        }
+    }
+}
+
+struct GroupedNotificationEntry: Decodable {
+    let groupKey: String
+    let notificationsCount: Int
+    let type: String
+    let mostRecentNotificationID: String
+    let pageMinID: String?
+    let pageMaxID: String?
+    let latestPageNotificationAt: Date?
+    let sampleAccountIDs: [String]
+    let statusID: String?
+    let report: ReportResponse?
+
+    enum CodingKeys: String, CodingKey {
+        case groupKey = "group_key"
+        case notificationsCount = "notifications_count"
+        case type
+        case mostRecentNotificationID = "most_recent_notification_id"
+        case pageMinID = "page_min_id"
+        case pageMaxID = "page_max_id"
+        case latestPageNotificationAt = "latest_page_notification_at"
+        case sampleAccountIDs = "sample_account_ids"
+        case statusID = "status_id"
+        case report
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        groupKey = try container.decode(String.self, forKey: .groupKey)
+        notificationsCount = try container.decodeIfPresent(Int.self, forKey: .notificationsCount) ?? 1
+        type = try container.decode(String.self, forKey: .type)
+        if let stringID = try? container.decode(String.self, forKey: .mostRecentNotificationID) {
+            mostRecentNotificationID = stringID
+        } else {
+            mostRecentNotificationID = String(try container.decode(Int64.self, forKey: .mostRecentNotificationID))
+        }
+        pageMinID = try? container.decodeIfPresent(String.self, forKey: .pageMinID)
+        pageMaxID = try? container.decodeIfPresent(String.self, forKey: .pageMaxID)
+        latestPageNotificationAt = try container.decodeIfPresent(Date.self, forKey: .latestPageNotificationAt)
+        sampleAccountIDs = try container.decodeIfPresent([String].self, forKey: .sampleAccountIDs) ?? []
+        statusID = try container.decodeIfPresent(String.self, forKey: .statusID)
+        report = try container.decodeIfPresent(ReportResponse.self, forKey: .report)
     }
 }
 

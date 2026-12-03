@@ -97,7 +97,7 @@ struct StatusDetailView: View {
                     Task { await viewModel.loadStatusHistory(forceReload: true) }
                 }
             )
-            .moroSheetSurface(detents: [.medium, .large])
+            .moroNavigationSheetSurface(detents: [.medium, .large])
         }
         .sheet(item: $actionSurface.boostDialogStatus) { status in
             let quoteInfo = QuoteButtonInfo.forStatus(

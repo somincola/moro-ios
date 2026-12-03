@@ -196,8 +196,8 @@ struct ComposeFixesTests {
         #expect(composerPreview.maximumAnimatedBufferSize == 2 * 1024 * 1024)
     }
 
-    @Test func scheduledPublishingHasOneDisabledCapabilityBoundary() {
-        #expect(ComposeFeatureAvailability.scheduledPublishing == false)
+    @Test func scheduledPublishingHasOneEnabledCapabilityBoundary() {
+        #expect(ComposeFeatureAvailability.scheduledPublishing == true)
     }
 
     @Test func composerDestinationsUseOneExplicitPresentationChannel() {

@@ -6,7 +6,7 @@
 //
 
 enum ComposeFeatureAvailability {
-    /// Scheduled publishing is intentionally disabled while product fit is reassessed.
-    /// Keep this single boundary so the UI, restored drafts, and API payload cannot drift.
-    static let scheduledPublishing = false
+    /// Central capability boundary for scheduled publishing across composer UI,
+    /// restored drafts, and API payloads.
+    static let scheduledPublishing = true
 }

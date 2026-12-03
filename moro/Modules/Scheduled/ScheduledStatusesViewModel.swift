@@ -27,6 +27,7 @@ final class ScheduledStatusesViewModel: ObservableObject {
     /// True when the most recent load-more page failed; drives the inline retry footer.
     @Published var loadMoreFailed: Bool = false
     @Published private(set) var cancellingIDs: Set<String> = []
+    @Published private(set) var updatingIDs: Set<String> = []
 
     private let apiClient: MastodonAPI
     private let pageSize: Int = 20
@@ -90,8 +91,36 @@ final class ScheduledStatusesViewModel: ObservableObject {
         }
     }
 
+    @discardableResult
+    func reschedule(_ item: ScheduledStatus, to date: Date) async -> Bool {
+        guard !updatingIDs.contains(item.id), !cancellingIDs.contains(item.id) else { return false }
+        updatingIDs.insert(item.id)
+        defer { updatingIDs.remove(item.id) }
+
+        do {
+            let updated = try await apiClient.updateScheduledStatus(id: item.id, scheduledAt: date)
+            if let index = items.firstIndex(where: { $0.id == item.id }) {
+                items[index] = updated
+            } else {
+                items.append(updated)
+            }
+            items.sort { $0.scheduledAt < $1.scheduledAt }
+            transientErrorMessage = nil
+            AppFeedbackCenter.shared.showSuccess(MoroL10n.ScheduledVM.rescheduled)
+            return true
+        } catch {
+            transientErrorMessage = MoroL10n.ScheduledVM.rescheduleFailed
+            AppFeedbackCenter.shared.showError(MoroL10n.ScheduledVM.rescheduleFailedShort)
+            return false
+        }
+    }
+
     func isCancelling(_ id: String) -> Bool {
         cancellingIDs.contains(id)
+    }
+
+    func isUpdating(_ id: String) -> Bool {
+        updatingIDs.contains(id)
     }
 
     private func load(reset: Bool) async {

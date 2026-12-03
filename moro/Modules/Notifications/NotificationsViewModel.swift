@@ -223,7 +223,7 @@ final class NotificationsViewModel: ObservableObject {
             guard isCurrentSession else { return nil }
             rawNotifications = items
             notifications = NotificationDisplayItem.consolidate(filtered)
-            currentMaxID = items.last?.id
+            currentMaxID = items.last?.paginationCursor
             newestNotificationID = items.first?.id
             hasMore = items.count >= 30
             lastSuccessfulRefresh = Date()
@@ -307,7 +307,7 @@ final class NotificationsViewModel: ObservableObject {
                     }
                 }
                 guard sinceID != nil, page.count >= 30,
-                    let next = page.last?.id, visitedCursors.insert(next).inserted
+                    let next = page.last?.paginationCursor, visitedCursors.insert(next).inserted
                 else { break }
                 pageMaxID = next
             } while true
@@ -338,14 +338,14 @@ final class NotificationsViewModel: ObservableObject {
             notifications = NotificationDisplayItem.consolidate(filtered)
             if revalidateSnapshot {
                 newestNotificationID = items.first?.id
-                currentMaxID = merged.last?.id
+                currentMaxID = merged.last?.paginationCursor
                 hasMore = revalidatedHead.count >= 30
                 needsSnapshotRevalidation = false
             } else {
                 newestNotificationID = items.first?.id ?? newestNotificationID
             }
             if !revalidateSnapshot, sinceID == nil {
-                currentMaxID = items.last?.id
+                currentMaxID = items.last?.paginationCursor
                 hasMore = items.count >= 30
             }
             lastSuccessfulRefresh = Date()
@@ -384,8 +384,9 @@ final class NotificationsViewModel: ObservableObject {
             let filtered = await filterNotifications(rawNotifications)
             guard isCurrentSession else { return }
             notifications = NotificationDisplayItem.consolidate(filtered)
-            hasMore = items.count >= 30 && items.last?.id != currentMaxID
-            currentMaxID = items.last?.id ?? currentMaxID
+            let nextCursor = items.last?.paginationCursor
+            hasMore = items.count >= 30 && nextCursor != currentMaxID
+            currentMaxID = nextCursor ?? currentMaxID
             await persistSnapshot()
             guard isCurrentSession else { return }
             loadingState = .loaded
@@ -401,6 +402,10 @@ final class NotificationsViewModel: ObservableObject {
 
     func isRejectingFollowRequest(id: String) -> Bool {
         rejectingFollowRequestIDs.contains(id)
+    }
+
+    func fetchGroupAccounts(groupKey: String) async -> [Account] {
+        (try? await apiClient.fetchNotificationGroupAccounts(groupKey: groupKey)) ?? []
     }
 
     func acceptFollowRequest(_ item: NotificationDisplayItem) async {

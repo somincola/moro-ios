@@ -677,6 +677,16 @@ struct MoroNavigationDrawer: View {
             coordinator.openRouteFromDrawer(.followedTopics)
         }
 
+        if ComposeFeatureAvailability.scheduledPublishing {
+            drawerRow(
+                title: MoroL10n.Navigation.scheduled,
+                systemImage: "calendar.badge.clock",
+                accessibilityIdentifier: "drawer.scheduled"
+            ) {
+                coordinator.openRouteFromDrawer(.scheduledStatuses)
+            }
+        }
+
         drawerRow(
             title: MoroL10n.Announcements.title,
             systemImage: "megaphone",

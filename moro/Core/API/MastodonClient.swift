@@ -6,8 +6,27 @@
 //
 
 import Foundation
+import os
 
 struct MastodonClient: MastodonAPI {
+    private static let groupedNotificationTypes = ["favourite", "reblog", "follow"]
+    private static let v2NotificationsUnsupportedHosts = OSAllocatedUnfairLock<Set<String>>(
+        initialState: []
+    )
+
+    static func resetGroupedNotificationCapabilities() {
+        v2NotificationsUnsupportedHosts.withLock { $0.removeAll() }
+    }
+
+    private func isGroupedNotificationsUnsupported(for host: String?) -> Bool {
+        guard let host = host?.lowercased(), !host.isEmpty else { return false }
+        return Self.v2NotificationsUnsupportedHosts.withLock { $0.contains(host) }
+    }
+
+    private func markGroupedNotificationsUnsupported(for host: String?) {
+        guard let host = host?.lowercased(), !host.isEmpty else { return }
+        _ = Self.v2NotificationsUnsupportedHosts.withLock { $0.insert(host) }
+    }
     private struct DecodeTypeBox<T: Decodable>: @unchecked Sendable {
         let type: T.Type
     }
@@ -893,6 +912,26 @@ struct MastodonClient: MastodonAPI {
     )
         async throws -> [NotificationItem]
     {
+        let host = builder.baseURL.host
+        if scope == .everything, !isGroupedNotificationsUnsupported(for: host) {
+            do {
+                let groupedEndpoint = MastodonEndpoint.groupedNotifications(
+                    maxID: maxID,
+                    sinceID: sinceID,
+                    limit: limit,
+                    types: scope.types,
+                    groupedTypes: Self.groupedNotificationTypes
+                )
+                let groupedRequest = try authorizedRequest(for: groupedEndpoint)
+                let response: GroupedNotificationsResponse = try await perform(groupedRequest)
+                return response.toNotificationItems()
+            } catch let error as APIError where shouldFallbackToV1Notifications(error) {
+                markGroupedNotificationsUnsupported(for: host)
+            } catch is DecodingError {
+                markGroupedNotificationsUnsupported(for: host)
+            }
+        }
+
         let endpoint = MastodonEndpoint.notifications(
             maxID: maxID,
             sinceID: sinceID,
@@ -902,6 +941,26 @@ struct MastodonClient: MastodonAPI {
         )
         let request = try authorizedRequest(for: endpoint)
         return try await perform(request)
+    }
+
+    func fetchNotificationGroupAccounts(groupKey: String) async throws -> [Account] {
+        let endpoint = MastodonEndpoint.groupedNotificationAccounts(groupKey: groupKey)
+        let request = try authorizedRequest(for: endpoint)
+        return try await perform(request)
+    }
+
+    private func shouldFallbackToV1Notifications(_ error: APIError) -> Bool {
+        switch error {
+        case .http(let statusCode, _):
+            return statusCode == 400 || statusCode == 404 || statusCode == 405 || statusCode == 410 || statusCode == 501
+        case .serverError(let serverError):
+            guard let statusCode = serverError.httpCode else { return false }
+            return statusCode == 400 || statusCode == 404 || statusCode == 405 || statusCode == 410 || statusCode == 501
+        case .decoding:
+            return true
+        default:
+            return false
+        }
     }
 
     func fetchUnreadNotificationCount() async throws -> Int {
@@ -929,6 +988,22 @@ struct MastodonClient: MastodonAPI {
             limit: limit
         )
         let request = try authorizedRequest(for: endpoint)
+        return try await perform(request)
+    }
+
+    func updateScheduledStatus(id: String, scheduledAt: Date) async throws -> ScheduledStatus {
+        let endpoint = MastodonEndpoint.updateScheduledStatus(id: id)
+        var request = try authorizedRequest(for: endpoint)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        struct UpdateScheduledPayload: Encodable {
+            let scheduledAt: String
+            enum CodingKeys: String, CodingKey {
+                case scheduledAt = "scheduled_at"
+            }
+        }
+        request.httpBody = try JSONEncoder().encode(
+            UpdateScheduledPayload(scheduledAt: scheduledAt.ISO8601Format())
+        )
         return try await perform(request)
     }
 

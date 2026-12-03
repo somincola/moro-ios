@@ -64,7 +64,7 @@ struct SavedSearchesView: View {
         .onAppear { library.reload() }
         .sheet(item: $editingItem) { item in
             SavedSearchNameSheet(item: item, library: library)
-                .presentationDetents([.medium])
+                .moroNavigationSheetSurface(detents: [.large])
         }
     }
 }

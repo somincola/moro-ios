@@ -1046,7 +1046,7 @@ struct ProfileView: View {
                 .frame(height: 36)
                 .moroRelationshipControlSurface(.secondary, theme: theme)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MoroCapsulePressStyle())
         // Wait for the profile to load so the editor never opens on empty data.
         .disabled(viewModel.account == nil)
         .accessibilityIdentifier("profile.editButton")

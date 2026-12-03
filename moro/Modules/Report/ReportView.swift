@@ -93,9 +93,7 @@ struct ReportView: View {
             }
         }
         .tint(theme.colors.primary500)
-        .presentationDetents([.large])
-        .presentationBackground(theme.colors.surfaceBase)
-        .presentationDragIndicator(.visible)
+        .moroNavigationSheetSurface(detents: [.large])
         .interactiveDismissDisabled(viewModel.isBusy)
     }
 
