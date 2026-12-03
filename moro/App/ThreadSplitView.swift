@@ -424,7 +424,7 @@ struct ThreadSplitView<ListColumn: View>: View {
             .fill(isActive ? theme.colors.themeTint : theme.colors.borderSubtle)
             .frame(width: isActive ? 2 : 0.5)
             .frame(width: 0.5)
-            .ignoresSafeArea()
+            .ignoresSafeArea(edges: .bottom)
             .overlay {
                 if isResizable {
                     grabber(isActive: isActive)
@@ -629,10 +629,18 @@ struct ThreadSplitView<ListColumn: View>: View {
     @ViewBuilder
     private func columnRoot(_ route: Route) -> some View {
         if case .statusDetail(let status) = route {
-            // The embedded thread draws its own title row, with the close button.
+            // The embedded thread draws its own title row, with close (and expand on iPad).
             StatusDetailView(
                 status: status, apiClient: apiClient, isEmbedded: true,
-                embeddedLeadingAction: AnyView(closeButton))
+                embeddedLeadingAction: AnyView(
+                    HStack(spacing: 14) {
+                        closeButton
+                        if !raisesPanelActions {
+                            fullScreenButton
+                        }
+                    }
+                )
+            )
                 // Hiding the column's bar reaches the tab's own bar too; on Home that bar
                 // carries the panel's actions, so it stays.
                 .toolbar(raisesPanelActions ? .automatic : .hidden, for: .navigationBar)
@@ -642,6 +650,7 @@ struct ThreadSplitView<ListColumn: View>: View {
                     // With the system bar, the panel's close button is already there.
                     if !raisesPanelActions {
                         ToolbarItem(placement: .topBarLeading) { closeButton }
+                        ToolbarItem(placement: .topBarLeading) { fullScreenButton }
                     }
                 }
         }

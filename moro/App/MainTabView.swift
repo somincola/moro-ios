@@ -695,21 +695,39 @@ private struct HomeTabRootView: View {
         )
     }
 
+    private var composeButtonBottomPadding: CGFloat {
+        coordinator.tabBarHeight == 0 ? 22 : composeButtonTabBarSpacing
+    }
+
+    @ViewBuilder
+    private var composeButtonOverlay: some View {
+        HomeComposeButtonOverlay(
+            size: composeButtonSize,
+            isObscured: coordinator.isAccountSwitcherPresented || coordinator.isDrawerPresented,
+            visibilitySubject: composeVisibilitySubject,
+            onCompose: { coordinator.openCompose() }
+        )
+        .padding(.trailing, coordinator.tabBarTrailingInset)
+        .padding(.bottom, composeButtonBottomPadding)
+    }
+
     var body: some View {
         ThreadSplitView(coordinator: coordinator, tab: .home, router: coordinator.homeRouter, apiClient: apiClient) {
             timelineColumn
+                .overlay(alignment: .bottomTrailing) {
+                    // On iPad split view, anchoring the FAB inside the timeline column keeps
+                    // the right thread column's Reply bar completely unobstructed.
+                    if !coordinator.usesSystemHomeBar {
+                        composeButtonOverlay
+                    }
+                }
         }
-        // The whole root's corner: with two columns that is the thread column, clear of the
-        // fold between them (the system's guidance for book-style half open).
+        // On hinged devices (iPhone Duo), place the FAB at the outer root's corner so it
+        // stays clear of the fold between columns (system guidance for half-open posture).
         .overlay(alignment: .bottomTrailing) {
-            HomeComposeButtonOverlay(
-                size: composeButtonSize,
-                isObscured: coordinator.isAccountSwitcherPresented || coordinator.isDrawerPresented,
-                visibilitySubject: composeVisibilitySubject,
-                onCompose: { coordinator.openCompose() }
-            )
-            .padding(.trailing, coordinator.tabBarTrailingInset)
-            .padding(.bottom, composeButtonTabBarSpacing)
+            if coordinator.usesSystemHomeBar {
+                composeButtonOverlay
+            }
         }
     }
 
