@@ -106,10 +106,8 @@ final class NavigationCustomizationUITests: XCTestCase {
 
         tap(tab("lists", in: app))
         XCTAssertTrue(app.navigationBars["Lists"].waitForExistence(timeout: 5))
-        tap(app.buttons["lists.row.nav-list"])
-        XCTAssertTrue(app.navigationBars["Navigation list fixture"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["lists.tab.nav-list"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Navigation list post fixture"].waitForExistence(timeout: 5))
-        tap(app.navigationBars.buttons.firstMatch)
 
         tap(tab("settings", in: app))
         tap(app.buttons["settings.display"])

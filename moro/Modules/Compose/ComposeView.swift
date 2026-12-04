@@ -489,6 +489,7 @@ struct ComposeView: View {
                 startSharedImports()
             }
             .onDisappear {
+                viewModel.cancelLiveActivityIfNeeded()
                 if isCompletingPublish {
                     AppLogger.debug("[Compose] Published composer disappeared")
                 }

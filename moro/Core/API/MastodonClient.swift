@@ -927,8 +927,18 @@ struct MastodonClient: MastodonAPI {
                 return response.toNotificationItems()
             } catch let error as APIError where shouldFallbackToV1Notifications(error) {
                 markGroupedNotificationsUnsupported(for: host)
+                if let host {
+                    Task { @MainActor in
+                        ServerCapabilityStore.shared.recordGroupedNotificationsSupported(false, for: host)
+                    }
+                }
             } catch is DecodingError {
                 markGroupedNotificationsUnsupported(for: host)
+                if let host {
+                    Task { @MainActor in
+                        ServerCapabilityStore.shared.recordGroupedNotificationsSupported(false, for: host)
+                    }
+                }
             }
         }
 
