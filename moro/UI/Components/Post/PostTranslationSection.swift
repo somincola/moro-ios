@@ -28,6 +28,7 @@ final class StatusTranslationViewModel: ObservableObject {
     private var currentSourceLanguage: String?
     private var currentTargetLanguage: String = ""
     private var currentMode: AppSettings.ContentTranslationMode = .disabled
+    private var cachedResult: TranslationResult?
     private var service: any TranslationService = UnavailableTranslationService.disabled
     private let translationLanguagesStore: TranslationLanguagesStore
     /// Server-side rules mirrored client-side (visibility + instance language
@@ -47,6 +48,16 @@ final class StatusTranslationViewModel: ObservableObject {
 
     var isTranslated: Bool {
         translatedResult != nil
+    }
+
+    /// Returns the translated HTML when translation is active, otherwise the original status HTML.
+    func displayedContent(for status: Status) -> String {
+        translatedResult?.translatedText ?? status.content
+    }
+
+    /// Returns the translated content-warning text when available and translation is active.
+    var displayedSpoilerText: String? {
+        translatedResult?.translatedSpoilerText
     }
 
     var translationSummary: String {
@@ -106,6 +117,7 @@ final class StatusTranslationViewModel: ObservableObject {
 
         if needsReset {
             translatedResult = nil
+            cachedResult = nil
             errorMessage = nil
             isLoading = false
         }
@@ -183,11 +195,19 @@ final class StatusTranslationViewModel: ObservableObject {
             return
         }
 
+        if let cachedResult {
+            translatedResult = cachedResult
+            errorMessage = nil
+            return
+        }
+
         isLoading = true
         errorMessage = nil
 
         do {
-            translatedResult = try await service.translate(request)
+            let result = try await service.translate(request)
+            cachedResult = result
+            translatedResult = result
         } catch let error as TranslationServiceError {
             errorMessage = error.errorDescription ?? MoroL10n.Translation.failed
         } catch let error as LocalizedError {
@@ -256,17 +276,14 @@ struct PostTranslationSection: View {
     let status: Status
     let apiClient: MastodonAPI?
     @ObservedObject var viewModel: StatusTranslationViewModel
-    let bodyFont: UIFont
-    let lineSpacing: CGFloat
-    var onMentionTap: ((String, URL) -> Bool)? = nil
-    var onHashtagTap: ((String, URL) -> Void)? = nil
-    var onLinkTap: ((URL) -> Void)? = nil
 
     /// Only the translation mode matters here. Observing all of AppSettings re-rendered
     /// every visible post on any unrelated setting change.
     @State private var translationMode = AppSettings.shared.contentTranslationMode
     @Environment(\.moroTheme) private var theme
     @Environment(\.mastodonAPIClient) private var environmentAPIClient
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
     /// The threaded `apiClient` takes precedence (timeline / detail pass it
     /// explicitly); otherwise fall back to the session client from the
@@ -278,50 +295,11 @@ struct PostTranslationSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.spacing.xs) {
-            if let translatedResult = viewModel.translatedResult {
-                VStack(alignment: .leading, spacing: theme.spacing.xs) {
-                    Text(viewModel.translationSummary)
-                        .font(theme.typography.caption)
-                        .foregroundStyle(theme.colors.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    LinkedTextView(
-                        html: translatedResult.translatedText,
-                        mentions: status.mentions,
-                        tags: status.tags,
-                        emojis: status.emojis,
-                        parsingOptions: .statusBody,
-                        emojiSize: InlineEmojiRendering.size(for: bodyFont),
-                        // Post text is not selectable; "Copy text" in the ⋯ menu copies it.
-                        isSelectable: false,
-                        lineSpacing: lineSpacing,
-                        fontOverride: Font(bodyFont),
-                        uiFontOverride: bodyFont,
-                        onMentionTap: onMentionTap,
-                        onHashtagTap: onHashtagTap,
-                        onLinkTap: onLinkTap
-                    )
-                    .environment(\.animatesPostEmoji, true)
-                    .font(theme.typography.body)
-                    .foregroundStyle(theme.colors.textPrimary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(theme.colors.surfaceSubtle)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(theme.colors.borderSubtle, lineWidth: 1)
-                )
-            }
-
             // Translate / Show original control (lives with the content, not the
             // action toolbar, so it only appears for translatable posts and never
-            // disturbs the action bar layout).
+            // disturbs the action bar layout). Translation replaces the post body
+            // in-place, and this row toggles back to the original text alongside
+            // a subtle provider attribution.
             translateControl
 
             if let errorMessage = viewModel.errorMessage, !errorMessage.isEmpty {
@@ -376,20 +354,70 @@ struct PostTranslationSection: View {
                     .moroScaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(theme.colors.textSecondary)
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, 6)
         } else if viewModel.isTranslated {
-            translateLinkButton(
-                title: MoroL10n.Translation.actionShowOriginal,
-                icon: "arrow.uturn.backward"
-            ) {
-                viewModel.showOriginal()
-            }
+            translatedActionRow
         } else if viewModel.canOfferTranslation {
             translateLinkButton(
                 title: MoroL10n.Translation.actionTranslate,
-                icon: "character.bubble"
+                icon: "character.bubble",
+                foreground: theme.colors.textSecondary
             ) {
                 Task { await viewModel.translate() }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var translatedActionRow: some View {
+        let summary = viewModel.translationSummary
+        let showOriginalButton = translateLinkButton(
+            title: MoroL10n.Translation.actionShowOriginal,
+            icon: "arrow.uturn.backward",
+            foreground: theme.colors.primary500
+        ) {
+            if accessibilityReduceMotion {
+                viewModel.showOriginal()
+            } else {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    viewModel.showOriginal()
+                }
+            }
+        }
+
+        if summary.isEmpty {
+            showOriginalButton
+        } else if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 2) {
+                showOriginalButton
+                Text(summary)
+                    .font(theme.typography.caption)
+                    .foregroundStyle(theme.colors.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    showOriginalButton
+                        .fixedSize()
+                    Text("·")
+                        .font(theme.typography.caption)
+                        .foregroundStyle(theme.colors.textTertiary)
+                        .accessibilityHidden(true)
+                    Text(summary)
+                        .font(theme.typography.caption)
+                        .foregroundStyle(theme.colors.textTertiary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    showOriginalButton
+                    Text(summary)
+                        .font(theme.typography.caption)
+                        .foregroundStyle(theme.colors.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
@@ -397,6 +425,7 @@ struct PostTranslationSection: View {
     private func translateLinkButton(
         title: String,
         icon: String,
+        foreground: Color,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -406,11 +435,13 @@ struct PostTranslationSection: View {
                 Text(title)
                     .moroScaledFont(size: 14, weight: .semibold)
             }
-            .foregroundStyle(theme.colors.textSecondary)
-            .padding(.vertical, 2)
+            .foregroundStyle(foreground)
+            .padding(.vertical, 6)
+            .padding(.trailing, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("post.translation.toggle")
     }
 
     private func configureTranslation() {

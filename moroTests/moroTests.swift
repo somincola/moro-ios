@@ -5999,6 +5999,75 @@ struct moroTests {
         #expect(viewModel.errorMessage == MoroL10n.Translation.unavailableOnInstance)
     }
 
+    @Test @MainActor func statusTranslationViewModelReplacesContentInPlaceAndCachesToggle() async throws {
+        let api = MockMastodonAPI()
+        let languagesStore = TranslationLanguagesStore()
+        let viewModel = StatusTranslationViewModel(translationLanguagesStore: languagesStore)
+        let status = makeStatus(
+            id: "status-inplace-translate",
+            content: "<p>こんにちは、世界</p>",
+            spoilerText: "ネタバレ注意",
+            language: "ja"
+        )
+
+        var translateCalls = 0
+        api.translateStatusHandler = { _, _ in
+            translateCalls += 1
+            return StatusTranslationPayload(
+                content: "<p>Hello, world</p>",
+                detectedSourceLanguage: "ja",
+                provider: "DeepL",
+                spoilerText: "Spoiler alert"
+            )
+        }
+
+        await languagesStore.loadIfNeeded(apiClient: api)
+        viewModel.configure(
+            status: status,
+            apiClient: api,
+            mode: .remote,
+            targetLanguageCode: "en"
+        )
+
+        #expect(viewModel.displayedContent(for: status) == "<p>こんにちは、世界</p>")
+        #expect(viewModel.displayedSpoilerText == nil)
+
+        await viewModel.translate()
+        #expect(translateCalls == 1)
+        #expect(viewModel.isTranslated)
+        #expect(viewModel.displayedContent(for: status) == "<p>Hello, world</p>")
+        #expect(viewModel.displayedSpoilerText == "Spoiler alert")
+
+        viewModel.showOriginal()
+        #expect(!viewModel.isTranslated)
+        #expect(viewModel.displayedContent(for: status) == "<p>こんにちは、世界</p>")
+        #expect(viewModel.displayedSpoilerText == nil)
+
+        // Toggling back to translated reuses the in-memory result without a second API request.
+        await viewModel.translate()
+        #expect(translateCalls == 1)
+        #expect(viewModel.isTranslated)
+        #expect(viewModel.displayedContent(for: status) == "<p>Hello, world</p>")
+        #expect(viewModel.displayedSpoilerText == "Spoiler alert")
+
+        // Switching to a different post invalidates the cached translation.
+        let otherStatus = makeStatus(
+            id: "status-inplace-other",
+            content: "<p>別の投稿</p>",
+            language: "ja"
+        )
+        viewModel.configure(
+            status: otherStatus,
+            apiClient: api,
+            mode: .remote,
+            targetLanguageCode: "en"
+        )
+        #expect(!viewModel.isTranslated)
+        #expect(viewModel.displayedContent(for: otherStatus) == "<p>別の投稿</p>")
+        await viewModel.translate()
+        #expect(translateCalls == 2)
+    }
+
     @Test @MainActor func composeInitialPayloadAppliesTransientState() async throws {
         let api = MockMastodonAPI()
         let replyTarget = makeStatus(id: "reply-target")

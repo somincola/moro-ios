@@ -60,18 +60,26 @@ final class RemoteStatusTranslationService: TranslationService, @unchecked Senda
                 targetLanguage: request.targetLanguage
             )
 
-            let translatedHTML = (payload.content ?? payload.spoilerText ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawContent = payload.content?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawSpoiler = payload.spoilerText?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let translatedHTML = (rawContent?.isEmpty == false ? rawContent : rawSpoiler) ?? ""
             let stripped = plainText(from: translatedHTML)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !stripped.isEmpty else {
                 throw TranslationServiceError.emptyText
             }
 
+            let translatedSpoiler: String? = {
+                guard let rawSpoiler, !rawSpoiler.isEmpty else { return nil }
+                let cleaned = plainText(from: rawSpoiler).trimmingCharacters(in: .whitespacesAndNewlines)
+                return cleaned.isEmpty ? nil : cleaned
+            }()
+
             let providerName = payload.provider?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             return TranslationResult(
                 translatedText: translatedHTML,
+                translatedSpoilerText: translatedSpoiler,
                 detectedSourceLanguage: normalizedOptionalLanguageCode(
                     payload.detectedSourceLanguage ?? request.sourceLanguage
                 ),

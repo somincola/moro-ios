@@ -32,17 +32,20 @@ public struct TranslationRequest: Equatable, Sendable {
 
 public struct TranslationResult: Equatable, Sendable {
     public let translatedText: String
+    public let translatedSpoilerText: String?
     public let detectedSourceLanguage: String?
     public let provider: TranslationProvider
     public let providerName: String?
 
     public init(
         translatedText: String,
+        translatedSpoilerText: String? = nil,
         detectedSourceLanguage: String?,
         provider: TranslationProvider,
         providerName: String? = nil
     ) {
         self.translatedText = translatedText
+        self.translatedSpoilerText = translatedSpoilerText
         self.detectedSourceLanguage = detectedSourceLanguage
         self.provider = provider
         self.providerName = providerName

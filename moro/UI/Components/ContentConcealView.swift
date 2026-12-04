@@ -10,12 +10,18 @@ import SwiftUI
 import Combine
 
 fileprivate enum ContentConcealMetrics {
-    static let sectionSpacing: CGFloat = 8
-    static let toggleInlineSpacing: CGFloat = 4
-    static let bannerHorizontalPadding: CGFloat = 12
-    static let bannerVerticalPadding: CGFloat = 8
+    static let sectionSpacing: CGFloat = 10
+    static let headerCornerRadius: CGFloat = 12
+    static let headerHorizontalPadding: CGFloat = 12
+    static let headerVerticalPadding: CGFloat = 10
+    static let headerMinHeight: CGFloat = 44
+    static let headerContentSpacing: CGFloat = 10
+    static let capsuleHorizontalPadding: CGFloat = 12
+    static let capsuleVerticalPadding: CGFloat = 6
+    static let capsuleTextSize: CGFloat = 13.5
+    static let capsuleInlineSpacing: CGFloat = 4
     static let filterIconSize: CGFloat = 14
-    static let chevronSize: CGFloat = 10
+    static let chevronSize: CGFloat = 11
 }
 
 final class ContentConcealViewModel: ObservableObject {
@@ -112,13 +118,28 @@ final class ContentConcealViewModel: ObservableObject {
 
 struct ContentConcealView<Content: View>: View {
     @ObservedObject var viewModel: ContentConcealViewModel
+    var translatedSpoilerText: String? = nil
     let content: () -> Content
-    
+
     @Environment(\.moroTheme) private var theme
     @Environment(\.moroMediaPrefs) private var mediaPrefs
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
     private var isContentRevealed: Bool {
         viewModel.isContentRevealed(autoExpand: mediaPrefs.expandContentWarnings)
+    }
+
+    private var resolvedSpoilerTitle: String {
+        if let translated = translatedSpoilerText?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !translated.isEmpty {
+            return translated
+        }
+        if let spoiler = viewModel.spoilerText?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !spoiler.isEmpty {
+            return spoiler
+        }
+        return MoroL10n.SensitiveMedia.contentWarning
     }
 
     var body: some View {
@@ -135,60 +156,122 @@ struct ContentConcealView<Content: View>: View {
 
     @ViewBuilder
     private var filterWarningBanner: some View {
-        HStack {
+        let bannerShape = RoundedRectangle(
+            cornerRadius: ContentConcealMetrics.headerCornerRadius,
+            style: .continuous
+        )
+        let titleView = HStack(spacing: 6) {
             Image(systemName: "eye.slash")
                 .moroScaledFont(size: ContentConcealMetrics.filterIconSize, weight: .medium)
+                .foregroundStyle(theme.colors.textSecondary)
+                .accessibilityHidden(true)
             Text(viewModel.filterWarningText ?? MoroL10n.SensitiveMedia.filtered)
                 .font(theme.typography.caption)
                 .fontWeight(.medium)
-            Spacer()
-            Button(action: {
-                withAnimation(.easeInOut(duration: 0.25)) {
-                    viewModel.revealFilteredContent()
+                .foregroundStyle(theme.colors.textSecondary)
+                .multilineTextAlignment(.leading)
+        }
+        let actionButton = Button(action: revealFilterWarning) {
+            pillLabel(
+                title: MoroL10n.SensitiveMedia.showAnyway,
+                chevron: nil,
+                isProminent: true
+            )
+        }
+        .buttonStyle(MoroCapsulePressStyle())
+        .accessibilityLabel(MoroL10n.SensitiveMedia.showAnyway)
+        .accessibilityIdentifier("post.filterWarning.reveal")
+
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: ContentConcealMetrics.headerContentSpacing) {
+                    titleView
+                        .fixedSize(horizontal: false, vertical: true)
+                    actionButton
                 }
-            }) {
-                Text(MoroL10n.SensitiveMedia.showAnyway)
-                    .font(theme.typography.caption)
-                    .foregroundStyle(theme.colors.primary500)
+            } else {
+                HStack(alignment: .center, spacing: ContentConcealMetrics.headerContentSpacing) {
+                    titleView
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    actionButton
+                }
             }
         }
-        .foregroundStyle(theme.colors.textSecondary)
-        .padding(.horizontal, ContentConcealMetrics.bannerHorizontalPadding)
-        .padding(.vertical, ContentConcealMetrics.bannerVerticalPadding)
-        .background(theme.colors.surfaceSubtle)
+        .frame(maxWidth: .infinity, minHeight: ContentConcealMetrics.headerMinHeight, alignment: .leading)
+        .padding(.horizontal, ContentConcealMetrics.headerHorizontalPadding)
+        .padding(.vertical, ContentConcealMetrics.headerVerticalPadding)
+        .background(bannerShape.fill(theme.colors.surfaceSubtle))
+        .overlay {
+            bannerShape.strokeBorder(theme.colors.borderSubtle, lineWidth: 1)
+        }
+        .contentShape(bannerShape)
+        .onTapGesture(perform: revealFilterWarning)
     }
 
     @ViewBuilder
     private var contentWarningSection: some View {
-        VStack(alignment: .leading, spacing: ContentConcealMetrics.sectionSpacing) {
-            // Fixed title - always visible with bold font (weight 600)
-            if let spoilerText = viewModel.spoilerText, !spoilerText.isEmpty {
-                Text(spoilerText)
-                    .font(Font(theme.postUIFont(sizeAdjustment: -1)))
-                    .fontWeight(.semibold) // SwiftUI semibold is approximately 600
-                    .foregroundStyle(theme.colors.textPrimary)
-            } else {
-                Text(MoroL10n.SensitiveMedia.contentWarning)
-                    .font(theme.typography.body)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(theme.colors.textPrimary)
-            }
+        let headerShape = RoundedRectangle(
+            cornerRadius: ContentConcealMetrics.headerCornerRadius,
+            style: .continuous
+        )
+        let toggleLabel = isContentRevealed ? MoroL10n.SensitiveMedia.showLess : MoroL10n.SensitiveMedia.showMore
+        let toggleButton = Button(action: toggleContentWarning) {
+            pillLabel(
+                title: toggleLabel,
+                chevron: "chevron.down",
+                isRotated: isContentRevealed,
+                isProminent: !isContentRevealed
+            )
+        }
+        .buttonStyle(MoroCapsulePressStyle())
+        .accessibilityLabel(toggleLabel)
+        .accessibilityValue(
+            isContentRevealed
+                ? MoroL10n.SensitiveMedia.valueRevealed
+                : MoroL10n.SensitiveMedia.valueHidden
+        )
+        .accessibilityIdentifier("post.contentWarning.toggle")
 
-            // Fixed toggle button - always in same position
-            Button(action: {
-                withAnimation(.easeInOut(duration: 0.25)) {
-                    viewModel.toggleContentWarning(autoExpand: mediaPrefs.expandContentWarnings)
+        VStack(alignment: .leading, spacing: ContentConcealMetrics.sectionSpacing) {
+            // Whole-row interactive content-warning card: tapping either the warning title
+            // or the capsule pill toggles reveal cleanly with a >= 44pt touch target, while
+            // keeping the warning text and toggle button distinct for VoiceOver & UI tests.
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: ContentConcealMetrics.headerContentSpacing) {
+                        spoilerTitleView
+                            .fixedSize(horizontal: false, vertical: true)
+                        toggleButton
+                    }
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .center, spacing: ContentConcealMetrics.headerContentSpacing) {
+                            spoilerTitleView
+                                .lineLimit(1)
+                                .fixedSize()
+                            Spacer(minLength: 4)
+                            toggleButton
+                        }
+
+                        VStack(alignment: .leading, spacing: ContentConcealMetrics.headerContentSpacing) {
+                            spoilerTitleView
+                                .fixedSize(horizontal: false, vertical: true)
+                            toggleButton
+                        }
+                    }
                 }
-            }) {
-                HStack(spacing: ContentConcealMetrics.toggleInlineSpacing) {
-                    Text(isContentRevealed ? MoroL10n.SensitiveMedia.showLess : MoroL10n.SensitiveMedia.showMore)
-                        .font(theme.typography.caption)
-                        .fontWeight(.medium)
-                    Image(systemName: isContentRevealed ? "chevron.up" : "chevron.down")
-                        .moroScaledFont(size: ContentConcealMetrics.chevronSize, weight: .medium)
-                }
-                .foregroundStyle(theme.colors.primary500)
             }
+            .frame(maxWidth: .infinity, minHeight: ContentConcealMetrics.headerMinHeight, alignment: .leading)
+            .padding(.horizontal, ContentConcealMetrics.headerHorizontalPadding)
+            .padding(.vertical, ContentConcealMetrics.headerVerticalPadding)
+            .background(headerShape.fill(theme.colors.surfaceSubtle))
+            .overlay {
+                headerShape.strokeBorder(theme.colors.borderSubtle, lineWidth: 1)
+            }
+            .contentShape(headerShape)
+            .onTapGesture(perform: toggleContentWarning)
+            .sensoryFeedback(.selection, trigger: isContentRevealed)
 
             // Content area - animated reveal/conceal
             if isContentRevealed {
@@ -199,6 +282,63 @@ struct ContentConcealView<Content: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
-        .animation(.easeInOut(duration: 0.2), value: isContentRevealed)
+        .animation(accessibilityReduceMotion ? nil : .easeInOut(duration: 0.2), value: isContentRevealed)
+    }
+
+    private var spoilerTitleView: some View {
+        Text(resolvedSpoilerTitle)
+            .font(Font(theme.postUIFont(sizeAdjustment: -1, weight: .semibold)))
+            .foregroundStyle(theme.colors.textPrimary)
+            .multilineTextAlignment(.leading)
+    }
+
+    private func pillLabel(
+        title: String,
+        chevron: String?,
+        isRotated: Bool = false,
+        isProminent: Bool
+    ) -> some View {
+        HStack(spacing: ContentConcealMetrics.capsuleInlineSpacing) {
+            Text(title)
+                .moroScaledFont(size: ContentConcealMetrics.capsuleTextSize, weight: .semibold)
+                .lineLimit(1)
+                .fixedSize()
+            if let chevron {
+                Image(systemName: chevron)
+                    .moroScaledFont(size: ContentConcealMetrics.chevronSize, weight: .semibold)
+                    .rotationEffect(.degrees(isRotated ? 180 : 0))
+            }
+        }
+        .foregroundStyle(isProminent ? theme.colors.primary500 : theme.colors.textSecondary)
+        .padding(.horizontal, ContentConcealMetrics.capsuleHorizontalPadding)
+        .padding(.vertical, ContentConcealMetrics.capsuleVerticalPadding)
+        .background(
+            Capsule()
+                .fill(theme.colors.surfaceBase)
+        )
+        .overlay {
+            Capsule()
+                .strokeBorder(theme.colors.borderSubtle, lineWidth: 0.85)
+        }
+    }
+
+    private func revealFilterWarning() {
+        if accessibilityReduceMotion {
+            viewModel.revealFilteredContent()
+        } else {
+            withAnimation(.easeInOut(duration: 0.22)) {
+                viewModel.revealFilteredContent()
+            }
+        }
+    }
+
+    private func toggleContentWarning() {
+        if accessibilityReduceMotion {
+            viewModel.toggleContentWarning(autoExpand: mediaPrefs.expandContentWarnings)
+        } else {
+            withAnimation(.easeInOut(duration: 0.22)) {
+                viewModel.toggleContentWarning(autoExpand: mediaPrefs.expandContentWarnings)
+            }
+        }
     }
 }
