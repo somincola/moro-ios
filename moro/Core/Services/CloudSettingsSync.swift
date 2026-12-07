@@ -108,14 +108,14 @@ final class CloudSettingsSync: ObservableObject {
     private var isApplyingRemoteChange = false
 
     init(
-        settings: AppSettings = .shared,
+        settings: AppSettings? = nil,
         userDefaults: UserDefaults = .standard,
-        backend: KeyValueSyncBackend = UbiquitousKeyValueSyncBackend(),
+        backend: KeyValueSyncBackend? = nil,
         nowProvider: @escaping () -> Date = Date.init
     ) {
-        self.settings = settings
+        self.settings = settings ?? .shared
         self.userDefaults = userDefaults
-        self.backend = backend
+        self.backend = backend ?? UbiquitousKeyValueSyncBackend()
         self.nowProvider = nowProvider
         if let timestamp = userDefaults.object(forKey: Self.lastSyncedAtDefaultsKey) as? Double {
             self.lastSyncedAt = Date(timeIntervalSince1970: timestamp)

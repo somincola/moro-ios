@@ -184,8 +184,8 @@ final class MoroSpotlightIndexer {
 
     private let backend: SpotlightIndexBackend
 
-    init(backend: SpotlightIndexBackend = CoreSpotlightIndexBackend()) {
-        self.backend = backend
+    init(backend: SpotlightIndexBackend? = nil) {
+        self.backend = backend ?? CoreSpotlightIndexBackend()
     }
 
     func indexBookmarks(_ statuses: [Status], accountKey: String) {

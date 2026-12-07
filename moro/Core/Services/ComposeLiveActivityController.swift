@@ -177,8 +177,8 @@ final class ComposeLiveActivityController {
     private(set) var activeActivityID: String?
     private(set) var lastState: MoroUploadActivityAttributes.ContentState?
 
-    init(backend: ComposeLiveActivityBackend = ActivityKitLiveActivityBackend()) {
-        self.backend = backend
+    init(backend: ComposeLiveActivityBackend? = nil) {
+        self.backend = backend ?? ActivityKitLiveActivityBackend()
     }
 
     var isActive: Bool {

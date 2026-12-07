@@ -42,11 +42,11 @@ final class RemoteInstanceTimelineViewModel: ObservableObject {
     init(
         domain: String,
         apiClient: MastodonAPI,
-        remoteClient: RemoteInstanceTimelineFetching = RemoteInstanceTimelineClient()
+        remoteClient: RemoteInstanceTimelineFetching? = nil
     ) {
         self.domain = RemoteInstanceTimelineClient.normalizeDomain(domain) ?? domain
         self.apiClient = apiClient
-        self.remoteClient = remoteClient
+        self.remoteClient = remoteClient ?? RemoteInstanceTimelineClient()
     }
 
     func loadInitial() async {
