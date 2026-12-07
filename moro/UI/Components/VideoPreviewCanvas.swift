@@ -88,18 +88,20 @@ final class VideoViewport: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         guard bounds.size != layoutSize || aspect != videoAspect else { return }
         layoutSize = bounds.size
         videoAspect = aspect
-        setZoomScale(1, animated: false)
-        let rect = AVMakeRect(aspectRatio: CGSize(width: aspect, height: 1), insideRect: CGRect(origin: .zero, size: layoutSize))
-        picture.frame = CGRect(origin: .zero, size: rect.size)
-        contentSize = rect.size
-        if session.layer.superlayer === picture.layer {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            session.layer.frame = picture.bounds
-            CATransaction.commit()
+        UIView.performWithoutAnimation {
+            setZoomScale(1, animated: false)
+            let rect = AVMakeRect(aspectRatio: CGSize(width: aspect, height: 1), insideRect: CGRect(origin: .zero, size: layoutSize))
+            picture.frame = CGRect(origin: .zero, size: rect.size)
+            contentSize = rect.size
+            if session.layer.superlayer === picture.layer {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                session.layer.frame = picture.bounds
+                CATransaction.commit()
+            }
+            centerPicture()
+            contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
         }
-        centerPicture()
-        contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
     }
 
     private func centerPicture() {

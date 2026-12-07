@@ -16,7 +16,7 @@ fileprivate enum PostContentMetrics {
 struct PostContent: View {
     let status: Status
     var translationAPIClient: MastodonAPI? = nil
-    let translationViewModel: StatusTranslationViewModel
+    @ObservedObject var translationViewModel: StatusTranslationViewModel
     var onMentionTap: ((String, URL) -> Bool)? = nil
     var onHashtagTap: ((String, URL) -> Void)? = nil
     var onLinkTap: ((URL) -> Void)? = nil
@@ -54,7 +54,7 @@ struct PostContent: View {
     ) {
         self.status = status
         self.translationAPIClient = translationAPIClient
-        self.translationViewModel = translationViewModel
+        self._translationViewModel = ObservedObject(wrappedValue: translationViewModel)
         self.onMentionTap = onMentionTap
         self.onHashtagTap = onHashtagTap
         self.onLinkTap = onLinkTap
@@ -82,11 +82,15 @@ struct PostContent: View {
         let textColor = isQuoted ? theme.colors.textSecondary : theme.colors.textPrimary
         let bodyFont = theme.postUIFont(sizeAdjustment: isFocused ? 2 : 0)
         let lineSpacing = contentLineSpacing * bodyFont.pointSize / 16
-        ContentConcealView(viewModel: concealViewModel) {
+        ContentConcealView(
+            viewModel: concealViewModel,
+            translatedSpoilerText: translationViewModel.displayedSpoilerText
+        ) {
             VStack(alignment: .leading, spacing: theme.spacing.s) {
-                // Text content with clickable links (mentions, hashtags, URLs, emojis)
+                // Text content with clickable links (mentions, hashtags, URLs, emojis).
+                // When translated, replaces the original body text in-place.
                 LinkedTextView(
-                    html: status.content,
+                    html: translationViewModel.displayedContent(for: status),
                     mentions: status.mentions,
                     tags: status.tags,
                     emojis: status.emojis,
@@ -108,12 +112,7 @@ struct PostContent: View {
                 PostTranslationSection(
                     status: status,
                     apiClient: translationAPIClient,
-                    viewModel: translationViewModel,
-                    bodyFont: bodyFont,
-                    lineSpacing: lineSpacing,
-                    onMentionTap: onMentionTap,
-                    onHashtagTap: onHashtagTap,
-                    onLinkTap: onLinkTap
+                    viewModel: translationViewModel
                 )
 
                 // Attachments: Media > Poll > Link Preview Card (priority order), placed before

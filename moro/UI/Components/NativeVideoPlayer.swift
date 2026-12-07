@@ -23,17 +23,17 @@ enum NativeVideoPlayer {
 
     static func show(_ session: NativeVideoSession, from presenter: UIViewController,
                      completion: (() -> Void)? = nil) {
-        let controller = MediaPreviewHostingController(rootView: AnyView(EmptyView()))
+        let controller = MediaPreviewHostingController(rootView: AnyView(EmptyView()), backgroundColor: .clear)
         session.host = controller
         session.post?.closeBeforeAction = { [weak controller] action in controller?.close(completion: action) }
         controller.rootView = AnyView(VideoFullscreenView(session: session))
         controller.onClosed = { [weak session, weak controller] in
             if session?.host === controller { session?.leftFullscreen() }
         }
-        controller.view.backgroundColor = .clear
         controller.modalPresentationStyle = .overFullScreen
         controller.modalTransitionStyle = .crossDissolve
         controller.modalPresentationCapturesStatusBarAppearance = true
+        controller.prepareForPresentation(in: presenter)
         presenter.present(controller, animated: !UIAccessibility.isReduceMotionEnabled, completion: completion)
     }
 }

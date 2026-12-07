@@ -79,12 +79,12 @@ nonisolated enum MoroIconAsset: Equatable, Hashable, Sendable {
 /// Extensible iconography provider plugged into `MoroTheme`.
 /// Custom 2.0 icon packs can implement this protocol to supply custom Asset Catalog
 /// artwork or alternative SF Symbols per semantic slot.
-protocol MoroIconPack: Sendable {
+nonisolated protocol MoroIconPack: Sendable {
     var id: String { get }
     func asset(for symbol: MoroSymbol, active: Bool) -> MoroIconAsset
 }
 
-extension MoroIconPack {
+nonisolated extension MoroIconPack {
     func image(for symbol: MoroSymbol, active: Bool = false) -> Image {
         asset(for: symbol, active: active).swiftUIImage
     }
