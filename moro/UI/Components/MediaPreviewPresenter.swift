@@ -47,6 +47,7 @@ enum MediaPreviewPresenter {
         controller.preferredTransition = .zoom { _ in
             MediaPreviewSourceRegistry.shared.view(for: sourceID)
         }
+        controller.prepareForPresentation(in: presenter)
         presenter.present(controller, animated: true)
         return true
     }
@@ -61,14 +62,40 @@ final class MediaPreviewHostingController: UIHostingController<AnyView> {
     // Avoid synthesized isolated teardown on the iOS 26.0–26.2 concurrency runtime.
     nonisolated deinit {}
 
+    private let backdropColor: UIColor
+
     override init(rootView: AnyView) {
+        self.backdropColor = .black
         super.init(rootView: rootView)
-        view.backgroundColor = .black
+    }
+
+    init(rootView: AnyView, backgroundColor: UIColor) {
+        self.backdropColor = backgroundColor
+        super.init(rootView: rootView)
     }
 
     @available(*, unavailable)
     required dynamic init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = backdropColor
+    }
+
+    /// Sizes and lays out the hosted preview before UIKit opens its presentation
+    /// animation transaction, preventing cold-launch first layout from animating
+    /// out of `(0, 0)`.
+    func prepareForPresentation(in presenter: UIViewController) {
+        let targetBounds = presenter.view.window?.bounds ?? presenter.view.bounds
+        guard targetBounds.width > 0, targetBounds.height > 0 else { return }
+        UIView.performWithoutAnimation {
+            loadViewIfNeeded()
+            view.frame = targetBounds
+            view.setNeedsLayout()
+            view.layoutIfNeeded()
+        }
     }
 
     override var prefersStatusBarHidden: Bool { true }

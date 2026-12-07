@@ -56,9 +56,13 @@ final class ImagePreviewPageView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // Do not set frame while transformed: it is the transformed bounding box.
-        scrollView.bounds.size = bounds.size
-        scrollView.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        // Initial `.zero -> viewport` layout can run inside UIKit's presentation animation
+        // transaction; disable inherited animations so the scroll view never grows from `(0, 0)`.
+        UIView.performWithoutAnimation {
+            // Do not set frame while transformed: it is the transformed bounding box.
+            scrollView.bounds.size = bounds.size
+            scrollView.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        }
     }
 
     func updateDismissDrag(_ distance: CGFloat, ended: Bool) {
@@ -232,13 +236,35 @@ final class ImagePreviewScrollView: UIScrollView, UIScrollViewDelegate, UIGestur
         imageLoad = nil
     }
 
+    private static var fullImageContext: [SDWebImageContextOption: Any] {
+        [
+            .imageThumbnailPixelSize: NSValue(cgSize: CGSize(width: 8192, height: 8192)),
+            .imageCoder: ImagePreviewImageCoder.shared,
+        ]
+    }
+
+    private static func previewImageContext(side: CGFloat) -> [SDWebImageContextOption: Any] {
+        [.imageThumbnailPixelSize: NSValue(cgSize: CGSize(width: side, height: side))]
+    }
+
+    private func cachedMemoryImage(for url: URL, context: [SDWebImageContextOption: Any]?) -> UIImage? {
+        guard let key = SDWebImageManager.shared.cacheKey(for: url, context: context) else { return nil }
+        return SDImageCache.shared.imageFromMemoryCache(forKey: key)
+    }
+
     private func loadImage() {
         cancelLoading()
         guard let imageURL else { return }
         let request = requestID
-        if !showsFullImage, imageView.image == nil { spinner.startAnimating() }
         retryButton.isHidden = true
+        if let cachedFull = cachedMemoryImage(for: imageURL, context: Self.fullImageContext) {
+            showsFullImage = true
+            spinner.stopAnimating()
+            display(cachedFull)
+            return
+        }
         showCachedPreview(for: request)
+        if !showsFullImage, imageView.image == nil { spinner.startAnimating() }
         // Preserve long-image width with a 32 MiB decoded-pixel budget. The former
         // 2000px longest-edge limit could reduce a 600x6000 page to 200x2000.
         // Thumbnail context separates this rendition from timeline memory-cache
@@ -247,10 +273,7 @@ final class ImagePreviewScrollView: UIScrollView, UIScrollViewDelegate, UIGestur
         imageLoad = SDWebImageManager.shared.loadImage(
             with: imageURL,
             options: [.retryFailed],
-            context: [
-                .imageThumbnailPixelSize: NSValue(cgSize: CGSize(width: 8192, height: 8192)),
-                .imageCoder: ImagePreviewImageCoder.shared,
-            ],
+            context: Self.fullImageContext,
             progress: nil
         ) { [weak self] image, _, _, _, finished, _ in
             guard finished else { return }
@@ -268,12 +291,22 @@ final class ImagePreviewScrollView: UIScrollView, UIScrollViewDelegate, UIGestur
     /// needs the original; it just no longer opens on an empty spinner. Never downloads.
     private func showCachedPreview(for request: UUID) {
         guard let previewURL, !showsFullImage, imageView.image == nil else { return }
-        let side = MoroNetworkImage.thumbnailPixelSize
+        let timelineContext = Self.previewImageContext(side: MoroNetworkImage.thumbnailPixelSize)
+        // Memory hit is synchronous so the image is already positioned on frame 0 of the zoom
+        // presentation instead of arriving one main-queue hop into the transition.
+        if let cached = cachedMemoryImage(for: previewURL, context: timelineContext)
+            ?? cachedMemoryImage(for: previewURL, context: Self.previewImageContext(side: ProfileMediaGallery.thumbnailPixelSize))
+            ?? cachedMemoryImage(for: previewURL, context: nil)
+        {
+            spinner.stopAnimating()
+            display(cached)
+            return
+        }
         SDWebImageManager.shared.loadImage(
             with: previewURL,
             options: [.fromCacheOnly, .decodeFirstFrameOnly],
             // Same context as the timeline's MoroNetworkImage, so this is the same cache entry.
-            context: [.imageThumbnailPixelSize: NSValue(cgSize: CGSize(width: side, height: side))],
+            context: timelineContext,
             progress: nil
         ) { [weak self] image, _, _, _, finished, _ in
             guard finished, let image else { return }
@@ -328,80 +361,89 @@ final class ImagePreviewScrollView: UIScrollView, UIScrollViewDelegate, UIGestur
             x: (contentOffset.x + bounds.width / 2) / max(contentSize.width, 1),
             y: (contentOffset.y + bounds.height / 2) / max(contentSize.height, 1))
 
-        isUpdatingLayout = true
-        defer { isUpdatingLayout = false }
-        imageView.image = image
-        minimumZoomScale = 0.0001
-        maximumZoomScale = 100
-        setZoomScale(1, animated: false)
-        imageView.frame = CGRect(origin: .zero, size: image.size)
-        contentSize = image.size
-        let geometry = ImageZoomGeometry(imageSize: image.size, viewport: bounds.size)
-        minimumZoomScale = geometry.minimumScale
-        maximumZoomScale = geometry.maximumScale
-        setZoomScale(wasAtMinimum ? minimumZoomScale
-            : min(maximumZoomScale, minimumZoomScale * relativeScale), animated: false)
-        centerImage()
-        if wasAtMinimum {
-            contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
-        } else {
-            contentOffset = boundedOffset(CGPoint(
-                x: visibleCenter.x * contentSize.width - bounds.width / 2,
-                y: visibleCenter.y * contentSize.height - bounds.height / 2))
+        UIView.performWithoutAnimation {
+            isUpdatingLayout = true
+            defer { isUpdatingLayout = false }
+            imageView.image = image
+            minimumZoomScale = 0.0001
+            maximumZoomScale = 100
+            setZoomScale(1, animated: false)
+            imageView.frame = CGRect(origin: .zero, size: image.size)
+            contentSize = image.size
+            let geometry = ImageZoomGeometry(imageSize: image.size, viewport: bounds.size)
+            minimumZoomScale = geometry.minimumScale
+            maximumZoomScale = geometry.maximumScale
+            setZoomScale(wasAtMinimum ? minimumZoomScale
+                : min(maximumZoomScale, minimumZoomScale * relativeScale), animated: false)
+            centerImage()
+            if wasAtMinimum {
+                contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
+            } else {
+                contentOffset = boundedOffset(CGPoint(
+                    x: visibleCenter.x * contentSize.width - bounds.width / 2,
+                    y: visibleCenter.y * contentSize.height - bounds.height / 2))
+            }
+            viewportSize = bounds.size
+            updateAccessibilityValue()
         }
-        viewportSize = bounds.size
-        updateAccessibilityValue()
     }
 
     func display(_ image: UIImage) {
-        imageView.image = image
-        imageView.isHidden = false
-        needsImageLayout = true
-        setNeedsLayout()
+        UIView.performWithoutAnimation {
+            imageView.image = image
+            imageView.isHidden = false
+            needsImageLayout = true
+            setNeedsLayout()
+            if !isUpdatingLayout, bounds.width > 0, bounds.height > 0 {
+                layoutIfNeeded()
+            }
+        }
     }
 
     @objc private func retryLoading() { loadImage() }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        spinner.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        retryButton.frame = CGRect(x: bounds.minX + 24, y: bounds.midY - 36,
-            width: max(bounds.width - 48, 0), height: 72)
-        guard !isUpdatingLayout, bounds.width > 0, bounds.height > 0,
-            let image = imageView.image,
-            needsImageLayout || viewportSize != bounds.size else { return }
+        UIView.performWithoutAnimation {
+            spinner.center = CGPoint(x: bounds.midX, y: bounds.midY)
+            retryButton.frame = CGRect(x: bounds.minX + 24, y: bounds.midY - 36,
+                width: max(bounds.width - 48, 0), height: 72)
+            guard !isUpdatingLayout, bounds.width > 0, bounds.height > 0,
+                let image = imageView.image,
+                needsImageLayout || viewportSize != bounds.size else { return }
 
-        isUpdatingLayout = true
-        defer { isUpdatingLayout = false }
-        let reset = needsImageLayout || viewportSize == .zero
-        let wasAtMinimum = isAtMinimumZoom
-        let relativeScale = zoomScale / max(minimumZoomScale, 0.0001)
-        let center = CGPoint(
-            x: (contentOffset.x + viewportSize.width / 2) / zoomScale,
-            y: (contentOffset.y + viewportSize.height / 2) / zoomScale)
+            isUpdatingLayout = true
+            defer { isUpdatingLayout = false }
+            let reset = needsImageLayout || viewportSize == .zero
+            let wasAtMinimum = isAtMinimumZoom
+            let relativeScale = zoomScale / max(minimumZoomScale, 0.0001)
+            let center = CGPoint(
+                x: (contentOffset.x + viewportSize.width / 2) / zoomScale,
+                y: (contentOffset.y + viewportSize.height / 2) / zoomScale)
 
-        viewportSize = bounds.size
-        needsImageLayout = false
-        if reset {
-            minimumZoomScale = 0.0001
-            maximumZoomScale = 100
-            setZoomScale(1, animated: false)
-            imageView.frame = CGRect(origin: .zero, size: image.size)
-            contentSize = image.size
+            viewportSize = bounds.size
+            needsImageLayout = false
+            if reset {
+                minimumZoomScale = 0.0001
+                maximumZoomScale = 100
+                setZoomScale(1, animated: false)
+                imageView.frame = CGRect(origin: .zero, size: image.size)
+                contentSize = image.size
+            }
+            let geometry = ImageZoomGeometry(imageSize: image.size, viewport: bounds.size)
+            minimumZoomScale = geometry.minimumScale
+            maximumZoomScale = geometry.maximumScale
+            setZoomScale(reset || wasAtMinimum ? minimumZoomScale
+                : min(maximumZoomScale, minimumZoomScale * relativeScale), animated: false)
+            centerImage()
+            if reset || wasAtMinimum {
+                contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
+            } else {
+                contentOffset = boundedOffset(CGPoint(x: center.x * zoomScale - bounds.width / 2,
+                    y: center.y * zoomScale - bounds.height / 2))
+            }
+            updateAccessibilityValue()
         }
-        let geometry = ImageZoomGeometry(imageSize: image.size, viewport: bounds.size)
-        minimumZoomScale = geometry.minimumScale
-        maximumZoomScale = geometry.maximumScale
-        setZoomScale(reset || wasAtMinimum ? minimumZoomScale
-            : min(maximumZoomScale, minimumZoomScale * relativeScale), animated: false)
-        centerImage()
-        if reset || wasAtMinimum {
-            contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
-        } else {
-            contentOffset = boundedOffset(CGPoint(x: center.x * zoomScale - bounds.width / 2,
-                y: center.y * zoomScale - bounds.height / 2))
-        }
-        updateAccessibilityValue()
     }
 
     private func centerImage() {

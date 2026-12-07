@@ -1,3 +1,5 @@
+import SDWebImage
+import SwiftUI
 import Testing
 import UIKit
 @testable import moro
@@ -139,6 +141,62 @@ struct ImagePreviewTests {
         let largeImage = try #require(ImagePreviewImageCoder.shared.decodedImage(with: largeData))
         let pixels = try #require(largeImage.cgImage)
         #expect(Double(pixels.width * pixels.height) <= ImagePreviewImageCoder.maximumPixelCount)
+    }
+
+    @Test func hostingControllerDefersViewLoadUntilPreparedForPresentation() {
+        let controller = MediaPreviewHostingController(rootView: AnyView(EmptyView()), backgroundColor: .clear)
+        #expect(!controller.isViewLoaded)
+
+        let presenter = UIViewController()
+        presenter.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        controller.prepareForPresentation(in: presenter)
+
+        #expect(controller.isViewLoaded)
+        #expect(controller.view.backgroundColor == .clear)
+        #expect(controller.view.frame == presenter.view.bounds)
+    }
+
+    @Test func memoryCachedPreviewAppearsSynchronouslyWithoutInheritingPresentationAnimation() throws {
+        let id = UUID().uuidString
+        let previewURL = URL(string: "https://image-preview-fixture.invalid/\(id)-preview.jpg")!
+        let fullURL = URL(string: "https://image-preview-fixture.invalid/\(id)-full.jpg")!
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let landscape = UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 800), format: format).image { context in
+            UIColor.systemOrange.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1200, height: 800))
+        }
+        let side = MoroNetworkImage.thumbnailPixelSize
+        let context: [SDWebImageContextOption: Any] = [
+            .imageThumbnailPixelSize: NSValue(cgSize: CGSize(width: side, height: side))
+        ]
+        let key = try #require(SDWebImageManager.shared.cacheKey(for: previewURL, context: context))
+        SDImageCache.shared.store(landscape, forKey: key, toDisk: false)
+        defer { SDImageCache.shared.removeImageFromMemory(forKey: key) }
+
+        let page = ImagePreviewPageView(frame: .zero)
+        defer { page.scrollView.cancelLoading() }
+        page.scrollView.configure(url: fullURL, previewURL: previewURL, altText: nil)
+
+        // Cached timeline thumbnail must populate synchronously before frame 0 of presentation.
+        #expect(page.scrollView.imageView.image != nil)
+        #expect(!page.scrollView.imageView.isHidden)
+
+        // Simulate UIKit's presentation transition running the first `.zero -> viewport` layout.
+        UIView.animate(withDuration: 0.4) {
+            page.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+            page.layoutIfNeeded()
+        }
+
+        #expect(page.scrollView.bounds.size == CGSize(width: 400, height: 800))
+        #expect((page.scrollView.layer.animationKeys() ?? []).isEmpty)
+        #expect((page.scrollView.imageView.layer.animationKeys() ?? []).isEmpty)
+        let visibleFrame = page.scrollView.imageView.frame.offsetBy(
+            dx: -page.scrollView.contentOffset.x,
+            dy: -page.scrollView.contentOffset.y
+        )
+        #expect(abs(visibleFrame.midX - 200) < 1)
+        #expect(abs(visibleFrame.midY - 400) < 1)
     }
 
     private func makeView() -> ImagePreviewScrollView {
