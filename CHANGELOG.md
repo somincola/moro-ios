@@ -10,6 +10,54 @@ Source history in this repository begins with the 1.0.2 commercial baseline. Ver
 
 [Latest release / 最新版本](https://github.com/somincola/moro-ios/releases/latest) · [All releases / 全部 Releases](https://github.com/somincola/moro-ios/releases) · [App Store](https://apps.apple.com/app/id6776115614)
 
+## 1.9.1
+
+App Store build / 构建号：**58**。
+
+[Release](https://github.com/somincola/moro-ios/releases/tag/v1.9.1) · [Source / 源码](https://github.com/somincola/moro-ios/tree/v1.9.1)
+
+### 中文
+
+优化了部分界面细节，并修复了一些已知问题。
+
+### English
+
+Refined UI details and fixed several issues.
+
+## 1.9.0
+
+App Store build / 构建号：**57**。
+
+[Release](https://github.com/somincola/moro-ios/releases/tag/v1.9.0) · [Source / 源码](https://github.com/somincola/moro-ios/tree/v1.9.0)
+
+### 中文
+
+原生支持 iPad，宽屏自动双栏分屏，支持多窗口并行。
+
+新增灵动岛与锁屏实时活动，媒体上传发布进度随时可见。
+
+新增控制中心控件与锁屏单行小组件，直达发帖、搜索与收件箱。
+
+接入系统 Spotlight 聚焦搜索，直达本地书签、列表与远程实例。
+
+扩展快捷指令与 Siri 套件，支持预填文本发帖与打开远程站。
+
+新增外接键盘快捷键与底层跨平台架构优化，体验更稳健。
+
+### English
+
+Native iPad support with adaptive split view and multi-window isolation.
+
+Live Activities on Dynamic Island and Lock Screen for media upload progress.
+
+Control Center controls and inline Lock Screen widget for Post, Search, and Inbox.
+
+CoreSpotlight indexing to jump straight to bookmarks, lists, and remote servers.
+
+Expanded Shortcuts and Siri intents for pre-filled posting and remote timelines.
+
+Hardware keyboard shortcuts and modular core architecture improvements.
+
 ## 1.8.0
 
 App Store build / 构建号：**56**。
