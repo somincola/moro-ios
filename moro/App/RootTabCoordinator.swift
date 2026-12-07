@@ -22,50 +22,33 @@ enum MainTab: String, Hashable, CaseIterable {
         NavigationTabLayout.requiredTabs.contains(self)
     }
 
-    var defaultIcon: String {
+    var symbol: MoroSymbol {
         switch self {
-        case .home: return "house"
-        case .explore: return "magnifyingglass"
-        case .inbox: return "bell"
-        case .me: return "person"
-        case .lists: return "list.bullet.rectangle.portrait"
-        case .bookmarks: return "bookmark"
-        case .favourites: return "heart"
-        case .settings: return "gearshape"
+        case .home: return .tabHome
+        case .explore: return .tabExplore
+        case .inbox: return .tabInbox
+        case .me: return .tabMe
+        case .lists: return .tabLists
+        case .bookmarks: return .tabBookmarks
+        case .favourites: return .tabFavourites
+        case .settings: return .tabSettings
         }
+    }
+
+    var defaultIcon: String {
+        MoroSystemIconPack.shared.systemName(for: symbol, active: false)
     }
 
     var defaultFilledIcon: String {
-        switch self {
-        case .home: return "house.fill"
-        case .explore: return "magnifyingglass"
-        case .inbox: return "bell.fill"
-        case .me: return "person.fill"
-        case .lists: return "list.bullet.rectangle.portrait.fill"
-        case .bookmarks: return "bookmark.fill"
-        case .favourites: return "heart.fill"
-        case .settings: return "gearshape.fill"
-        }
+        MoroSystemIconPack.shared.systemName(for: symbol, active: true)
     }
 
     var modernIcon: String {
-        switch self {
-        case .home: return "rectangle.stack"
-        case .explore: return "safari"
-        case .inbox: return "bell"
-        case .me: return "person.crop.circle"
-        case .lists, .bookmarks, .favourites, .settings: return defaultIcon
-        }
+        MoroModernIconPack.shared.systemName(for: symbol, active: false)
     }
 
     var modernFilledIcon: String {
-        switch self {
-        case .home: return "rectangle.stack.fill"
-        case .explore: return "safari.fill"
-        case .inbox: return "bell.fill"
-        case .me: return "person.crop.circle.fill"
-        case .lists, .bookmarks, .favourites, .settings: return defaultFilledIcon
-        }
+        MoroModernIconPack.shared.systemName(for: symbol, active: true)
     }
 
     var icon: String { defaultIcon }
@@ -385,6 +368,80 @@ final class RootTabCoordinator: ObservableObject {
             presentedSheet = nil
             openProfile(account)
         }
+    }
+
+    func openShortcutAction(_ action: MoroShortcutAction, account: Account?) {
+        closeDrawer()
+        showAddAccountLogin = false
+
+        switch action {
+        case .compose(let initialText):
+            guard composeContext == nil else { return }
+            let trimmed = initialText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if trimmed.isEmpty {
+                openCompose()
+            } else {
+                let now = Date()
+                let defaultVisibility: MastodonVisibility = switch AppSettings.shared.defaultPostVisibility {
+                case .public: .public
+                case .unlisted: .unlisted
+                case .followersOnly: .followers
+                case .mentionedOnly: .direct
+                }
+                let draft = ComposeDraft(
+                    id: UUID().uuidString,
+                    accountID: account?.id,
+                    category: .manual,
+                    target: ComposeDraftTarget(kind: .newPost),
+                    payload: ComposeDraftPayload(
+                        content: trimmed,
+                        contentWarning: "",
+                        isContentWarningActive: false,
+                        visibility: defaultVisibility,
+                        mediaAttachments: [],
+                        isPollActive: false,
+                        pollOptions: ["", ""],
+                        pollMultiple: false,
+                        pollExpiresIn: 24 * 60 * 60,
+                        isSchedulingEnabled: false,
+                        scheduledAt: nil,
+                        selectedLanguageCode: "",
+                        quotePolicyRawValue: ComposeViewModel.QuotePolicy.anyone.rawValue
+                    ),
+                    createdAt: now,
+                    updatedAt: now
+                )
+                openCompose(draft: draft)
+            }
+        case .openRemoteInstance(let domain):
+            composeContext = nil
+            presentedSheet = nil
+            navigate(to: .remoteInstanceTimeline(domain: domain), on: .home)
+        case .openLists:
+            composeContext = nil
+            presentedSheet = nil
+            openTabOrRoute(.lists, account: account)
+        case .openBookmarks:
+            composeContext = nil
+            presentedSheet = nil
+            openTabOrRoute(.bookmarks, account: account)
+        }
+    }
+
+    func openSpotlightStatus(_ status: Status) {
+        closeDrawer()
+        showAddAccountLogin = false
+        composeContext = nil
+        presentedSheet = nil
+        navigate(to: .statusDetail(status), on: .home)
+    }
+
+    func openSpotlightList(_ list: MastodonList, accountKey: String) {
+        closeDrawer()
+        showAddAccountLogin = false
+        composeContext = nil
+        presentedSheet = nil
+        navigate(to: .listTimeline(list, accountKey: accountKey), on: .home)
     }
 
     func openProfile(_ account: Account?) {

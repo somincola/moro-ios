@@ -53,6 +53,8 @@ struct MoroTheme {
     let colors: MoroColors
     let spacing = MoroSpacing()
     let typography = MoroTypography()
+    let icons: any MoroIconPack
+    let surfaces: MoroSurfaceTokens
     let dynamicTypeSize: DynamicTypeSize
 
     init(
@@ -62,7 +64,9 @@ struct MoroTheme {
         customThemeColor: UInt32 = MoroThemeColor.defaultCustomRGB,
         postFontSize: MoroPostFontSize = .standard,
         colorSchemeContrast: ColorSchemeContrast = .standard,
-        dynamicTypeSize: DynamicTypeSize = .large
+        dynamicTypeSize: DynamicTypeSize = .large,
+        icons: any MoroIconPack = MoroSystemIconPack.shared,
+        surfaces: MoroSurfaceTokens = .editorial
     ) {
         self.colorScheme = colorScheme
         self.colorSchemeContrast = colorSchemeContrast
@@ -75,6 +79,8 @@ struct MoroTheme {
             themeColor: themeColor, customThemeColor: customThemeColor,
             colorSchemeContrast: colorSchemeContrast
         )
+        self.icons = icons
+        self.surfaces = surfaces
         self.dynamicTypeSize = dynamicTypeSize
     }
 

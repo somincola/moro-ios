@@ -40,3 +40,59 @@ struct OpenMoroDestinationIntent: AppIntent {
         return .result()
     }
 }
+
+struct ComposeMoroPostIntent: AppIntent {
+    static let title = LocalizedStringResource("New Post in Moro", table: "AppIntents")
+    static let description = IntentDescription(
+        LocalizedStringResource("Open Moro's composer, optionally pre-filled with text.", table: "AppIntents")
+    )
+    static let openAppWhenRun = true
+
+    @Parameter(title: LocalizedStringResource("Text", table: "AppIntents"))
+    var text: String?
+
+    init() {
+        text = nil
+    }
+
+    init(text: String? = nil) {
+        self.text = text
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = (trimmed?.isEmpty == false) ? trimmed : nil
+        MoroShortcutHandoffStore.write(action: .compose(initialText: normalized))
+        return .result()
+    }
+}
+
+struct OpenRemoteInstanceIntent: AppIntent {
+    static let title = LocalizedStringResource("Open Remote Instance", table: "AppIntents")
+    static let description = IntentDescription(
+        LocalizedStringResource("Browse a remote Mastodon server's public timeline in Moro.", table: "AppIntents")
+    )
+    static let openAppWhenRun = true
+
+    @Parameter(title: LocalizedStringResource("Server Domain", table: "AppIntents"))
+    var domain: String
+
+    init() {
+        domain = "mastodon.social"
+    }
+
+    init(domain: String) {
+        self.domain = domain
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        if let normalized = MoroRemoteDomainNormalizer.normalize(domain) {
+            MoroShortcutHandoffStore.write(action: .openRemoteInstance(domain: normalized))
+        } else {
+            MoroWidgetHandoffStore.write(destination: .home)
+        }
+        return .result()
+    }
+}

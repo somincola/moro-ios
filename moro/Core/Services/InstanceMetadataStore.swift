@@ -98,6 +98,7 @@ final class InstanceMetadataStore {
             inFlightLoads[key] = nil
             let record = CacheRecord(instance: instance, fetchedAt: now)
             recordsByInstance[key] = record
+            ServerCapabilityStore.shared.update(from: instance, cacheKey: key)
             await persist(record, for: key)
             return instance
         } catch {
@@ -121,6 +122,7 @@ final class InstanceMetadataStore {
             return nil
         }
         recordsByInstance[key] = record
+        ServerCapabilityStore.shared.update(from: record.instance, cacheKey: key)
         return record
     }
 

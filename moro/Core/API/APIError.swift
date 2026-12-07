@@ -6,9 +6,10 @@
 //
 
 import Foundation
+import MoroLocalization
 
 /// API error types for network operations
-enum APIError: Error, Sendable {
+public enum APIError: Error, Sendable {
     /// Invalid URL provided
     case invalidURL
     /// Failed to decode response
@@ -34,7 +35,7 @@ enum APIError: Error, Sendable {
 // MARK: - LocalizedError Conformance
 
 extension APIError: LocalizedError {
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .invalidURL:
             return MoroL10n.AppError.invalidURL
@@ -64,7 +65,7 @@ extension APIError: LocalizedError {
         }
     }
 
-    var failureReason: String? {
+    public var failureReason: String? {
         switch self {
         case .invalidURL:
             return MoroL10n.AppError.reasonInvalidURL
@@ -95,7 +96,7 @@ extension APIError: LocalizedError {
         }
     }
 
-    var recoverySuggestion: String? {
+    public var recoverySuggestion: String? {
         switch self {
         case .invalidURL, .decoding:
             return MoroL10n.AppError.recoveryContactSupport
@@ -141,7 +142,7 @@ extension APIError: LocalizedError {
 
 // MARK: - Error Classification
 
-extension APIError {
+public extension APIError {
     /// Whether the error is retryable
     var isRetryable: Bool {
         switch self {
@@ -214,7 +215,7 @@ extension APIError {
 
 // MARK: - User-Friendly Display
 
-extension APIError {
+public extension APIError {
     /// User-friendly title for error alerts
     var alertTitle: String {
         switch self {
@@ -239,7 +240,7 @@ extension APIError {
 
 // MARK: - DecodingError Extension
 
-extension DecodingError {
+public extension DecodingError {
     var detailedDescription: String {
         switch self {
         case .typeMismatch(let type, let context):

@@ -47,6 +47,7 @@ struct MainTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.cacheManager) private var cacheManager
     @Environment(\.openURL) private var systemOpenURL
+    @Environment(\.moroSceneRoutingBridge) private var sceneRoutingBridge
     @EnvironmentObject private var appState: AppState
 
     let apiClient: MastodonAPI
@@ -59,6 +60,7 @@ struct MainTabView: View {
     private let showcaseStart: ShowcaseStart?
 
     @StateObject private var coordinator: RootTabCoordinator
+    @StateObject private var threadSplitSelection = ThreadSplitSelection()
     @ObservedObject private var notificationUnreadStore = NotificationUnreadStore.shared
     @ObservedObject private var inboxUnreadStore = InboxUnreadStore.shared
     private let sharedComposeImportCoordinator = SharedComposeImportCoordinator()
@@ -235,8 +237,11 @@ struct MainTabView: View {
         }
         .onAppear {
             consumePendingQuickActionIfNeeded()
+            consumePendingShortcutActionIfNeeded()
+            consumePendingSpotlightTargetIfNeeded()
             consumePendingSharedDraftIfNeeded()
             syncHomeScreenQuickActions()
+            MoroSpotlightIndexer.shared.indexRemoteInstances(AppSettings.shared.savedRemoteInstances)
             ensureInboxStreamSubscription()
             updateNotificationListVisibility()
             #if DEBUG
@@ -253,6 +258,21 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: MoroWidgetHandoffStore.didWriteNotification)) { _ in
             consumePendingQuickActionIfNeeded()
         }
+        .onReceive(NotificationCenter.default.publisher(for: AppQuickActionCenter.didReceiveShortcutAction)) { _ in
+            consumePendingShortcutActionIfNeeded()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: MoroShortcutHandoffStore.didWriteNotification)) { _ in
+            consumePendingShortcutActionIfNeeded()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AppQuickActionCenter.didReceiveSpotlightTarget)) { _ in
+            consumePendingSpotlightTargetIfNeeded()
+        }
+        .onReceive(sceneRoutingBridge?.$revision.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { _ in
+            consumePendingQuickActionIfNeeded()
+            consumePendingShortcutActionIfNeeded()
+            consumePendingSpotlightTargetIfNeeded()
+        }
+        .focusedSceneValue(\.moroWindowActions, windowActions)
         .task(id: activeSessionID) {
             async let instanceMetadataLoad: Void = refreshInstanceMetadataIfNeeded()
             ensureInboxStreamSubscription()
@@ -275,6 +295,8 @@ struct MainTabView: View {
             guard newPhase == .active else { return }
             coordinator.noteAppBecameActive()
             consumePendingQuickActionIfNeeded()
+            consumePendingShortcutActionIfNeeded()
+            consumePendingSpotlightTargetIfNeeded()
             consumePendingSharedDraftIfNeeded()
             ensureInboxStreamSubscription()
             // The socket may have died or given up while suspended; don't wait out a backoff.
@@ -292,11 +314,15 @@ struct MainTabView: View {
         }
         .onChange(of: activeSessionID) { _, _ in
             consumePendingQuickActionIfNeeded()
+            consumePendingShortcutActionIfNeeded()
+            consumePendingSpotlightTargetIfNeeded()
             consumePendingSharedDraftIfNeeded()
             syncHomeScreenQuickActions()
         }
         .onChange(of: appState.currentAccount?.id) { _, _ in
             consumePendingQuickActionIfNeeded()
+            consumePendingShortcutActionIfNeeded()
+            consumePendingSpotlightTargetIfNeeded()
             consumePendingSharedDraftIfNeeded()
             syncHomeScreenQuickActions()
         }
@@ -441,6 +467,7 @@ struct MainTabView: View {
         AnyView(
             content
                 .modifier(SystemColorSchemeMoroTheme())
+                .environment(\.threadSplitSelection, threadSplitSelection)
                 .environment(\.activeAccountKey, activeSessionID ?? "no-active-session")
                 .environment(\.mastodonAPIClient, apiClient)
                 .environment(\.settingsContext, settingsContext)
@@ -491,14 +518,106 @@ struct MainTabView: View {
         }
     }
 
+    private var windowActions: MoroWindowActions {
+        MoroWindowActions(
+            newPost: {
+                coordinator.openQuickDestination(.compose, account: currentDrawerAccount)
+            },
+            openSearch: {
+                coordinator.openQuickDestination(.search, account: currentDrawerAccount)
+            },
+            openSettings: {
+                coordinator.presentSettings()
+            },
+            selectTab: { tab in
+                coordinator.openTabOrRoute(tab, account: currentDrawerAccount)
+            },
+            toggleDrawer: {
+                if coordinator.isDrawerPresented {
+                    coordinator.closeDrawer()
+                } else {
+                    coordinator.openDrawer()
+                }
+            },
+            refreshActiveTab: {
+                coordinator.selectTab(coordinator.selectedTab)
+            }
+        )
+    }
+
     private func consumePendingQuickActionIfNeeded() {
-        guard let destination = AppQuickActionCenter.shared.consumePendingDestination() else {
-            return
+        let destination: MoroWidgetDestination?
+        if let sceneDestination = sceneRoutingBridge?.consumePendingDestination() {
+            destination = sceneDestination
+        } else if scenePhase == .active {
+            destination = AppQuickActionCenter.shared.consumePendingDestination()
+        } else {
+            destination = nil
         }
+        guard let destination else { return }
 
         coordinator.openQuickDestination(destination, account: currentDrawerAccount)
         if destination == .inbox {
             updateNotificationListVisibility()
+        }
+    }
+
+    private func consumePendingShortcutActionIfNeeded() {
+        let action: MoroShortcutAction?
+        if let sceneAction = sceneRoutingBridge?.consumePendingShortcutAction() {
+            action = sceneAction
+        } else if scenePhase == .active {
+            action = AppQuickActionCenter.shared.consumePendingShortcutAction()
+        } else {
+            action = nil
+        }
+        guard let action else { return }
+
+        coordinator.openShortcutAction(action, account: currentDrawerAccount)
+    }
+
+    private func consumePendingSpotlightTargetIfNeeded() {
+        let target: MoroSpotlightTarget?
+        if let sceneTarget = sceneRoutingBridge?.consumePendingSpotlightTarget() {
+            target = sceneTarget
+        } else if scenePhase == .active {
+            target = AppQuickActionCenter.shared.consumePendingSpotlightTarget()
+        } else {
+            target = nil
+        }
+        guard let target else { return }
+
+        switch target {
+        case .remoteInstance(let domain):
+            coordinator.openShortcutAction(.openRemoteInstance(domain: domain), account: currentDrawerAccount)
+
+        case .bookmark(let indexedAccountKey, let statusID):
+            let lookupKey = activeSessionID ?? indexedAccountKey
+            let cached = BookmarkLibraryStore(accountKey: lookupKey).cachedStatuses
+                .first { $0.id == statusID || $0.displayStatus.id == statusID }
+            if let cached {
+                coordinator.openSpotlightStatus(cached)
+                return
+            }
+            Task { @MainActor in
+                if let fetched = try? await apiClient.fetchStatusDetail(id: statusID) {
+                    coordinator.openSpotlightStatus(fetched)
+                } else {
+                    AppFeedbackCenter.shared.showError(MoroL10n.Spotlight.openFailed)
+                }
+            }
+
+        case .list(let indexedAccountKey, let listID):
+            let lookupKey = activeSessionID ?? indexedAccountKey
+            Task { @MainActor in
+                if let lists = try? await apiClient.fetchLists(),
+                    let list = lists.first(where: { $0.id == listID })
+                {
+                    coordinator.openSpotlightList(list, accountKey: lookupKey)
+                } else {
+                    coordinator.openShortcutAction(.openLists, account: currentDrawerAccount)
+                }
+            }
         }
     }
 
@@ -576,21 +695,39 @@ private struct HomeTabRootView: View {
         )
     }
 
+    private var composeButtonBottomPadding: CGFloat {
+        coordinator.tabBarHeight == 0 ? 22 : composeButtonTabBarSpacing
+    }
+
+    @ViewBuilder
+    private var composeButtonOverlay: some View {
+        HomeComposeButtonOverlay(
+            size: composeButtonSize,
+            isObscured: coordinator.isAccountSwitcherPresented || coordinator.isDrawerPresented,
+            visibilitySubject: composeVisibilitySubject,
+            onCompose: { coordinator.openCompose() }
+        )
+        .padding(.trailing, coordinator.tabBarTrailingInset)
+        .padding(.bottom, composeButtonBottomPadding)
+    }
+
     var body: some View {
         ThreadSplitView(coordinator: coordinator, tab: .home, router: coordinator.homeRouter, apiClient: apiClient) {
             timelineColumn
+                .overlay(alignment: .bottomTrailing) {
+                    // On iPad split view, anchoring the FAB inside the timeline column keeps
+                    // the right thread column's Reply bar completely unobstructed.
+                    if !coordinator.usesSystemHomeBar {
+                        composeButtonOverlay
+                    }
+                }
         }
-        // The whole root's corner: with two columns that is the thread column, clear of the
-        // fold between them (the system's guidance for book-style half open).
+        // On hinged devices (iPhone Duo), place the FAB at the outer root's corner so it
+        // stays clear of the fold between columns (system guidance for half-open posture).
         .overlay(alignment: .bottomTrailing) {
-            HomeComposeButtonOverlay(
-                size: composeButtonSize,
-                isObscured: coordinator.isAccountSwitcherPresented || coordinator.isDrawerPresented,
-                visibilitySubject: composeVisibilitySubject,
-                onCompose: { coordinator.openCompose() }
-            )
-            .padding(.trailing, coordinator.tabBarTrailingInset)
-            .padding(.bottom, composeButtonTabBarSpacing)
+            if coordinator.usesSystemHomeBar {
+                composeButtonOverlay
+            }
         }
     }
 
@@ -667,6 +804,7 @@ private struct HomeComposeButtonOverlay: View {
             buttonSurface
         }
         .buttonStyle(.plain)
+        .hoverEffect(.lift)
         .accessibilityLabel(MoroL10n.Navigation.compose)
         .accessibilityIdentifier("home.composeButton")
         .scaleEffect(scale)

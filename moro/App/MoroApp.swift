@@ -5,6 +5,7 @@
 //  Created by Noah on 11/24/25.
 //
 
+import CoreSpotlight
 import SwiftUI
 import UIKit
 
@@ -41,7 +42,8 @@ struct MoroApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Group {
+            MoroSceneRootContainer {
+                Group {
                 if shouldUseAppStoreScreenshotHarness {
                     appStoreScreenshotHarness.preferredColorScheme(colorScheme)
                 } else if shouldUseImagePreviewHarness {
@@ -126,11 +128,6 @@ struct MoroApp: App {
                         }
                 }
             }
-            .onOpenURL { url in
-                if !SharedComposeHandoff.shared.receive(url) {
-                    AppQuickActionCenter.shared.receive(url: url)
-                }
-            }
             .task {
                 // Once per launch: drop shared photos that nothing will ever import.
                 ComposeDraftStore.shared.sweepSharedStaging()
@@ -150,6 +147,10 @@ struct MoroApp: App {
                 \.dynamicTypeSize,
                 uiTestDynamicTypeSizeOverride ?? systemDynamicTypeSize
             )
+            }
+        }
+        .commands {
+            MoroAppCommands()
         }
     }
 
@@ -558,5 +559,29 @@ struct MoroApp: App {
         case "accessibilityXXXL": return .accessibility5
         default: return nil
         }
+    }
+}
+
+/// Hosts a single WindowGroup scene's isolated external-routing bridge so `.onOpenURL`
+/// and Spotlight continuations route directly to the scene that received them.
+private struct MoroSceneRootContainer<Content: View>: View {
+    @StateObject private var sceneRoutingBridge = MoroSceneRoutingBridge()
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
+            .environment(\.moroSceneRoutingBridge, sceneRoutingBridge)
+            .onOpenURL { url in
+                if !SharedComposeHandoff.shared.receive(url) {
+                    if !sceneRoutingBridge.receive(url: url) {
+                        AppQuickActionCenter.shared.receive(url: url)
+                    }
+                }
+            }
+            .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                if !sceneRoutingBridge.handleSpotlightActivity(activity) {
+                    _ = AppQuickActionCenter.shared.handleSpotlightActivity(activity)
+                }
+            }
     }
 }

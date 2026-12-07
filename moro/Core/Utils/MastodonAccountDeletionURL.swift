@@ -7,8 +7,8 @@
 
 import Foundation
 
-enum MastodonAccountDeletionURL {
-    static func make(from instanceURL: URL) -> URL? {
+public enum MastodonAccountDeletionURL {
+    public static func make(from instanceURL: URL) -> URL? {
         guard var components = URLComponents(
             url: instanceURL,
             resolvingAgainstBaseURL: false

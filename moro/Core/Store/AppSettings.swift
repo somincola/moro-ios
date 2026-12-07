@@ -824,6 +824,9 @@ final class AppSettings: ObservableObject {
     @Published var savedRemoteInstances: [String] {
         didSet {
             userDefaults.set(savedRemoteInstances, forKey: Keys.savedRemoteInstances)
+            if userDefaults == .standard {
+                MoroSpotlightIndexer.shared.indexRemoteInstances(savedRemoteInstances)
+            }
         }
     }
 

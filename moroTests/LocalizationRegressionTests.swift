@@ -27,12 +27,13 @@ final class LocalizationRegressionTests: XCTestCase {
         let widget = try XCTUnwrap(Bundle(url: plugins.appendingPathComponent("moroWidgets.appex")))
         let share = try XCTUnwrap(Bundle(url: plugins.appendingPathComponent("moroShareExtension.appex")))
         for (bundle, table, keys) in [
-            (widget, "Localizable", ["widget.action.search", "widget.profile.followers", "widget.comfort.leaf", "widget.comfort.rainforest"]),
+            (widget, "Localizable", ["widget.action.search", "widget.profile.followers", "widget.comfort.leaf", "widget.comfort.rainforest",
+                "control.compose.title", "control.search.title", "control.inbox.title", "widget.overview.inlineQuiet"]),
             (share, "Localizable", ["share.state.loading", "share.state.opening", "share.action.open", "share.action.retry",
                 "share.error.openFailed", "share.error.tooManyImages", "share.error.unreadableImage",
                 "share.error.videoMustBeAlone", "share.error.unreadableVideo"]),
-            (widget, "AppIntents", ["Open Moro", "Destination", "Profile"]),
-            (Bundle.main, "AppIntents", ["Open Moro", "Destination", "Profile"]),
+            (widget, "AppIntents", ["Open Moro", "Destination", "Profile", "New Post in Moro", "Open Remote Instance"]),
+            (Bundle.main, "AppIntents", ["Open Moro", "Destination", "Profile", "New Post in Moro", "Open Remote Instance"]),
         ] {
             for locale in ["de", "en", "es", "fr", "it", "ja", "pt-PT", "zh-Hans", "zh-Hant"] {
                 let url = try XCTUnwrap(bundle.url(forResource: table, withExtension: "strings", subdirectory: nil, localization: locale), "\(table) [\(locale)]")

@@ -259,6 +259,7 @@ struct ComposeView: View {
                     Label(primaryActionTitle, systemImage: "arrow.up")
                 }
             }
+            .keyboardShortcut(.return, modifiers: .command)
         } else {
             Button {
                 Task { await publish() }
@@ -273,6 +274,7 @@ struct ComposeView: View {
                 }
             }
             .fontWeight(.semibold)
+            .keyboardShortcut(.return, modifiers: .command)
         }
     }
 
@@ -487,6 +489,7 @@ struct ComposeView: View {
                 startSharedImports()
             }
             .onDisappear {
+                viewModel.cancelLiveActivityIfNeeded()
                 if isCompletingPublish {
                     AppLogger.debug("[Compose] Published composer disappeared")
                 }
@@ -2123,6 +2126,7 @@ struct ComposeView: View {
 
     private func dismissComposer() {
         viewModel.cancelSharedImports()
+        viewModel.cancelLiveActivityIfNeeded()
         sharedImportTask?.cancel()
         sharedEditingSession.finish()
         inputMode = .idle

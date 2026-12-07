@@ -319,10 +319,15 @@ nonisolated struct InstanceConfiguration: Codable {
     let statuses: Statuses?
     var accounts: ProfileLimits? = nil
     var mediaAttachments: MediaAttachments? = nil
+    var translation: Translation? = nil
 
     nonisolated enum CodingKeys: String, CodingKey {
-        case statuses, accounts
+        case statuses, accounts, translation
         case mediaAttachments = "media_attachments"
+    }
+
+    nonisolated struct Translation: Codable {
+        let enabled: Bool?
     }
 
     nonisolated struct MediaAttachments: Codable {

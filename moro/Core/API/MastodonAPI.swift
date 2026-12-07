@@ -7,124 +7,21 @@
 
 import Foundation
 
-/// Post visibility. Wire values are public / unlisted / private / direct;
-/// `.followers` keeps a clearer Swift name while mapping to the API's "private".
-/// `_other` preserves any value the server introduces in future so decoding never
-/// fails and the original value round-trips on edit.
-nonisolated enum MastodonVisibility: RawRepresentable, Codable, Hashable {
-    case `public`
-    case unlisted
-    case followers
-    case direct
-    case _other(String)
-
-    init?(rawValue: String) {
-        switch rawValue {
-        case "public": self = .public
-        case "unlisted": self = .unlisted
-        case "private": self = .followers
-        case "direct": self = .direct
-        default: self = ._other(rawValue)
-        }
-    }
-
-    var rawValue: String {
-        switch self {
-        case .public: return "public"
-        case .unlisted: return "unlisted"
-        case .followers: return "private"
-        case .direct: return "direct"
-        case ._other(let value): return value
-        }
-    }
-}
-
-enum MastodonQuoteApprovalPolicy: String, Encodable {
-    case anyone = "public"
-    case followers
-    case nobody
-}
-
-enum MastodonSearchType: String, Codable {
-    case accounts
-    case statuses
-    case hashtags
-}
-
-enum MastodonDirectoryOrder: String, Codable {
-    case active
-    case new
-}
-
-enum MastodonNotificationScope: String, CaseIterable, Hashable {
-    case everything
-    case mentions
-
-    var types: [String] {
-        switch self {
-        case .everything:
-            // Omitting types also allows the server's fallback for future notification kinds.
-            return []
-        case .mentions: return ["mention"]
-        }
-    }
-}
-
-struct StatusPollPayload: Codable, Equatable {
-    let options: [String]
-    let expiresIn: Int
-    let multiple: Bool
-    let hideTotals: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case options
-        case expiresIn = "expires_in"
-        case multiple
-        case hideTotals = "hide_totals"
-    }
-}
-
 enum StatusPublishResult {
     case posted(Status)
     case scheduled(ScheduledStatus)
 }
 
-/// The exact creation payload, shared by transport encoding and retry identity.
-nonisolated struct StatusPublishPayload: Encodable {
-    let status: String
-    let visibility: MastodonVisibility
-    let mediaIDs: [String]?
-    let inReplyToID: String?
-    let spoilerText: String?
-    let sensitive: Bool?
-    let quoteID: String?
-    let quoteApprovalPolicy: MastodonQuoteApprovalPolicy?
-    let language: String?
-    let scheduledAt: String?
-    let poll: StatusPollPayload?
+// MARK: - Composable Domain API Protocols
 
-    enum CodingKeys: String, CodingKey {
-        case status, visibility, sensitive, language, poll
-        case mediaIDs = "media_ids"
-        case inReplyToID = "in_reply_to_id"
-        case spoilerText = "spoiler_text"
-        case quoteID = "quoted_status_id"
-        case quoteApprovalPolicy = "quote_approval_policy"
-        case scheduledAt = "scheduled_at"
-    }
-}
-
-protocol MastodonAPI {
-    func fetchTimelinePage(
-        timeline: TimelineType, maxID: String?, sinceID: String?, limit: Int
-    ) async throws -> TimelinePage
+/// Instance identity, metadata, OAuth, announcements, custom emojis, domain blocks, and reports.
+protocol MastodonInstanceAPI {
     /// Instance serving this client's account, including when a notification refers to remote users.
     var instanceURL: URL? { get }
     /// Stable identifier for instance-scoped metadata caches.
     /// Test doubles and clients without a stable server identity may keep the default `nil`.
     var instanceMetadataCacheKey: String? { get }
 
-    // OAuth & Instance
     func fetchInstance() async throws -> MastodonInstance
     func fetchInstanceV2() async throws -> MastodonInstanceV2
     func createOAuthApp(clientName: String, redirectURIs: String, scopes: String, website: String?)
@@ -134,8 +31,21 @@ protocol MastodonAPI {
         codeVerifier: String?
     ) async throws -> OAuthTokenResponse
     func verifyCredentials() async throws -> Account
+    func fetchAnnouncements() async throws -> [Announcement]
+    func dismissAnnouncement(id: String) async throws
+    func addAnnouncementReaction(id: String, name: String) async throws
+    func removeAnnouncementReaction(id: String, name: String) async throws
+    /// Source → supported-target map from the instance translation backend.
+    func fetchTranslationLanguages() async throws -> [String: [String]]
+    func fetchCustomEmojis() async throws -> [CustomEmoji]
+    func fetchDomainBlocks(maxID: String?, sinceID: String?, limit: Int?) async throws -> [String]
+    func blockDomain(_ domain: String) async throws
+    func unblockDomain(_ domain: String) async throws
+    func report(_ report: ReportRequest) async throws -> ReportResponse
+}
 
-    // Editable profile data and curation
+/// Account profiles, relationships, moderation actions, and profile editing/curation.
+protocol MastodonAccountAPI {
     func fetchEditableProfile() async throws -> EditableProfile
     func updateProfileDisplay(_ update: ProfileDisplayUpdate) async throws -> EditableProfile
     func fetchAccountFeaturedTags(accountID: String) async throws -> [FeaturedTag]
@@ -148,7 +58,6 @@ protocol MastodonAPI {
         excludeReblogs: Bool, onlyMedia: Bool, pinned: Bool, tagged: String?
     ) async throws -> [Status]
 
-    // Account
     func fetchAccount(id: String) async throws -> Account
     func lookupAccount(acct: String) async throws -> Account
     func fetchAccountStatuses(
@@ -167,6 +76,8 @@ protocol MastodonAPI {
     func setAccountNote(id: String, comment: String) async throws -> Relationship
     func blockAccount(id: String) async throws -> Relationship
     func unblockAccount(id: String) async throws -> Relationship
+    func fetchMutedAccounts(maxID: String?, sinceID: String?, limit: Int?) async throws -> [Account]
+    func fetchBlockedAccounts(maxID: String?, sinceID: String?, limit: Int?) async throws -> [Account]
     func updateAccountCredentials(
         discoverable: Bool?,
         locked: Bool?,
@@ -183,106 +94,25 @@ protocol MastodonAPI {
         removeHeader: Bool,
         fields: [AccountField]?
     ) async throws -> Account
+}
 
-    // Timeline & Status
+/// Timelines, bookmarks, favourites, reading markers, and server content filters.
+protocol MastodonTimelineAPI {
+    func fetchTimelinePage(
+        timeline: TimelineType, maxID: String?, sinceID: String?, limit: Int
+    ) async throws -> TimelinePage
     func fetchHomeTimeline(maxID: String?, sinceID: String?, limit: Int) async throws -> [Status]
     func fetchPublicTimeline(
         local: Bool, maxID: String?, sinceID: String?, minID: String?, limit: Int
     ) async throws -> [Status]
     func fetchHashtagTimeline(tag: String, maxID: String?, sinceID: String?, limit: Int)
         async throws -> [Status]
-    func search(
-        query: String,
-        type: MastodonSearchType?,
-        resolve: Bool,
-        limit: Int,
-        offset: Int?
-    ) async throws -> SearchResults
-    func fetchTag(name: String) async throws -> SearchTag
-    func setTagFollowed(name: String, followed: Bool) async throws -> SearchTag
-    func fetchFollowedTags(maxID: String?, limit: Int) async throws -> FollowedTagsPage
-    func fetchTrendingTags(limit: Int?) async throws -> [SearchTag]
-    func fetchTrendingStatuses(limit: Int?) async throws -> [Status]
-    func fetchDirectoryAccounts(
-        limit: Int?,
-        offset: Int?,
-        order: MastodonDirectoryOrder?,
-        local: Bool?
-    ) async throws -> [Account]
-    /// Accounts the server suggests following; available even where the profile directory is off.
-    func fetchSuggestedAccounts(limit: Int?) async throws -> [Account]
-    func fetchAnnouncements() async throws -> [Announcement]
-    func dismissAnnouncement(id: String) async throws
-    func addAnnouncementReaction(id: String, name: String) async throws
-    func removeAnnouncementReaction(id: String, name: String) async throws
-    func fetchStatusDetail(id: String) async throws -> Status
-    func fetchStatusContext(id: String) async throws -> StatusContext
-    func fetchStatusHistory(id: String) async throws -> [StatusEditHistoryItem]
-    func fetchStatusEngagement(id: String, kind: StatusEngagementKind, maxID: String?) async throws -> StatusEngagementPage
-    func fetchStatusSource(id: String) async throws -> StatusSource
-    func translateStatus(id: String, targetLanguage: String?) async throws -> StatusTranslationPayload
-    /// Source → supported-target map from the instance translation backend.
-    func fetchTranslationLanguages() async throws -> [String: [String]]
-    func fetchScheduledStatuses(maxID: String?, sinceID: String?, limit: Int) async throws
-        -> [ScheduledStatus]
-    func updateScheduledStatus(id: String, scheduledAt: Date) async throws -> ScheduledStatus
-    func cancelScheduledStatus(id: String) async throws
-    func fetchNotifications(
-        maxID: String?,
-        sinceID: String?,
-        limit: Int,
-        scope: MastodonNotificationScope
-    ) async throws
-        -> [NotificationItem]
-    func fetchNotification(id: String) async throws -> NotificationItem
-    func fetchNotificationGroupAccounts(groupKey: String) async throws -> [Account]
-    func fetchUnreadNotificationCount() async throws -> Int
-    func fetchNotificationPolicy() async throws -> ServerNotificationPolicy
-    func updateNotificationPolicy(_ policy: ServerNotificationPolicy) async throws
-        -> ServerNotificationPolicy
-    func fetchNotificationRequests(maxID: String?, limit: Int) async throws
-        -> [ServerNotificationRequest]
-    func acceptNotificationRequest(id: String) async throws
-    func dismissNotificationRequest(id: String) async throws
-    func fetchConversations(maxID: String?, sinceID: String?, limit: Int) async throws
-        -> [Conversation]
-    func fetchConversationsPage(maxID: String?, limit: Int) async throws -> ConversationsPage
     func fetchBookmarkedPage(maxID: String?, limit: Int) async throws -> BookmarkedStatusesPage
     func fetchBookmarkedStatuses(maxID: String?, sinceID: String?, limit: Int) async throws
         -> [Status]
     func fetchFavouritedPage(maxID: String?, limit: Int) async throws -> FavouritedStatusesPage
     func fetchFavouritedStatuses(maxID: String?, sinceID: String?, limit: Int) async throws
         -> [Status]
-    func fetchLists() async throws -> [MastodonList]
-    func searchFollowedAccounts(query: String, limit: Int) async throws -> [Account]
-    /// Lists owned by the user that contain the given account.
-    func fetchAccountLists(accountID: String) async throws -> [MastodonList]
-    func createList(
-        title: String,
-        repliesPolicy: MastodonList.RepliesPolicy?,
-        exclusive: Bool?
-    ) async throws -> MastodonList
-    func updateList(
-        id: String,
-        title: String,
-        repliesPolicy: MastodonList.RepliesPolicy?,
-        exclusive: Bool?
-    ) async throws -> MastodonList
-    func deleteList(id: String) async throws
-    func fetchListAccounts(listID: String, maxID: String?, sinceID: String?, limit: Int) async throws
-        -> [Account]
-    func addAccountsToList(listID: String, accountIDs: [String]) async throws
-    func removeAccountsFromList(listID: String, accountIDs: [String]) async throws
-    func fetchListTimeline(id: String, maxID: String?, sinceID: String?, limit: Int) async throws
-        -> [Status]
-    func fetchPushSubscription() async throws -> PushSubscription
-    func createPushSubscription(
-        endpoint: String, p256dh: String, auth: String,
-        alerts: PushSubscription.Alerts, policy: String?
-    ) async throws -> PushSubscription
-    func updatePushSubscription(alerts: PushSubscription.Alerts, policy: String?) async throws
-        -> PushSubscription
-    func deletePushSubscription() async throws
     func fetchFilters() async throws -> [ServerFilter]
     func createFilter(
         title: String,
@@ -308,35 +138,36 @@ protocol MastodonAPI {
         wholeWord: Bool
     ) async throws -> ServerFilter.Keyword
     func deleteFilterKeyword(keywordID: String) async throws
-    func fetchMutedAccounts(maxID: String?, sinceID: String?, limit: Int?) async throws -> [Account]
-    func fetchBlockedAccounts(maxID: String?, sinceID: String?, limit: Int?) async throws -> [Account]
-    func fetchDomainBlocks(maxID: String?, sinceID: String?, limit: Int?) async throws -> [String]
-    func blockDomain(_ domain: String) async throws
-    func unblockDomain(_ domain: String) async throws
-    func markConversationRead(id: String) async throws -> Conversation
-    func deleteConversation(id: String) async throws
+    func fetchMarkers(timelines: [MarkerTimeline]) async throws -> Marker
+    func saveMarker(home: String?, notifications: String?) async throws -> Marker
+}
 
-    // Interactions
+/// Status details, threads, translations, polls, and single-status interactions.
+protocol MastodonStatusInteractionAPI {
+    func fetchStatusDetail(id: String) async throws -> Status
+    func fetchStatusContext(id: String) async throws -> StatusContext
+    func fetchStatusHistory(id: String) async throws -> [StatusEditHistoryItem]
+    func fetchStatusEngagement(id: String, kind: StatusEngagementKind, maxID: String?) async throws -> StatusEngagementPage
+    func fetchStatusSource(id: String) async throws -> StatusSource
+    func translateStatus(id: String, targetLanguage: String?) async throws -> StatusTranslationPayload
     func favouriteStatus(id: String) async throws -> Status
     func unfavouriteStatus(id: String) async throws -> Status
     func reblogStatus(id: String) async throws -> Status
     func unreblogStatus(id: String) async throws -> Status
     func bookmarkStatus(id: String) async throws -> Status
     func unbookmarkStatus(id: String) async throws -> Status
-
-    // Polls
     func votePoll(pollID: String, choices: [Int]) async throws -> Status.Poll
+    func deleteStatus(id: String) async throws
+    func pinStatus(id: String) async throws -> Status
+    func unpinStatus(id: String) async throws -> Status
+}
 
-    // Media
+/// Media uploads, status publishing/editing, and scheduled post management.
+protocol MastodonComposeAPI {
     func uploadMedia(data: Data, mimeType: String, description: String?) async throws
         -> Status.Attachment
     func updateMedia(id: String, description: String?, focus: String?) async throws
         -> Status.Attachment
-
-    // Custom Emojis
-    func fetchCustomEmojis() async throws -> [CustomEmoji]
-
-    // Extended Post Status
     func postStatus(
         text: String,
         visibility: MastodonVisibility,
@@ -374,19 +205,113 @@ protocol MastodonAPI {
         poll: StatusPollPayload?,
         idempotencyKey: String?
     ) async throws -> StatusPublishResult
-
-    // Reports
-    func report(_ report: ReportRequest) async throws -> ReportResponse
-
-    // Own Status Actions
-    func deleteStatus(id: String) async throws
-    func pinStatus(id: String) async throws -> Status
-    func unpinStatus(id: String) async throws -> Status
-
-    // Markers (reading position)
-    func fetchMarkers(timelines: [MarkerTimeline]) async throws -> Marker
-    func saveMarker(home: String?, notifications: String?) async throws -> Marker
+    func fetchScheduledStatuses(maxID: String?, sinceID: String?, limit: Int) async throws
+        -> [ScheduledStatus]
+    func updateScheduledStatus(id: String, scheduledAt: Date) async throws -> ScheduledStatus
+    func cancelScheduledStatus(id: String) async throws
 }
+
+/// Notifications, grouped actor expansion, notification policies/requests, and Web Push subscriptions.
+protocol MastodonNotificationAPI {
+    func fetchNotifications(
+        maxID: String?,
+        sinceID: String?,
+        limit: Int,
+        scope: MastodonNotificationScope
+    ) async throws -> [NotificationItem]
+    func fetchNotification(id: String) async throws -> NotificationItem
+    func fetchNotificationGroupAccounts(groupKey: String) async throws -> [Account]
+    func fetchUnreadNotificationCount() async throws -> Int
+    func fetchNotificationPolicy() async throws -> ServerNotificationPolicy
+    func updateNotificationPolicy(_ policy: ServerNotificationPolicy) async throws
+        -> ServerNotificationPolicy
+    func fetchNotificationRequests(maxID: String?, limit: Int) async throws
+        -> [ServerNotificationRequest]
+    func acceptNotificationRequest(id: String) async throws
+    func dismissNotificationRequest(id: String) async throws
+    func fetchPushSubscription() async throws -> PushSubscription
+    func createPushSubscription(
+        endpoint: String, p256dh: String, auth: String,
+        alerts: PushSubscription.Alerts, policy: String?
+    ) async throws -> PushSubscription
+    func updatePushSubscription(alerts: PushSubscription.Alerts, policy: String?) async throws
+        -> PushSubscription
+    func deletePushSubscription() async throws
+}
+
+/// Direct-message conversations.
+protocol MastodonDirectMessageAPI {
+    func fetchConversations(maxID: String?, sinceID: String?, limit: Int) async throws
+        -> [Conversation]
+    func fetchConversationsPage(maxID: String?, limit: Int) async throws -> ConversationsPage
+    func markConversationRead(id: String) async throws -> Conversation
+    func deleteConversation(id: String) async throws
+}
+
+/// Lists management and list timelines.
+protocol MastodonListsAPI {
+    func fetchLists() async throws -> [MastodonList]
+    func searchFollowedAccounts(query: String, limit: Int) async throws -> [Account]
+    /// Lists owned by the user that contain the given account.
+    func fetchAccountLists(accountID: String) async throws -> [MastodonList]
+    func createList(
+        title: String,
+        repliesPolicy: MastodonList.RepliesPolicy?,
+        exclusive: Bool?
+    ) async throws -> MastodonList
+    func updateList(
+        id: String,
+        title: String,
+        repliesPolicy: MastodonList.RepliesPolicy?,
+        exclusive: Bool?
+    ) async throws -> MastodonList
+    func deleteList(id: String) async throws
+    func fetchListAccounts(listID: String, maxID: String?, sinceID: String?, limit: Int) async throws
+        -> [Account]
+    func addAccountsToList(listID: String, accountIDs: [String]) async throws
+    func removeAccountsFromList(listID: String, accountIDs: [String]) async throws
+    func fetchListTimeline(id: String, maxID: String?, sinceID: String?, limit: Int) async throws
+        -> [Status]
+}
+
+/// Search, hashtags, trends, and profile discovery.
+protocol MastodonSearchAPI {
+    func search(
+        query: String,
+        type: MastodonSearchType?,
+        resolve: Bool,
+        limit: Int,
+        offset: Int?
+    ) async throws -> SearchResults
+    func fetchTag(name: String) async throws -> SearchTag
+    func setTagFollowed(name: String, followed: Bool) async throws -> SearchTag
+    func fetchFollowedTags(maxID: String?, limit: Int) async throws -> FollowedTagsPage
+    func fetchTrendingTags(limit: Int?) async throws -> [SearchTag]
+    func fetchTrendingStatuses(limit: Int?) async throws -> [Status]
+    func fetchDirectoryAccounts(
+        limit: Int?,
+        offset: Int?,
+        order: MastodonDirectoryOrder?,
+        local: Bool?
+    ) async throws -> [Account]
+    /// Accounts the server suggests following; available even where the profile directory is off.
+    func fetchSuggestedAccounts(limit: Int?) async throws -> [Account]
+}
+
+/// Unified client contract composed from all domain API protocols.
+/// Feature modules may narrow their dependencies to individual domain protocols while
+/// existing consumers continue depending on `MastodonAPI` with zero breaking changes.
+protocol MastodonAPI:
+    MastodonInstanceAPI,
+    MastodonAccountAPI,
+    MastodonTimelineAPI,
+    MastodonStatusInteractionAPI,
+    MastodonComposeAPI,
+    MastodonNotificationAPI,
+    MastodonDirectMessageAPI,
+    MastodonListsAPI,
+    MastodonSearchAPI
+{}
 
 extension MastodonAPI {
     func muteAccount(id: String) async throws -> Relationship {

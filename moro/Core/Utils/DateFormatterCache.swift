@@ -9,8 +9,8 @@
 import Foundation
 
 /// Actor-based cache for date formatters to improve performance
-actor DateFormatterCache {
-    static let shared = DateFormatterCache()
+public actor DateFormatterCache {
+    public static let shared = DateFormatterCache()
 
     // MARK: - Private Formatter Storage
 
@@ -73,44 +73,44 @@ actor DateFormatterCache {
     // MARK: - Public Accessors
 
     /// ISO8601 formatter for parsing API dates
-    var iso8601Formatter: ISO8601DateFormatter {
+    public var iso8601Formatter: ISO8601DateFormatter {
         _iso8601Formatter
     }
 
     /// ISO8601 formatter without fractional seconds
-    var iso8601FormatterNoFractional: ISO8601DateFormatter {
+    public var iso8601FormatterNoFractional: ISO8601DateFormatter {
         _iso8601FormatterNoFractional
     }
 
     /// Relative date formatter (abbreviated)
-    var relativeFormatter: RelativeDateTimeFormatter {
+    public var relativeFormatter: RelativeDateTimeFormatter {
         _relativeFormatter
     }
 
     /// Relative date formatter (full words)
-    var fullRelativeFormatter: RelativeDateTimeFormatter {
+    public var fullRelativeFormatter: RelativeDateTimeFormatter {
         _fullRelativeFormatter
     }
 
     /// Medium date formatter
-    var displayDateFormatter: DateFormatter {
+    public var displayDateFormatter: DateFormatter {
         _displayDateFormatter
     }
 
     /// Date-time formatter
-    var displayDateTimeFormatter: DateFormatter {
+    public var displayDateTimeFormatter: DateFormatter {
         _displayDateTimeFormatter
     }
 
     /// Time-only formatter
-    var timeOnlyFormatter: DateFormatter {
+    public var timeOnlyFormatter: DateFormatter {
         _timeOnlyFormatter
     }
 
     // MARK: - Parsing Methods
 
     /// Parse an ISO8601 date string, trying with and without fractional seconds
-    func parseISO8601(_ string: String) -> Date? {
+    public func parseISO8601(_ string: String) -> Date? {
         if let date = _iso8601Formatter.date(from: string) {
             return date
         }
@@ -120,32 +120,32 @@ actor DateFormatterCache {
     // MARK: - Formatting Methods
 
     /// Format a date as relative time (e.g., "2h ago")
-    func relativeString(for date: Date) -> String {
+    public func relativeString(for date: Date) -> String {
         _relativeFormatter.localizedString(for: date, relativeTo: Date())
     }
 
     /// Format a date as full relative time (e.g., "2 hours ago")
-    func fullRelativeString(for date: Date) -> String {
+    public func fullRelativeString(for date: Date) -> String {
         _fullRelativeFormatter.localizedString(for: date, relativeTo: Date())
     }
 
     /// Format a date for display (e.g., "Dec 17, 2024")
-    func displayString(for date: Date) -> String {
+    public func displayString(for date: Date) -> String {
         _displayDateFormatter.string(from: date)
     }
 
     /// Format a date-time for display (e.g., "Dec 17, 2024 at 10:30 AM")
-    func displayDateTimeString(for date: Date) -> String {
+    public func displayDateTimeString(for date: Date) -> String {
         _displayDateTimeFormatter.string(from: date)
     }
 
     /// Format time only (e.g., "10:30 AM")
-    func timeString(for date: Date) -> String {
+    public func timeString(for date: Date) -> String {
         _timeOnlyFormatter.string(from: date)
     }
 
     /// Smart relative string - shows relative for recent dates, absolute for older ones
-    func smartRelativeString(for date: Date, cutoff: TimeInterval = 86400) -> String {
+    public func smartRelativeString(for date: Date, cutoff: TimeInterval = 86400) -> String {
         let now = Date()
         let interval = now.timeIntervalSince(date)
 
@@ -160,7 +160,7 @@ actor DateFormatterCache {
 // MARK: - Non-Actor Convenience Wrappers
 
 /// Thread-local ISO8601 parser used in high-frequency decode paths.
-nonisolated private enum APIISO8601DateParser {
+private enum APIISO8601DateParser {
     private static let withFractionalKey = "com.moro.date.iso8601.with-fractional"
     private static let withoutFractionalKey = "com.moro.date.iso8601.no-fractional"
 
@@ -199,7 +199,7 @@ nonisolated private enum APIISO8601DateParser {
 /// Use these for quick formatting in synchronous contexts. Nonisolated: model decoding
 /// calls `parseISO8601` on the background decode queue. The shared formatters are only
 /// used to format, which Foundation formatters support from any thread.
-nonisolated enum DateFormatting {
+public enum DateFormatting {
 
     nonisolated(unsafe) private static let relative: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
@@ -208,17 +208,17 @@ nonisolated enum DateFormatting {
     }()
 
     /// Parse ISO8601 date string synchronously
-    static func parseISO8601(_ string: String) -> Date? {
+    public static func parseISO8601(_ string: String) -> Date? {
         APIISO8601DateParser.parse(string)
     }
 
     /// Get relative time string synchronously
-    static func relativeString(for date: Date) -> String {
+    public static func relativeString(for date: Date) -> String {
         relative.localizedString(for: date, relativeTo: Date())
     }
 
     /// Get smart relative string synchronously
-    static func smartRelativeString(for date: Date, cutoff: TimeInterval = 86400) -> String {
+    public static func smartRelativeString(for date: Date, cutoff: TimeInterval = 86400) -> String {
         let interval = Date().timeIntervalSince(date)
         if interval < cutoff {
             return relativeString(for: date)
@@ -252,24 +252,24 @@ nonisolated enum DateFormatting {
     }()
 
     /// Get date string (e.g., "Dec 17, 2024")
-    static func dateString(from date: Date) -> String {
+    public static func dateString(from date: Date) -> String {
         dateFormatter.string(from: date)
     }
 
     /// Get date-time string (e.g., "Dec 17, 2024 at 10:30 AM")
-    static func dateTimeString(from date: Date) -> String {
+    public static func dateTimeString(from date: Date) -> String {
         dateTimeFormatter.string(from: date)
     }
 
     /// Get time-only string (e.g., "10:30 AM")
-    static func timeString(from date: Date) -> String {
+    public static func timeString(from date: Date) -> String {
         timeFormatter.string(from: date)
     }
 }
 
 // MARK: - Date Extension
 
-extension Date {
+public extension Date {
     /// Get a relative time string for this date
     var relativeString: String {
         DateFormatting.relativeString(for: self)
@@ -281,7 +281,7 @@ extension Date {
     }
 }
 
-nonisolated extension RelativeDateTimeFormatter {
+public extension RelativeDateTimeFormatter {
     /// The compact style for timestamps in lists. French and Portuguese abbreviate the past as
     /// "-38 min", which reads like a negative number, so they use the short "il y a 38 min".
     static var compactUnitsStyle: UnitsStyle {

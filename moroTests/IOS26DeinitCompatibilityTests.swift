@@ -147,6 +147,12 @@ final class IOS26DeinitCompatibilityTests: XCTestCase {
         assertReleased { FiltersSettingsViewModel(apiClient: api) }
         assertReleased { PostInteractionService(apiClient: api, feedCoordinator: FeedCoordinator()) }
         assertReleased { PostMenuActionCenter(apiClient: api) }
+        assertReleased { ComposeLiveActivityController() }
+        assertReleased { ActivityKitLiveActivityBackend() }
+        assertReleased { MoroSpotlightIndexer() }
+        assertReleased { CoreSpotlightIndexBackend() }
+        assertReleased { MoroSceneRoutingBridge() }
+        assertReleased { ServerCapabilityStore() }
     }
 
     func testNotificationSettingsReleaseTheirInjectedSnapshotStore() throws {

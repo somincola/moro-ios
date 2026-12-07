@@ -15,12 +15,12 @@
 			<array><string>moro</string></array>
 		</dict>
 	</array>
-	<!-- One window only: app state lives at the App level and is shared by every scene, so
-	     two Moro windows (possible on iPhone Duo's inner display) would drive each other. -->
+	<!-- Multi-window enabled: each WindowGroup scene owns an isolated RootTabCoordinator,
+	     AppRouter stack, ThreadSplitSelection, and scene-scoped external handoff channel. -->
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
-		<false/>
+		<true/>
 	</dict>
 </dict>
 </plist>

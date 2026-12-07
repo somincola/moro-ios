@@ -37,13 +37,17 @@ enum TimelineType: Hashable, Identifiable {
         }
     }
 
-    var icon: String {
+    var symbol: MoroSymbol {
         switch self {
-        case .home: return "house"
-        case .local: return "building.2"
-        case .federated: return "globe"
-        case .list: return "list.bullet.rectangle.portrait"
+        case .home: return .timelineHome
+        case .local: return .timelineLocal
+        case .federated: return .timelineFederated
+        case .list: return .timelineList
         }
+    }
+
+    var icon: String {
+        MoroSystemIconPack.shared.systemName(for: symbol)
     }
 
     /// The menu's glyph in iPhone Duo's vertical side bar, which shows no text. Following uses

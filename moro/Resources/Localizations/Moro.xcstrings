@@ -6550,297 +6550,297 @@
         }
       }
     },
-    "compose.suggestions.accountHint": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gib einen Namen oder Nutzernamen ein"
+    "compose.suggestions.accountHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gib einen Namen oder Nutzernamen ein"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Type a name or username to mention someone"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type a name or username to mention someone"
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escribe un nombre o usuario para mencionar a alguien"
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe un nombre o usuario para mencionar a alguien"
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saisissez un nom ou un pseudo pour mentionner une personne"
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez un nom ou un pseudo pour mentionner une personne"
           }
         },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inserisci un nome o un nome utente da menzionare"
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inserisci un nome o un nome utente da menzionare"
           }
         },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "名前やユーザー名を入力してメンション"
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前やユーザー名を入力してメンション"
           }
         },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escreve um nome ou nome de utilizador para mencionar alguém"
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escreve um nome ou nome de utilizador para mencionar alguém"
           }
         },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "输入用户名或昵称，选择要提及的人"
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入用户名或昵称，选择要提及的人"
           }
         },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "輸入使用者名稱或暱稱，選擇要提及的人"
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入使用者名稱或暱稱，選擇要提及的人"
           }
         }
       }
     },
-    "compose.suggestions.hashtagHint": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gib ein Stichwort ein, um Hashtags zu finden"
+    "compose.suggestions.hashtagHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gib ein Stichwort ein, um Hashtags zu finden"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Type a keyword to find hashtags"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type a keyword to find hashtags"
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escribe una palabra para buscar etiquetas"
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe una palabra para buscar etiquetas"
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saisissez un mot-clé pour trouver des hashtags"
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez un mot-clé pour trouver des hashtags"
           }
         },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inserisci una parola per cercare hashtag"
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inserisci una parola per cercare hashtag"
           }
         },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "キーワードを入力してハッシュタグを検索"
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーワードを入力してハッシュタグを検索"
           }
         },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escreve uma palavra para encontrar hashtags"
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escreve uma palavra para encontrar hashtags"
           }
         },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "输入关键词，查找话题"
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入关键词，查找话题"
           }
         },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "輸入關鍵字，尋找話題"
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入關鍵字，尋找話題"
           }
         }
       }
     },
-    "compose.suggestions.searching": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suche…"
+    "compose.suggestions.searching" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suche…"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Searching…"
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Searching…"
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Buscando…"
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscando…"
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recherche…"
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recherche…"
           }
         },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ricerca…"
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricerca…"
           }
         },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "検索中…"
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "検索中…"
           }
         },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A pesquisar…"
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A pesquisar…"
           }
         },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在查找…"
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在查找…"
           }
         },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在搜尋…"
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在搜尋…"
           }
         }
       }
     },
-    "compose.suggestions.empty": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keine Treffer. Du kannst weiter tippen."
+    "compose.suggestions.empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Treffer. Du kannst weiter tippen."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No matches. You can keep typing."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matches. You can keep typing."
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sin coincidencias. Puedes seguir escribiendo."
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin coincidencias. Puedes seguir escribiendo."
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucun résultat. Vous pouvez continuer à écrire."
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun résultat. Vous pouvez continuer à écrire."
           }
         },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nessun risultato. Puoi continuare a scrivere."
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun risultato. Puoi continuare a scrivere."
           }
         },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "一致する候補がありません。そのまま入力できます。"
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一致する候補がありません。そのまま入力できます。"
           }
         },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sem resultados. Podes continuar a escrever."
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem resultados. Podes continuar a escrever."
           }
         },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没有找到匹配项，可以继续输入"
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有找到匹配项，可以继续输入"
           }
         },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "找不到符合的項目，可以繼續輸入"
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到符合的項目，可以繼續輸入"
           }
         }
       }
     },
-    "compose.suggestions.failed": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vorschläge nicht verfügbar. Du kannst weiter tippen."
+    "compose.suggestions.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vorschläge nicht verfügbar. Du kannst weiter tippen."
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suggestions unavailable. You can keep typing."
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggestions unavailable. You can keep typing."
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sugerencias no disponibles. Puedes seguir escribiendo."
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sugerencias no disponibles. Puedes seguir escribiendo."
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suggestions indisponibles. Vous pouvez continuer à écrire."
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggestions indisponibles. Vous pouvez continuer à écrire."
           }
         },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suggerimenti non disponibili. Puoi continuare a scrivere."
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggerimenti non disponibili. Puoi continuare a scrivere."
           }
         },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "候補を読み込めません。そのまま入力できます。"
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "候補を読み込めません。そのまま入力できます。"
           }
         },
-        "pt-PT": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sugestões indisponíveis. Podes continuar a escrever."
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sugestões indisponíveis. Podes continuar a escrever."
           }
         },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂时无法加载建议，可以继续输入"
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂时无法加载建议，可以继续输入"
           }
         },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暫時無法載入建議，可以繼續輸入"
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫時無法載入建議，可以繼續輸入"
           }
         }
       }
@@ -70808,85 +70808,355 @@
     "post.quotePending.dismiss" : {
       "extractionState" : "manual",
       "localizations" : {
-        "de" : { "stringUnit" : { "state" : "translated", "value" : "Verstanden" } },
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Got it" } },
-        "es" : { "stringUnit" : { "state" : "translated", "value" : "Entendido" } },
-        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Compris" } },
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Ho capito" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "わかりました" } },
-        "pt-PT" : { "stringUnit" : { "state" : "translated", "value" : "Entendido" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "明白了" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "明白了" } }
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verstanden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got it"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entendido"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compris"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ho capito"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "わかりました"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entendido"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "明白了"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "明白了"
+          }
+        }
       }
     },
     "post.quotePending.learnMore" : {
       "extractionState" : "manual",
       "localizations" : {
-        "de" : { "stringUnit" : { "state" : "translated", "value" : "Mehr erfahren" } },
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Learn More" } },
-        "es" : { "stringUnit" : { "state" : "translated", "value" : "Más información" } },
-        "fr" : { "stringUnit" : { "state" : "translated", "value" : "En savoir plus" } },
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Scopri di più" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "詳しく見る" } },
-        "pt-PT" : { "stringUnit" : { "state" : "translated", "value" : "Saber mais" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "了解更多" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "瞭解更多" } }
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mehr erfahren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Learn More"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más información"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En savoir plus"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scopri di più"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "詳しく見る"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saber mais"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "了解更多"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "瞭解更多"
+          }
+        }
       }
     },
     "post.quotePending.message" : {
       "extractionState" : "manual",
       "localizations" : {
-        "de" : { "stringUnit" : { "state" : "translated", "value" : "Auf Mastodon kann jeder festlegen, wer seine Beiträge zitieren darf. Dieser Beitrag wird veröffentlicht, sobald der ursprüngliche Autor zustimmt." } },
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "On Mastodon, people can control who may quote their posts. This post will be published after the original author approves it." } },
-        "es" : { "stringUnit" : { "state" : "translated", "value" : "En Mastodon, cada persona puede controlar quién cita sus publicaciones. Esta publicación se publicará cuando la autorice la persona autora original." } },
-        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Sur Mastodon, chacun peut contrôler qui peut citer ses publications. Cette publication sera publiée après l’accord de l’auteur d’origine." } },
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Su Mastodon, ogni persona può controllare chi può citare i suoi post. Questo post sarà pubblicato dopo l’approvazione dell’autore originale." } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "Mastodonでは、自分の投稿を引用できる相手を制御できます。この投稿は、元の投稿者が承認すると公開されます。" } },
-        "pt-PT" : { "stringUnit" : { "state" : "translated", "value" : "No Mastodon, cada pessoa pode controlar quem pode citar as suas publicações. Esta publicação será publicada após a aprovação do autor original." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "在 Mastodon 上，你可以控制其他人引用你嘟文的权限。此嘟文在得到原作者同意后就会发布。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "在 Mastodon 上，你可以控制其他人引用你嘟文的權限。此嘟文在得到原作者同意後就會發佈。" } }
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf Mastodon kann jeder festlegen, wer seine Beiträge zitieren darf. Dieser Beitrag wird veröffentlicht, sobald der ursprüngliche Autor zustimmt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On Mastodon, people can control who may quote their posts. This post will be published after the original author approves it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En Mastodon, cada persona puede controlar quién cita sus publicaciones. Esta publicación se publicará cuando la autorice la persona autora original."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur Mastodon, chacun peut contrôler qui peut citer ses publications. Cette publication sera publiée après l’accord de l’auteur d’origine."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su Mastodon, ogni persona può controllare chi può citare i suoi post. Questo post sarà pubblicato dopo l’approvazione dell’autore originale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mastodonでは、自分の投稿を引用できる相手を制御できます。この投稿は、元の投稿者が承認すると公開されます。"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Mastodon, cada pessoa pode controlar quem pode citar as suas publicações. Esta publicação será publicada após a aprovação do autor original."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Mastodon 上，你可以控制其他人引用你嘟文的权限。此嘟文在得到原作者同意后就会发布。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Mastodon 上，你可以控制其他人引用你嘟文的權限。此嘟文在得到原作者同意後就會發佈。"
+          }
+        }
       }
     },
     "post.quotePending.title" : {
       "extractionState" : "manual",
       "localizations" : {
-        "de" : { "stringUnit" : { "state" : "translated", "value" : "Beitrag ausstehend" } },
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Post pending" } },
-        "es" : { "stringUnit" : { "state" : "translated", "value" : "Publicación pendiente" } },
-        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Publication en attente" } },
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Post in attesa" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "投稿を保留中" } },
-        "pt-PT" : { "stringUnit" : { "state" : "translated", "value" : "Publicação pendente" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "嘟文待发布" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "嘟文待發佈" } }
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beitrag ausstehend"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post pending"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publicación pendiente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publication en attente"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post in attesa"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "投稿を保留中"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publicação pendente"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "嘟文待发布"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "嘟文待發佈"
+          }
+        }
       }
     },
     "post.quoteUnavailable.message" : {
       "extractionState" : "manual",
       "localizations" : {
-        "de" : { "stringUnit" : { "state" : "translated", "value" : "Der zitierte Beitrag wurde möglicherweise gelöscht, die Freigabe wurde widerrufen oder du darfst ihn nicht sehen." } },
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "The quoted post may have been deleted, its approval withdrawn, or you may not have permission to view it." } },
-        "es" : { "stringUnit" : { "state" : "translated", "value" : "La publicación citada puede haberse eliminado, su autorización puede haberse retirado o quizá no tengas permiso para verla." } },
-        "fr" : { "stringUnit" : { "state" : "translated", "value" : "La publication citée a peut-être été supprimée, son autorisation retirée, ou vous n’avez pas la permission de la voir." } },
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Il post citato potrebbe essere stato eliminato, la sua approvazione revocata oppure potresti non avere il permesso di visualizzarlo." } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "引用された投稿は削除されたか、承認が取り消されたか、表示する権限がない可能性があります。" } },
-        "pt-PT" : { "stringUnit" : { "state" : "translated", "value" : "A publicação citada pode ter sido eliminada, a sua aprovação retirada ou podes não ter permissão para a ver." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "该引用嘟文可能已被删除、撤销授权，或你无权查看。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "該引用嘟文可能已被刪除、撤銷授權，或你無權查看。" } }
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der zitierte Beitrag wurde möglicherweise gelöscht, die Freigabe wurde widerrufen oder du darfst ihn nicht sehen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The quoted post may have been deleted, its approval withdrawn, or you may not have permission to view it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La publicación citada puede haberse eliminado, su autorización puede haberse retirado o quizá no tengas permiso para verla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La publication citée a peut-être été supprimée, son autorisation retirée, ou vous n’avez pas la permission de la voir."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il post citato potrebbe essere stato eliminato, la sua approvazione revocata oppure potresti non avere il permesso di visualizzarlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引用された投稿は削除されたか、承認が取り消されたか、表示する権限がない可能性があります。"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A publicação citada pode ter sido eliminada, a sua aprovação retirada ou podes não ter permissão para a ver."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该引用嘟文可能已被删除、撤销授权，或你无权查看。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該引用嘟文可能已被刪除、撤銷授權，或你無權查看。"
+          }
+        }
       }
     },
     "post.quoteUnavailable.title" : {
       "extractionState" : "manual",
       "localizations" : {
-        "de" : { "stringUnit" : { "state" : "translated", "value" : "Zitierter Beitrag nicht verfügbar" } },
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Quoted post unavailable" } },
-        "es" : { "stringUnit" : { "state" : "translated", "value" : "Publicación citada no disponible" } },
-        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Publication citée indisponible" } },
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Post citato non disponibile" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "引用された投稿を表示できません" } },
-        "pt-PT" : { "stringUnit" : { "state" : "translated", "value" : "Publicação citada indisponível" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "无法显示引用嘟文" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "無法顯示引用嘟文" } }
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zitierter Beitrag nicht verfügbar"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quoted post unavailable"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publicación citada no disponible"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publication citée indisponible"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post citato non disponibile"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引用された投稿を表示できません"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publicação citada indisponível"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法显示引用嘟文"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法顯示引用嘟文"
+          }
+        }
       }
     },
     "post.noTextContent" : {
@@ -88415,15 +88685,60 @@
     "search.loading" : {
       "extractionState" : "manual",
       "localizations" : {
-        "de" : { "stringUnit" : { "state" : "translated", "value" : "Suche läuft …" } },
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Searching…" } },
-        "es" : { "stringUnit" : { "state" : "translated", "value" : "Buscando…" } },
-        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Recherche…" } },
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Ricerca…" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "検索中…" } },
-        "pt-PT" : { "stringUnit" : { "state" : "translated", "value" : "A pesquisar…" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "正在搜索…" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "正在搜尋…" } }
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suche läuft …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Searching…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscando…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recherche…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricerca…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "検索中…"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A pesquisar…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在搜索…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在搜尋…"
+          }
+        }
       }
     },
     "search.localSearches" : {
@@ -89137,15 +89452,60 @@
     "search.typing.hint" : {
       "extractionState" : "manual",
       "localizations" : {
-        "de" : { "stringUnit" : { "state" : "translated", "value" : "Tippe weiter, um zu suchen" } },
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Keep typing to search" } },
-        "es" : { "stringUnit" : { "state" : "translated", "value" : "Sigue escribiendo para buscar" } },
-        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Continuez à saisir pour rechercher" } },
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Continua a digitare per cercare" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "入力を続けて検索" } },
-        "pt-PT" : { "stringUnit" : { "state" : "translated", "value" : "Continue a escrever para pesquisar" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "继续输入以搜索" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "繼續輸入以搜尋" } }
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe weiter, um zu suchen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep typing to search"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sigue escribiendo para buscar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuez à saisir pour rechercher"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continua a digitare per cercare"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入力を続けて検索"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue a escrever para pesquisar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续输入以搜索"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續輸入以搜尋"
+          }
+        }
       }
     },
     "search.error.discoverFailed" : {
@@ -103212,6 +103572,950 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "該實例限制了未登入瀏覽本站時間軸，目前為你顯示其熱門公開貼文。"
+          }
+        }
+      }
+    },
+    "liveActivity.uploadingSingle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medien werden hochgeladen…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uploading media…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subiendo multimedia…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléversement du média…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caricamento media…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メディアをアップロード中…"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A carregar multimédia…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在上传媒体…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在上傳媒體…"
+          }
+        }
+      }
+    },
+    "liveActivity.uploadingProgress" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medien werden hochgeladen (%lld/%lld)…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uploading media (%lld/%lld)…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subiendo multimedia (%lld/%lld)…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléversement des médias (%lld/%lld)…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caricamento media (%lld/%lld)…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メディアをアップロード中 (%lld/%lld)…"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A carregar multimédia (%lld/%lld)…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在上传媒体（%lld/%lld）…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在上傳媒體（%lld/%lld）…"
+          }
+        }
+      }
+    },
+    "liveActivity.uploadFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medien-Upload fehlgeschlagen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Media upload failed"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error al subir multimedia"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec du téléversement"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caricamento media non riuscito"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メディアのアップロードに失敗しました"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Falha ao carregar multimédia"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "媒体上传失败"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "媒體上傳失敗"
+          }
+        }
+      }
+    },
+    "liveActivity.publishing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beitrag wird veröffentlicht…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publishing post…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publicando publicación…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publication en cours…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pubblicazione del post…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "投稿を公開中…"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A publicar…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在发布帖子…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在發佈貼文…"
+          }
+        }
+      }
+    },
+    "liveActivity.scheduling" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beitrag wird geplant…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scheduling post…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programando publicación…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programmation en cours…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programmazione del post…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "予約投稿を設定中…"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A agendar publicação…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在设置定时发布…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在設定排程發佈…"
+          }
+        }
+      }
+    },
+    "liveActivity.published" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beitrag veröffentlicht"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post published"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publicación enviada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publication envoyée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post pubblicato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "投稿を公開しました"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publicação enviada"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帖子已发布"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼文已發佈"
+          }
+        }
+      }
+    },
+    "liveActivity.scheduled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beitrag geplant"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post scheduled"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publicación programada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publication programmée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post programmato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "投稿を予約しました"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publicação agendada"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时发布已设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已設定排程發佈"
+          }
+        }
+      }
+    },
+    "liveActivity.publishFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veröffentlichung fehlgeschlagen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed to publish"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo publicar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de la publication"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pubblicazione non riuscita"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "投稿に失敗しました"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Falha ao publicar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发布失败"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "發佈失敗"
+          }
+        }
+      }
+    },
+    "spotlight.bookmark.kind" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moro-Lesezeichen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moro Bookmark"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcador de Moro"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signet Moro"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segnalibro Moro"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moro ブックマーク"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcador do Moro"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moro 书签"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moro 書籤"
+          }
+        }
+      }
+    },
+    "spotlight.list.kind" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moro-Liste"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moro List"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lista de Moro"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liste Moro"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lista Moro"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moro リスト"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lista do Moro"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moro 列表"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moro 清單"
+          }
+        }
+      }
+    },
+    "spotlight.remote.kind" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Externer Server"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remote Instance"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instancia remota"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instance distante"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Istanza remota"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモートサーバー"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instância remota"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "远程实例"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遠端實例"
+          }
+        }
+      }
+    },
+    "spotlight.remote.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffentliche Timeline in Moro ansehen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browse public timeline in Moro"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explorar la cronología pública en Moro"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parcourir le fil public dans Moro"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esplora la timeline pubblica in Moro"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moro で公開タイムラインを閲覧"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explorar a cronologia pública no Moro"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Moro 中浏览公共时间线"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Moro 中瀏覽公開時間軸"
+          }
+        }
+      }
+    },
+    "spotlight.openFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Eintrag konnte nicht geöffnet werden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not open this item."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo abrir este elemento."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d'ouvrir cet élément."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile aprire questo elemento."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この項目を開けませんでした。"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível abrir este item."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开此项目。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟此項目。"
+          }
+        }
+      }
+    },
+    "commands.navigate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navigation"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navigate"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navegar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navigation"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navigazione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ナビゲーション"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navegar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导航"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "導覽"
+          }
+        }
+      }
+    },
+    "commands.refresh" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualiser"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiorna"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualizar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新整理"
+          }
+        }
+      }
+    },
+    "commands.toggleMenu" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menü ein-/ausblenden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toggle Menu"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar u ocultar menú"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher/masquer le menu"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra/nascondi menu"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メニューを切り替え"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar ou ocultar menu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换侧边菜单"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換側邊選單"
           }
         }
       }

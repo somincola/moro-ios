@@ -7,6 +7,7 @@
 //
 
 import Combine
+import CoreSpotlight
 import Foundation
 import MoroLocalization
 import UIKit
@@ -117,6 +118,8 @@ final class AppQuickActionCenter: ObservableObject {
 
     static let shared = AppQuickActionCenter()
     static let didReceiveDestination = Notification.Name("com.somincola.moro.quickAction.didReceiveDestination")
+    static let didReceiveShortcutAction = Notification.Name("com.somincola.moro.quickAction.didReceiveShortcutAction")
+    static let didReceiveSpotlightTarget = Notification.Name("com.somincola.moro.quickAction.didReceiveSpotlightTarget")
 
     private struct ShortcutSignature: Equatable {
         let accountID: String?
@@ -126,6 +129,8 @@ final class AppQuickActionCenter: ObservableObject {
     }
 
     @Published private(set) var pendingDestination: MoroWidgetDestination?
+    @Published private(set) var pendingShortcutAction: MoroShortcutAction?
+    @Published private(set) var pendingSpotlightTarget: MoroSpotlightTarget?
 
     private let notificationCenter: NotificationCenter
     private var lastSyncedSignature: ShortcutSignature?
@@ -139,6 +144,16 @@ final class AppQuickActionCenter: ObservableObject {
         notificationCenter.post(name: Self.didReceiveDestination, object: nil)
     }
 
+    func enqueue(_ action: MoroShortcutAction) {
+        pendingShortcutAction = action
+        notificationCenter.post(name: Self.didReceiveShortcutAction, object: nil)
+    }
+
+    func enqueue(_ target: MoroSpotlightTarget) {
+        pendingSpotlightTarget = target
+        notificationCenter.post(name: Self.didReceiveSpotlightTarget, object: nil)
+    }
+
     @discardableResult
     func handleShortcutItem(_ item: UIApplicationShortcutItem) -> Bool {
         guard let action = AppQuickAction(shortcutType: item.type) else {
@@ -149,12 +164,50 @@ final class AppQuickActionCenter: ObservableObject {
     }
 
     @discardableResult
-    func receive(url: URL) -> Bool {
-        guard let destination = MoroWidgetDestination(deepLinkURL: url) else {
+    func handleSpotlightActivity(_ activity: NSUserActivity) -> Bool {
+        guard activity.activityType == CSSearchableItemActionType,
+            let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+            let target = MoroSpotlightTarget(uniqueIdentifier: identifier)
+        else {
             return false
         }
-        enqueue(destination)
+        enqueue(target)
         return true
+    }
+
+    @discardableResult
+    func receive(url: URL) -> Bool {
+        if let destination = MoroWidgetDestination(deepLinkURL: url) {
+            enqueue(destination)
+            return true
+        }
+        if let remoteDomain = Self.parseRemoteDeepLinkDomain(url) {
+            enqueue(.openRemoteInstance(domain: remoteDomain))
+            return true
+        }
+        return false
+    }
+
+    static func parseRemoteDeepLinkDomain(_ url: URL) -> String? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            components.scheme?.lowercased() == "moro",
+            components.host?.lowercased() == "remote",
+            components.user == nil,
+            components.password == nil,
+            components.port == nil,
+            components.queryItems == nil,
+            components.fragment == nil
+        else {
+            return nil
+        }
+
+        let segments = components.path
+            .split(separator: "/", omittingEmptySubsequences: true)
+            .map(String.init)
+        guard segments.count == 1, let rawDomain = segments.first else {
+            return nil
+        }
+        return MoroRemoteDomainNormalizer.normalize(rawDomain)
     }
 
     func consumePendingDestination(
@@ -168,6 +221,23 @@ final class AppQuickActionCenter: ObservableObject {
             return pendingDestination
         }
         return MoroWidgetHandoffStore.consume(from: handoffDefaults, now: now)?.destination
+    }
+
+    func consumePendingShortcutAction(
+        handoffDefaults: UserDefaults? = MoroWidgetSharedStore.sharedUserDefaults(),
+        now: Date = Date()
+    ) -> MoroShortcutAction? {
+        if let pendingShortcutAction {
+            self.pendingShortcutAction = nil
+            _ = MoroShortcutHandoffStore.consume(from: handoffDefaults, now: now)
+            return pendingShortcutAction
+        }
+        return MoroShortcutHandoffStore.consume(from: handoffDefaults, now: now)?.action
+    }
+
+    func consumePendingSpotlightTarget() -> MoroSpotlightTarget? {
+        defer { pendingSpotlightTarget = nil }
+        return pendingSpotlightTarget
     }
 
     func syncShortcutItems(

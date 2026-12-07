@@ -13,16 +13,18 @@ import Foundation
 /// schedules exactly one more pass, so anything that changed mid-flight is still fetched.
 /// Every caller returns once the data is at least as new as its request.
 @MainActor
-final class CoalescedRefresh {
+public final class CoalescedRefresh {
     // Avoid synthesized isolated teardown on the iOS 26.0–26.2 concurrency runtime.
     nonisolated deinit {}
 
     private var running: Task<Void, Never>?
     private var needsAnotherPass = false
 
-    var isRunning: Bool { running != nil }
+    public init() {}
 
-    func run(_ operation: @escaping @MainActor () async -> Void) async {
+    public var isRunning: Bool { running != nil }
+
+    public func run(_ operation: @escaping @MainActor () async -> Void) async {
         if let running {
             needsAnotherPass = true
             await running.value

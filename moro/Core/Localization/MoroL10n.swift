@@ -2467,4 +2467,31 @@ public enum MoroL10n {
         public static var titleServerError: String { text("error.title.serverError") }
         public static var titleSomethingWentWrong: String { text("error.title.somethingWentWrong") }
     }
+
+    public enum LiveActivity {
+        public static var uploadingSingle: String { text("liveActivity.uploadingSingle") }
+        public static func uploadingProgress(_ completed: Int, _ total: Int) -> String {
+            format("liveActivity.uploadingProgress", Int64(completed), Int64(total))
+        }
+        public static var uploadFailed: String { text("liveActivity.uploadFailed") }
+        public static var publishing: String { text("liveActivity.publishing") }
+        public static var scheduling: String { text("liveActivity.scheduling") }
+        public static var published: String { text("liveActivity.published") }
+        public static var scheduled: String { text("liveActivity.scheduled") }
+        public static var publishFailed: String { text("liveActivity.publishFailed") }
+    }
+
+    public enum Spotlight {
+        public static var bookmarkKind: String { text("spotlight.bookmark.kind") }
+        public static var listKind: String { text("spotlight.list.kind") }
+        public static var remoteInstanceKind: String { text("spotlight.remote.kind") }
+        public static var remoteInstanceSubtitle: String { text("spotlight.remote.subtitle") }
+        public static var openFailed: String { text("spotlight.openFailed") }
+    }
+
+    public enum Commands {
+        public static var navigate: String { text("commands.navigate") }
+        public static var refresh: String { text("commands.refresh") }
+        public static var toggleMenu: String { text("commands.toggleMenu") }
+    }
 }

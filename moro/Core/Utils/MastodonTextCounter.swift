@@ -9,9 +9,9 @@
 
 import Foundation
 
-enum MastodonTextCounter {
+public enum MastodonTextCounter {
     /// Mastodon's default `characters_reserved_per_url`.
-    static let charactersReservedPerURL = 23
+    public static let charactersReservedPerURL = 23
 
     private static let urlRegex = try? NSRegularExpression(
         pattern: "https?://[^\\s]+",
@@ -25,7 +25,7 @@ enum MastodonTextCounter {
     )
 
     /// The Mastodon-equivalent character count of `text`.
-    static func count(_ text: String) -> Int {
+    public static func count(_ text: String) -> Int {
         var transformed = text
 
         if let urlRegex {
@@ -52,7 +52,7 @@ enum MastodonTextCounter {
     /// (spoiler text) plus the status text. The server takes the spoiler text as-is,
     /// so URLs and mentions in it get no length concession. Pass an empty string
     /// when the content warning is off, because that text is never sent.
-    static func count(text: String, spoilerText: String) -> Int {
+    public static func count(text: String, spoilerText: String) -> Int {
         spoilerText.count + count(text)
     }
 }

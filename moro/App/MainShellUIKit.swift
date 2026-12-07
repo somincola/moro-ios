@@ -561,9 +561,10 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
         private func publishTabBarHeight() {
             let frame = mainTabController.tabBar.frame
             guard frame.height > 0 else { return }
-            // On iPhone Duo the bar runs down the side, so nothing covers the bottom of the
-            // content and only the compose button's clearance remains.
-            let height = frame.height > frame.width ? 0 : frame.height
+            let height = Self.resolvedBottomTabBarHeight(
+                tabBarFrame: frame,
+                containerBounds: mainTabController.view.bounds
+            )
             let trailingInset = Self.resolvedTabBarTrailingInset(in: mainTabController.tabBar)
 
             let heightChanged = abs(coordinator.tabBarHeight - height) > 0.5
@@ -579,6 +580,18 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
                     self.coordinator.tabBarTrailingInset = trailingInset
                 }
             }
+        }
+
+        /// Returns the bottom height occupied by the tab bar, or `0` when the system places the bar
+        /// along the leading edge (iPhone Duo vertical side bar) or top edge (iPadOS 18+ floating tab bar).
+        static func resolvedBottomTabBarHeight(
+            tabBarFrame: CGRect,
+            containerBounds: CGRect
+        ) -> CGFloat {
+            guard tabBarFrame.height > 0 else { return 0 }
+            if tabBarFrame.height > tabBarFrame.width { return 0 }
+            if containerBounds.height > 0 && tabBarFrame.minY < containerBounds.midY { return 0 }
+            return tabBarFrame.height
         }
 
         private static func resolvedTabBarTrailingInset(in tabBar: UITabBar) -> CGFloat {

@@ -1,26 +1,26 @@
 //
 //  PushSubscription.swift
-//  moro
+//  MoroModels
 //
 //  Server push subscription model.
 //
 
 import Foundation
 
-nonisolated struct PushSubscription: Codable {
-    nonisolated struct Alerts: Codable, Equatable {
-        var mention: Bool
-        var status: Bool
-        var reblog: Bool
-        var follow: Bool
-        var followRequest: Bool
-        var favourite: Bool
-        var poll: Bool
-        var update: Bool
-        var adminSignUp: Bool
-        var adminReport: Bool
+public struct PushSubscription: Codable, Equatable, Sendable {
+    public struct Alerts: Codable, Equatable, Sendable {
+        public var mention: Bool
+        public var status: Bool
+        public var reblog: Bool
+        public var follow: Bool
+        public var followRequest: Bool
+        public var favourite: Bool
+        public var poll: Bool
+        public var update: Bool
+        public var adminSignUp: Bool
+        public var adminReport: Bool
 
-        nonisolated enum CodingKeys: String, CodingKey {
+        enum CodingKeys: String, CodingKey {
             case mention
             case status
             case reblog
@@ -33,7 +33,7 @@ nonisolated struct PushSubscription: Codable {
             case adminReport = "admin.report"
         }
 
-        init(
+        public init(
             mention: Bool = false,
             status: Bool = false,
             reblog: Bool = false,
@@ -58,13 +58,27 @@ nonisolated struct PushSubscription: Codable {
         }
     }
 
-    let id: Int?
-    let endpoint: String?
-    let serverKey: String?
-    var alerts: Alerts
-    var policy: String?
+    public let id: Int?
+    public let endpoint: String?
+    public let serverKey: String?
+    public var alerts: Alerts
+    public var policy: String?
 
-    nonisolated enum CodingKeys: String, CodingKey {
+    public init(
+        id: Int? = nil,
+        endpoint: String? = nil,
+        serverKey: String? = nil,
+        alerts: Alerts,
+        policy: String? = nil
+    ) {
+        self.id = id
+        self.endpoint = endpoint
+        self.serverKey = serverKey
+        self.alerts = alerts
+        self.policy = policy
+    }
+
+    enum CodingKeys: String, CodingKey {
         case id
         case endpoint
         case serverKey = "server_key"

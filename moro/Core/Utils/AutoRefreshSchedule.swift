@@ -15,27 +15,27 @@ import Foundation
 ///   (`backoffSteps`); one success or one refresh the reader asked for resets that.
 /// - While offline nothing is due; a check skipped then is owed, and runs once the
 ///   connection is back (`isDue` stays true until a refresh is recorded).
-struct AutoRefreshSchedule: Equatable, Sendable {
-    static let backoffSteps: [TimeInterval] = [30, 60, 120, 300]
+public struct AutoRefreshSchedule: Equatable, Sendable {
+    public static let backoffSteps: [TimeInterval] = [30, 60, 120, 300]
 
-    let ttl: TimeInterval
-    private(set) var lastSuccess: Date?
-    private(set) var consecutiveFailures = 0
-    private(set) var lastFailure: Date?
-    private(set) var owesCatchUp = false
+    public let ttl: TimeInterval
+    public private(set) var lastSuccess: Date?
+    public private(set) var consecutiveFailures = 0
+    public private(set) var lastFailure: Date?
+    public private(set) var owesCatchUp = false
 
-    init(ttl: TimeInterval) {
+    public init(ttl: TimeInterval) {
         self.ttl = ttl
     }
 
     /// How long after `lastFailure` the next automatic refresh may run, or nil when the
     /// last refresh didn't fail.
-    var backoffDelay: TimeInterval? {
+    public var backoffDelay: TimeInterval? {
         guard consecutiveFailures > 0 else { return nil }
         return Self.backoffSteps[min(consecutiveFailures, Self.backoffSteps.count) - 1]
     }
 
-    func isDue(now: Date = Date(), isOffline: Bool) -> Bool {
+    public func isDue(now: Date = Date(), isOffline: Bool) -> Bool {
         guard !isOffline else { return false }
         if owesCatchUp { return true }
         if let backoffDelay, let lastFailure {
@@ -46,7 +46,7 @@ struct AutoRefreshSchedule: Equatable, Sendable {
     }
 
     /// Asks whether a check is due right now, remembering one skipped for being offline.
-    mutating func shouldRefresh(now: Date = Date(), isOffline: Bool) -> Bool {
+    public mutating func shouldRefresh(now: Date = Date(), isOffline: Bool) -> Bool {
         if isOffline {
             owesCatchUp = true
             return false
@@ -54,7 +54,7 @@ struct AutoRefreshSchedule: Equatable, Sendable {
         return isDue(now: now, isOffline: false)
     }
 
-    mutating func recordSuccess(at now: Date = Date()) {
+    public mutating func recordSuccess(at now: Date = Date()) {
         lastSuccess = now
         consecutiveFailures = 0
         lastFailure = nil
@@ -63,7 +63,7 @@ struct AutoRefreshSchedule: Equatable, Sendable {
 
     /// Only automatic failures lengthen the wait; the reader's own failed refresh already
     /// told them, and their next attempt should not be held back.
-    mutating func recordFailure(at now: Date = Date(), automatic: Bool) {
+    public mutating func recordFailure(at now: Date = Date(), automatic: Bool) {
         owesCatchUp = false
         if automatic {
             consecutiveFailures += 1
@@ -73,7 +73,7 @@ struct AutoRefreshSchedule: Equatable, Sendable {
         }
     }
 
-    mutating func resetBackoff() {
+    public mutating func resetBackoff() {
         consecutiveFailures = 0
         lastFailure = nil
     }

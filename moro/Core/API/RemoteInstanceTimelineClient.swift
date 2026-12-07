@@ -185,6 +185,11 @@ struct RemoteInstanceTimelineClient: RemoteInstanceTimelineFetching {
                 nextOffset: nil
             )
         } catch let error as APIError where shouldFallbackToTrending(error) {
+            if let normalized = Self.normalizeDomain(domain) {
+                Task { @MainActor in
+                    ServerCapabilityStore.shared.recordPublicLocalTimelineSupported(false, for: normalized)
+                }
+            }
             let statuses = try await fetchTrendingStatuses(domain: domain, offset: offset, limit: limit)
             return RemoteTimelinePage(
                 statuses: statuses,
