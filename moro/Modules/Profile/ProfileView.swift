@@ -258,6 +258,7 @@ struct ProfileView: View {
             }
         }
         .environment(\.profileAccountEmoji, emoji)
+        .environment(\.moroFilterContext, .account)
         .task(id: source) {
             guard let source else { return }
             let codes = source.missingCodes

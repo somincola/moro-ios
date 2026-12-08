@@ -314,9 +314,71 @@ final class ProfileFixtureProtocol: URLProtocol, @unchecked Sendable {
                           "domain_blocking": false, "endorsed": false, "notifying": false])
         }
         if path == "/api/v2/filters" {
+            if method == "POST",
+               let payload = try? JSONSerialization.jsonObject(with: body(request)) as? [String: Any] {
+                let title = payload["title"] as? String ?? "New filter"
+                let context = payload["context"] as? [String] ?? ["home"]
+                let action = payload["filter_action"] as? String ?? "warn"
+                let rawKeywords = payload["keywords_attributes"] as? [[String: Any]] ?? []
+                let keywords: [[String: Any]] = rawKeywords.enumerated().map { index, item in
+                    [
+                        "id": "fixture-created-keyword-\(index)",
+                        "keyword": item["keyword"] as? String ?? "",
+                        "whole_word": item["whole_word"] as? Bool ?? true,
+                    ]
+                }
+                return (200, [
+                    "id": "fixture-created-filter",
+                    "title": title,
+                    "context": context,
+                    "expires_at": NSNull(),
+                    "filter_action": action,
+                    "keywords": keywords,
+                ])
+            }
             return (200, [["id": "fixture-filter", "title": "Spoiler filter", "context": ["home"],
                            "expires_at": NSNull(), "filter_action": "warn",
                            "keywords": [["id": "fixture-keyword", "keyword": "spoiler", "whole_word": true]]]])
+        }
+        if path.hasPrefix("/api/v2/filters/"), method == "PUT" {
+            let id = String(path.split(separator: "/").last ?? "fixture-filter")
+            let payload = (try? JSONSerialization.jsonObject(with: body(request)) as? [String: Any]) ?? [:]
+            var keywords: [[String: Any]] = [
+                ["id": "fixture-keyword", "keyword": "spoiler", "whole_word": true]
+            ]
+            if let mutations = payload["keywords_attributes"] as? [[String: Any]] {
+                var createdIndex = 0
+                for item in mutations {
+                    let itemID = item["id"] as? String
+                    let destroy = item["_destroy"] as? Bool ?? false
+                    if destroy, let itemID {
+                        keywords.removeAll { ($0["id"] as? String) == itemID }
+                    } else if let itemID,
+                              let index = keywords.firstIndex(where: { ($0["id"] as? String) == itemID }) {
+                        if let word = item["keyword"] as? String {
+                            keywords[index]["keyword"] = word
+                        }
+                        if let wholeWord = item["whole_word"] as? Bool {
+                            keywords[index]["whole_word"] = wholeWord
+                        }
+                    } else if let word = item["keyword"] as? String {
+                        createdIndex += 1
+                        keywords.append([
+                            "id": "fixture-added-keyword-\(createdIndex)",
+                            "keyword": word,
+                            "whole_word": item["whole_word"] as? Bool ?? true,
+                        ])
+                    }
+                }
+            }
+            return (200, [
+                "id": id,
+                "title": payload["title"] as? String ?? "Spoiler filter",
+                "context": payload["context"] as? [String] ?? ["home"],
+                "expires_at": NSNull(),
+                "filter_action": payload["filter_action"] as? String ?? "warn",
+                "keywords": keywords,
+            ])
         }
         if path.hasPrefix("/api/v2/filters/"), method == "DELETE" { return (200, [:]) }
         if path == "/api/v1/domain_blocks" {

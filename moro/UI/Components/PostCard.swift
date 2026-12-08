@@ -197,6 +197,7 @@ struct PostCard: View {
                 VStack(alignment: .leading, spacing: 0) {
                     PostContent(
                         status: status,
+                        filterStatus: self.status,
                         translationAPIClient: translationAPIClient,
                         translationViewModel: translationViewModel,
                         onMentionTap: actions.navigation?.onMentionTap,

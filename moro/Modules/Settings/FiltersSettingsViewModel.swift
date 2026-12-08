@@ -42,15 +42,16 @@ final class FiltersSettingsViewModel: ObservableObject {
 
     func createFilter(
         title: String,
-        keyword: String,
+        keywords: [ServerFilter.KeywordMutation],
         contexts: [ServerFilter.Context],
         action: ServerFilter.Action
     ) async -> Bool {
+        guard !keywords.isEmpty else { return false }
         do {
             let validContexts = contexts.filter { $0 != .unknown }
             let created = try await apiClient.createFilter(
                 title: title,
-                keyword: keyword,
+                keywords: keywords,
                 contexts: validContexts,
                 action: action
             )
@@ -63,6 +64,22 @@ final class FiltersSettingsViewModel: ObservableObject {
             AppFeedbackCenter.shared.showError(MoroL10n.Filters.toastCreateFailedShort)
             return false
         }
+    }
+
+    func createFilter(
+        title: String,
+        keyword: String,
+        contexts: [ServerFilter.Context],
+        action: ServerFilter.Action
+    ) async -> Bool {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        return await createFilter(
+            title: title,
+            keywords: [.create(keyword: trimmed, wholeWord: true)],
+            contexts: contexts,
+            action: action
+        )
     }
 
     func addKeyword(
@@ -152,7 +169,8 @@ final class FiltersSettingsViewModel: ObservableObject {
         id: String,
         title: String,
         contexts: [ServerFilter.Context],
-        action: ServerFilter.Action
+        action: ServerFilter.Action,
+        keywords: [ServerFilter.KeywordMutation] = []
     ) async -> Bool {
         do {
             let validContexts = contexts.filter { $0 != .unknown }
@@ -160,7 +178,8 @@ final class FiltersSettingsViewModel: ObservableObject {
                 id: id,
                 title: title,
                 contexts: validContexts,
-                action: action
+                action: action,
+                keywords: keywords
             )
             if let index = filters.firstIndex(where: { $0.id == id }) {
                 filters[index] = updated

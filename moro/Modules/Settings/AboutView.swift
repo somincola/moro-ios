@@ -47,6 +47,13 @@ struct AboutView: View {
                     )
                 }
                 .accessibilityIdentifier("about.followAuthor")
+                Link(destination: MoroBrand.officialXURL) {
+                    xLinkRow(
+                        title: MoroL10n.About.followX,
+                        value: MoroBrand.officialXHandle
+                    )
+                }
+                .accessibilityIdentifier("about.followX")
                 externalLinkRow(
                     title: MoroL10n.AppSupport.rate,
                     systemImage: "star",
@@ -135,6 +142,36 @@ struct AboutView: View {
     ) -> some View {
         Link(destination: destination) {
             rowLabel(title: title, systemImage: systemImage, accessory: "arrow.up.right")
+        }
+    }
+
+    private func xLinkRow(title: String, value: String) -> some View {
+        HStack(spacing: MoroSettingsMetrics.iconTitleSpacing) {
+            Text(verbatim: "𝕏")
+                .moroScaledFont(size: MoroSettingsMetrics.iconPointSize, weight: .semibold)
+                .foregroundStyle(theme.colors.textSecondary)
+                .frame(width: iconColumnWidth)
+                .accessibilityHidden(true)
+
+            Text(title)
+                .font(.body)
+                .foregroundStyle(theme.colors.textPrimary)
+
+            Spacer(minLength: 8)
+
+            Text(verbatim: value)
+                .font(.body)
+                .foregroundStyle(theme.colors.textSecondary)
+                .lineLimit(1)
+
+            Image(systemName: "arrow.up.right")
+                .moroScaledFont(size: 13, weight: .semibold)
+                .foregroundStyle(theme.colors.textTertiary)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .alignmentGuide(.listRowSeparatorLeading) { dimensions in
+            dimensions[.leading] + iconColumnWidth + MoroSettingsMetrics.iconTitleSpacing
         }
     }
 

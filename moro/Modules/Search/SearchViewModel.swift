@@ -288,14 +288,20 @@ final class SearchViewModel: ObservableObject {
         append: Bool
     ) {
         let previousTotal = append ? totalCount(in: results, for: scope) : 0
-        let merged = append ? mergeResults(base: results, incoming: response) : response
+        let visibleResponse = SearchResults(
+            accounts: response.accounts,
+            statuses: response.statuses.filter { !$0.shouldHideByFilter(in: .public) },
+            hashtags: response.hashtags
+        )
+        let merged = append ? mergeResults(base: results, incoming: visibleResponse) : visibleResponse
         let currentPageCount = pageCount(in: response, for: scope)
         let hasServerMore = scope != .all && currentPageCount >= limit
 
         results = merged
         if append {
             let appendedCount = max(totalCount(in: merged, for: scope) - previousTotal, 0)
-            hasMoreResults = hasServerMore && appendedCount > 0
+            let hadHiddenStatuses = response.statuses.count > visibleResponse.statuses.count
+            hasMoreResults = hasServerMore && (appendedCount > 0 || hadHiddenStatuses)
         } else {
             hasMoreResults = hasServerMore
         }

@@ -151,9 +151,11 @@ final class ThreadedConversationModel: ObservableObject {
     ) -> [ThreadItem] {
         var items: [ThreadItem] = []
         
-        // Build ancestors chain (reply chain leading to focused post)
+        // Build ancestors chain (reply chain leading to focused post), omitting statuses
+        // hidden by server-side thread filters.
+        let visibleAncestors = context.ancestors.filter { !$0.shouldHideByFilter(in: .thread) }
         let ancestors = buildAncestorChain(
-            from: context.ancestors,
+            from: visibleAncestors,
             leadingTo: focusedStatus
         )
         
@@ -171,8 +173,9 @@ final class ThreadedConversationModel: ObservableObject {
         }
         
         // Process descendants - show connection lines for OP engagement and self-reply chains
+        let visibleDescendants = context.descendants.filter { !$0.shouldHideByFilter(in: .thread) }
         let orderedReplies = orderedDescendants(
-            context.descendants,
+            visibleDescendants,
             replyingTo: focusedStatus
         )
         let descendants = orderedReplies.statuses

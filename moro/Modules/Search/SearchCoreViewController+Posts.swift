@@ -5,7 +5,8 @@ extension SearchCoreViewController {
     func hostedPlaybackContent(_ content: AnyView) -> AnyView {
         AnyView(content
             .environment(\.moroPlaybackScope, playbackScope)
-            .environment(\.moroUIKitScrollVisibility, avatarVisibility))
+            .environment(\.moroUIKitScrollVisibility, avatarVisibility)
+            .environment(\.moroFilterContext, .public))
     }
 
     func configureAccountPlayback(_ cell: SearchResultLineCell) {
@@ -63,7 +64,10 @@ extension SearchCoreViewController {
         switch update {
         case .post(let status):
             transform = { statuses in
-                statuses.map { $0.incorporatingDisplayStatusUpdate(status.displayStatus) }
+                statuses.compactMap { current in
+                    let merged = current.incorporatingDisplayStatusUpdate(status.displayStatus)
+                    return merged.shouldHideByFilter(in: .public) ? nil : merged
+                }
             }
         case .deletedPost(let id):
             transform = { statuses in statuses.filter { $0.id != id && $0.displayStatus.id != id } }

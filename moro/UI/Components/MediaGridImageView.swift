@@ -11,6 +11,7 @@ import SwiftUI
 struct MediaGridImageView: View {
     let attachment: Status.Attachment
     let isSensitive: Bool
+    let filterBlurWarning: String?
     let transitionNamespace: Namespace.ID
     let contentMode: ContentMode
     var onTap: (() -> Void)? = nil
@@ -22,21 +23,27 @@ struct MediaGridImageView: View {
     init(
         attachment: Status.Attachment,
         isSensitive: Bool,
+        filterBlurWarning: String? = nil,
         transitionNamespace: Namespace.ID,
         contentMode: ContentMode = .fill,
         onTap: (() -> Void)? = nil
     ) {
         self.attachment = attachment
         self.isSensitive = isSensitive
+        self.filterBlurWarning = filterBlurWarning
         self.transitionNamespace = transitionNamespace
         self.contentMode = contentMode
         self.onTap = onTap
     }
 
-    /// Concealment follows the Media Display setting, so flipping it updates
-    /// every visible cell without re-creating them.
+    /// Concealment follows the Media Display setting, while a server `blur` filter
+    /// always conceals media until the reader explicitly taps to reveal.
     private var isConcealed: Bool {
-        mediaPrefs.concealsMedia(markedSensitive: isSensitive) && !isRevealed
+        (filterBlurWarning != nil || mediaPrefs.concealsMedia(markedSensitive: isSensitive)) && !isRevealed
+    }
+
+    private var concealWarningLabel: String {
+        filterBlurWarning ?? mediaPrefs.concealLabel(markedSensitive: isSensitive)
     }
 
     /// Determine if this attachment is a GIF
@@ -112,7 +119,7 @@ struct MediaGridImageView: View {
         let alt = attachment.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let base = alt.isEmpty ? MoroL10n.Media.accessibilityImage : alt
         if isConcealed {
-            return Text("\(mediaPrefs.concealLabel(markedSensitive: isSensitive)), \(base)")
+            return Text("\(concealWarningLabel), \(base)")
         }
         return Text(base)
     }
@@ -148,10 +155,12 @@ struct MediaGridImageView: View {
                     .moroScaledFont(size: 28, weight: .medium)
                     .foregroundStyle(.white)
 
-                Text(mediaPrefs.concealLabel(markedSensitive: isSensitive))
+                Text(concealWarningLabel)
                     .font(theme.typography.caption)
                     .fontWeight(.medium)
                     .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
             }
         }
     }

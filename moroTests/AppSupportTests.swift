@@ -9,7 +9,8 @@ struct AppSupportTests {
         let second = MoroFeedbackDraft.make(accountID: "account-a")
         #expect(first.id != second.id)
         #expect(first.category == .manual && first.payload.visibility == .public)
-        #expect(first.payload.content == "@acacius@m.somincola.org #Moro\n\n")
+        #expect(MoroFeedbackDraft.author == "@\(MoroBrand.officialMastodonAcct)")
+        #expect(first.payload.content == "@moro@m.somincola.org #Moro\n\n")
         #expect(!first.payload.content.contains("account-a"))
         #expect(first.payload.mediaAttachments.isEmpty && !first.payload.isSchedulingEnabled)
     }

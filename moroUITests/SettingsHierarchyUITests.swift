@@ -347,6 +347,11 @@ final class SettingsHierarchyUITests: XCTestCase {
         let follow = app.buttons["about.followAuthor"]
         XCTAssertTrue(follow.waitForExistence(timeout: 5))
         XCTAssertTrue(follow.label.contains("Follow the Developer"))
+        let followX = app.links["about.followX"].exists
+            ? app.links["about.followX"]
+            : app.buttons["about.followX"]
+        XCTAssertTrue(followX.waitForExistence(timeout: 5))
+        XCTAssertTrue(followX.label.contains("@Moro_App"))
         attach(app, "settings-about-follow-author")
         back(app)
 
@@ -380,6 +385,70 @@ final class SettingsHierarchyUITests: XCTestCase {
         tap("settings.defaultVisibility", in: app)
         XCTAssertTrue(app.buttons["settings.visibility.public"].waitForExistence(timeout: 5))
         attach(app, "settings-default-visibility")
+    }
+
+    func testFilterEditorShowsThreeActionsAndUpdatesToBlur() {
+        let app = launch(dark: false)
+        defer { app.terminate() }
+
+        tap("settings.contentSafety", in: app)
+        tap("settings.filters", in: app)
+
+        let ruleRow = app.buttons["filters.rule.fixture-filter"]
+        XCTAssertTrue(ruleRow.waitForExistence(timeout: 5))
+        ruleRow.tap()
+
+        XCTAssertTrue(app.textFields["filters.editor.title"].waitForExistence(timeout: 5))
+
+        // With only 1 keyword row, the delete button must be disabled.
+        let firstDelete = app.buttons["filters.editor.keyword.0.delete"]
+        XCTAssertTrue(firstDelete.waitForExistence(timeout: 5))
+        XCTAssertFalse(firstDelete.isEnabled)
+
+        // Add a second keyword row, enter text, and toggle whole-word matching off.
+        tap("filters.editor.addKeyword", in: app)
+        let secondKeyword = app.textFields["filters.editor.keyword.1"]
+        XCTAssertTrue(secondKeyword.waitForExistence(timeout: 5))
+        XCTAssertTrue(firstDelete.isEnabled)
+        secondKeyword.tap()
+        secondKeyword.typeText("ads")
+
+        let secondWholeWord = app.buttons["filters.editor.keyword.1.wholeWord"]
+        XCTAssertTrue(secondWholeWord.waitForExistence(timeout: 5))
+        XCTAssertTrue(secondWholeWord.isSelected)
+        secondWholeWord.tap()
+        XCTAssertFalse(secondWholeWord.isSelected)
+
+        // Add a third keyword row and delete it explicitly.
+        tap("filters.editor.addKeyword", in: app)
+        let thirdKeyword = app.textFields["filters.editor.keyword.2"]
+        XCTAssertTrue(thirdKeyword.waitForExistence(timeout: 5))
+        tap("filters.editor.keyword.2.delete", in: app)
+        XCTAssertTrue(thirdKeyword.waitForNonExistence(timeout: 5))
+        attach(app, "filters-editor-multi-keywords")
+
+        let warnRow = app.buttons["filters.editor.action.warn"]
+        let blurRow = app.buttons["filters.editor.action.blur"]
+        let hideRow = app.buttons["filters.editor.action.hide"]
+
+        tap("filters.editor.action.warn", in: app, activate: false)
+        XCTAssertTrue(warnRow.isSelected)
+        tap("filters.editor.action.hide", in: app, activate: false)
+        XCTAssertFalse(hideRow.isSelected)
+        tap("filters.editor.action.blur", in: app, activate: true)
+        XCTAssertTrue(blurRow.isSelected)
+        attach(app, "filters-editor-blur-selected")
+
+        let saveButton = app.buttons["filters.editor.save"].exists
+            ? app.buttons["filters.editor.save"]
+            : app.buttons["Save"]
+        XCTAssertTrue(saveButton.waitForExistence(timeout: 5))
+        saveButton.tap()
+
+        XCTAssertTrue(ruleRow.waitForExistence(timeout: 5))
+        XCTAssertTrue(ruleRow.label.contains("Hide media with a warning"))
+        XCTAssertTrue(ruleRow.label.contains("ads"))
+        attach(app, "filters-list-after-blur-update")
     }
 
     private func launch(chinese: Bool = false, large: Bool = false, dark: Bool? = nil, pushSync: Bool = false, pushFailure: Bool = false) -> XCUIApplication {

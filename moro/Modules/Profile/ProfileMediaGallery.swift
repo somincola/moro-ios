@@ -45,7 +45,11 @@ struct ProfileMediaGallery: View {
                 ForEach(statuses) { status in
                     let attachments = status.displayStatus.mediaAttachments
                     if let cover = attachments.first(where: { ["image", "video", "gifv"].contains($0.type) }) ?? attachments.first {
-                        ProfileMediaGalleryTile(status: status.displayStatus, cover: cover) { actions(status) }
+                        ProfileMediaGalleryTile(
+                            status: status.displayStatus,
+                            filterStatus: status,
+                            cover: cover
+                        ) { actions(status) }
                             .id("\(status.id)/\(cover.id)/\(cover.previewURL?.absoluteString ?? "")")
                     }
                 }
@@ -66,6 +70,7 @@ private struct ProfileMediaGalleryTile: View {
     @State private var previewAttempt = 0
 
     let status: Status
+    let filterStatus: Status
     let cover: Status.Attachment
     let actions: () -> PostActions
     private func onOpenPost() { actions().onTap?() }
@@ -78,7 +83,12 @@ private struct ProfileMediaGalleryTile: View {
     private var isGIF: Bool { cover.type == "gifv" || cover.url.pathExtension.lowercased() == "gif" }
 
     private var concealmentLabel: String? {
-        if status.hasFilterWarning { return MoroL10n.SensitiveMedia.filtered }
+        if let filterWarning = filterStatus.filterWarningBannerText(in: .account) {
+            return filterWarning
+        }
+        if let blurWarning = filterStatus.filterMediaWarningText(in: .account) {
+            return blurWarning
+        }
         if !mediaPreferences.expandContentWarnings, status.spoilerText?.isEmpty == false {
             return MoroL10n.SensitiveMedia.contentWarning
         }

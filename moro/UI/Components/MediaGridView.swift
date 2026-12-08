@@ -24,6 +24,7 @@ enum MediaGridLayoutMetrics {
 struct MediaGridView: View {
     let attachments: [Status.Attachment]
     let isSensitive: Bool
+    var filterBlurWarning: String? = nil
     var onImageTap: ((Status.Attachment, Int) -> Void)? = nil
     var previewPost: (() -> MediaPreviewPost?)?
     
@@ -99,6 +100,7 @@ struct MediaGridView: View {
                         VideoPlayerView(
                             attachment: attachment,
                             isSensitive: isSensitive,
+                            filterBlurWarning: filterBlurWarning,
                             contentMode: .fit,
                             onTap: {
                                 NativeVideoPlayer.present(attachment: attachment, post: previewPost?())
@@ -229,6 +231,7 @@ struct MediaGridView: View {
         MediaGridImageView(
             attachment: imageAttachments[index],
             isSensitive: isSensitive,
+            filterBlurWarning: filterBlurWarning,
             transitionNamespace: mediaTransitionNamespace,
             contentMode: contentMode,
             onTap: { openPreview(index: index) }

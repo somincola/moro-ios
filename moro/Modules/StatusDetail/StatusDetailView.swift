@@ -67,6 +67,7 @@ struct StatusDetailView: View {
                 .ignoresSafeArea()
 
             conversationView
+                .environment(\.moroFilterContext, .thread)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if isEmbedded { embeddedHeader }
                 }

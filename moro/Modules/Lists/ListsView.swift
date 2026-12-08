@@ -1052,6 +1052,7 @@ struct ListTimelineView: View {
             timelineList
         }
         .environment(\.mediaPreviewHandlers, handlers)
+        .environment(\.moroFilterContext, .home)
         .modifier(
             PostInteractionSheets(
                 actionSurface: actionSurface,

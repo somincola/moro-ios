@@ -25,6 +25,7 @@ import Combine
 struct VideoPlayerView: View {
     let attachment: Status.Attachment
     let isSensitive: Bool
+    var filterBlurWarning: String? = nil
     /// `.fit` shows the whole video, with dark bars where its shape doesn't match the box.
     var contentMode: ContentMode = .fill
     var onTap: (() -> Void)? = nil
@@ -54,7 +55,11 @@ struct VideoPlayerView: View {
     static let visibleFraction = MediaPlaybackPolicy.visibleFraction
 
     private var isConcealed: Bool {
-        mediaPrefs.concealsMedia(markedSensitive: isSensitive) && !isRevealed
+        (filterBlurWarning != nil || mediaPrefs.concealsMedia(markedSensitive: isSensitive)) && !isRevealed
+    }
+
+    private var concealWarningLabel: String {
+        filterBlurWarning ?? mediaPrefs.concealLabel(markedSensitive: isSensitive)
     }
 
     // Check if autoplay should be enabled
@@ -128,6 +133,7 @@ struct VideoPlayerView: View {
                 }
             }
             .onChange(of: mediaPrefs) { _, _ in updatePlayback() }
+            .onChange(of: filterBlurWarning) { _, _ in updatePlayback() }
             .onChange(of: playAnimatedImages) { _, _ in updatePlayback() }
             .onChange(of: reduceMotion) { _, _ in updatePlayback() }
             .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
@@ -348,9 +354,10 @@ struct VideoPlayerView: View {
                     .moroScaledFont(size: 32)
                     .foregroundStyle(.white)
                 
-                Text(mediaPrefs.concealLabel(markedSensitive: isSensitive))
+                Text(concealWarningLabel)
                     .font(theme.typography.subtitle)
                     .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
                 
                 Text(MoroL10n.SensitiveMedia.tapToView)
                     .font(theme.typography.caption)

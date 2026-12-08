@@ -73,6 +73,7 @@ struct NotificationsView: View {
             isActive: isActive
         )
         .id(selectedFilterBinding.wrappedValue.serverScope)
+        .environment(\.moroFilterContext, .notifications)
     }
 
     private var selectedFilterBinding: Binding<NotificationFilter> {

@@ -57,14 +57,26 @@ struct SensitiveContentPreferencesTests {
         #expect(!viewModel.isContentRevealed(autoExpand: false))
     }
 
-    @Test func filterOnlyPostRevealsAfterShowAnyway() {
+    @Test func filterOnlyPostTogglesBetweenShownAndHidden() {
         let viewModel = ContentConcealViewModel(
             statusID: "1", hasContentWarning: false, hasFilterWarning: true,
-            spoilerText: nil, filterWarningText: "Filtered"
+            spoilerText: nil, filterWarningText: MoroL10n.SensitiveMedia.filteredByRule("Ads")
         )
+        #expect(!viewModel.isFilterRevealed)
         #expect(!viewModel.isContentRevealed)
+
+        viewModel.toggleFilterWarning()
+        #expect(viewModel.isFilterRevealed)
+        #expect(viewModel.isContentRevealed)
+
+        viewModel.toggleFilterWarning()
+        #expect(!viewModel.isFilterRevealed)
+        #expect(!viewModel.isContentRevealed)
+
         viewModel.revealFilteredContent()
         #expect(viewModel.isContentRevealed)
+        viewModel.hideFilteredContent()
+        #expect(!viewModel.isContentRevealed)
     }
 
     @Test func exportSniffsRealImageTypeOverURLExtension() {

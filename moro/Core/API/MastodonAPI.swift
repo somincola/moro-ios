@@ -116,7 +116,7 @@ protocol MastodonTimelineAPI {
     func fetchFilters() async throws -> [ServerFilter]
     func createFilter(
         title: String,
-        keyword: String,
+        keywords: [ServerFilter.KeywordMutation],
         contexts: [ServerFilter.Context],
         action: ServerFilter.Action
     ) async throws -> ServerFilter
@@ -124,7 +124,8 @@ protocol MastodonTimelineAPI {
         id: String,
         title: String,
         contexts: [ServerFilter.Context],
-        action: ServerFilter.Action
+        action: ServerFilter.Action,
+        keywords: [ServerFilter.KeywordMutation]
     ) async throws -> ServerFilter
     func deleteFilter(id: String) async throws
     func addFilterKeyword(

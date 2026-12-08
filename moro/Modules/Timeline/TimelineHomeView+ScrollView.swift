@@ -45,6 +45,7 @@ extension TimelineHomeView {
 
                     timelinePrimaryContent(for: viewModel, timelineType: timelineType)
                         .environment(\.moroPlaybackScope, scrollBridge.playbackScope(for: timelineType))
+                        .environment(\.moroFilterContext, timelineType.serverFilterContext)
                 }
                 .scrollTargetLayout()
                 .moroReadableColumn()

@@ -364,15 +364,16 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
 
         do {
             async let remoteMarkerTask: MarkerContent? = fetchRemoteHomeMarker()
-            let page = try await apiClient.fetchTimelinePage(timeline: timelineType,
+            let rawPage = try await apiClient.fetchTimelinePage(timeline: timelineType,
                 maxID: nil, sinceID: nil, limit: bootstrapConfig.initialLoadLimit)
+            let page = visiblePage(from: rawPage)
             let newStatuses = page.statuses
 
             let cachedStatusesForMerge: [Status]
             if hydratedFromCache, !cachedStatusesBeforeNetwork.isEmpty {
-                cachedStatusesForMerge = cachedStatusesBeforeNetwork
+                cachedStatusesForMerge = visibleStatuses(from: cachedStatusesBeforeNetwork)
             } else {
-                cachedStatusesForMerge = await loadCachedStatusesSnapshot()
+                cachedStatusesForMerge = visibleStatuses(from: await loadCachedStatusesSnapshot())
             }
             guard generation == dataGeneration, !Task.isCancelled else { return }
             var initialLive: TimelineLiveUpdates
@@ -445,20 +446,20 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
             deferredInitialFillTask?.cancel()
             if !preservesCachedPresentation {
                 statuses = initialStatuses
-                currentMaxID = initialStatuses.last?.id
+                currentMaxID = initialStatuses.last?.id ?? rawPage.nextMaxID ?? rawPage.statuses.last?.id
                 gaps = initialLive.metadata.gaps
                 presentedSequence = initialLive.metadata.sequence
                 appliedLiveVersion = liveVersion
                 presentationRevision &+= 1
             }
             updateUnreadState()
-            currentSinceID = initialLive.metadata.fetchedHeadID
+            currentSinceID = initialLive.metadata.fetchedHeadID ?? rawPage.statuses.first?.id
             initialLoadState = .loaded
             if preservesCachedPresentation { liveContentChanged(immediate: true) }
             else { publishLiveNotice() }
             refreshState = .idle
             hasMore =
-                newStatuses.count >= bootstrapConfig.initialLoadLimit
+                rawPage.statuses.count >= bootstrapConfig.initialLoadLimit
                 || mergedStatuses.count > initialStatuses.count
                 || mergedStatuses.count >= bootstrapConfig.initialLoadLimit
 
@@ -480,9 +481,9 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
             // Keep cached timeline usable when first network backfill fails.
             let cachedFallbackStatuses: [Status]
             if hydratedFromCache, !cachedStatusesBeforeNetwork.isEmpty {
-                cachedFallbackStatuses = cachedStatusesBeforeNetwork
+                cachedFallbackStatuses = visibleStatuses(from: cachedStatusesBeforeNetwork)
             } else {
-                cachedFallbackStatuses = await loadCachedStatusesSnapshot()
+                cachedFallbackStatuses = visibleStatuses(from: await loadCachedStatusesSnapshot())
             }
 
             if !cachedFallbackStatuses.isEmpty {
@@ -536,12 +537,16 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
         ensureLiveTimeline()
         let baseline = detectionBaselineID
         do {
-            let page = try await apiClient.fetchTimelinePage(
+            let rawPage = try await apiClient.fetchTimelinePage(
                 timeline: timelineType, maxID: nil, sinceID: baseline,
                 limit: bootstrapConfig.refreshLoadLimit)
             try Task.checkCancellation()
             guard generation == dataGeneration else { return .cancelled }
+            let page = visiblePage(from: rawPage)
             let count = receiveDetectedPage(page, sinceID: baseline)
+            if currentSinceID == nil || (page.statuses.isEmpty && rawPage.statuses.first != nil) {
+                currentSinceID = rawPage.statuses.first?.id ?? currentSinceID
+            }
             if case .loading = initialLoadState {
                 // Keep initialLoadState in .loading so loadInitial() still merges cached metadata.
             } else {
@@ -549,7 +554,7 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
             }
             refreshState = .idle
             triggeredLoadMoreForStatusIDs.removeAll()
-            if currentMaxID == nil { currentMaxID = page.statuses.last?.id }
+            if currentMaxID == nil { currentMaxID = rawPage.nextMaxID ?? rawPage.statuses.last?.id }
             return .success(insertedCount: count, replacedTimeline: false)
         } catch is CancellationError {
             if generation == dataGeneration { refreshState = .idle }
@@ -567,6 +572,7 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
     }
 
     func receiveLiveStatus(_ status: Status, authoredByCurrentUser: Bool = false) {
+        guard !status.shouldHideByFilter(in: timelineType.serverFilterContext) else { return }
         ensureLiveTimeline()
         liveTimeline?.receive(status,
             currentAccountID: authoredByCurrentUser ? status.account.id : currentAccountID)
@@ -577,8 +583,9 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
     @discardableResult
     func receiveDetectedPage(_ page: TimelinePage, sinceID: String?) -> Int {
         ensureLiveTimeline()
+        let filteredPage = visiblePage(from: page)
         let previousGapIDs = Set(liveTimeline?.metadata.gaps.map(\.id) ?? [])
-        let inserted = liveTimeline?.receiveHead(page, sinceID: sinceID, currentAccountID: currentAccountID) ?? 0
+        let inserted = liveTimeline?.receiveHead(filteredPage, sinceID: sinceID, currentAccountID: currentAccountID) ?? 0
         liveTimeline?.trimUnapplied(presentedIDs: Set(statuses.map(\.id)))
         currentSinceID = liveTimeline?.metadata.fetchedHeadID
         // REST may only confirm posts already delivered by the stream. Its
@@ -586,7 +593,7 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
         if inserted > 0 || liveTimeline?.metadata.gaps.contains(where: { !previousGapIDs.contains($0.id) }) == true {
             automaticGapBudget = 2
         }
-        accountCache.cacheFromStatuses(page.statuses)
+        accountCache.cacheFromStatuses(filteredPage.statuses)
         liveContentChanged(immediate: true)
         return inserted
     }
@@ -630,7 +637,15 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
         publishLiveTask?.cancel()
         publishLiveTask = nil
         statuses = liveTimeline.statuses
-        currentMaxID = statuses.last?.id
+        if let lastVisibleID = statuses.last?.id {
+            if let existingMaxID = currentMaxID {
+                if !TimelineLiveUpdates.isNewerID(lastVisibleID, than: existingMaxID) {
+                    currentMaxID = lastVisibleID
+                }
+            } else {
+                currentMaxID = lastVisibleID
+            }
+        }
         gaps = liveTimeline.metadata.gaps
         failedGapRequestIDs.formIntersection(gaps.map(\.id))
         failedGapIDs = failedGapRequestIDs
@@ -712,11 +727,12 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
             guard !Task.isCancelled, generation == self.dataGeneration,
                 let gap = self.liveTimeline?.metadata.gaps.first(where: { $0.id == id }) else { return false }
             do {
-                let page = try await self.apiClient.fetchTimelinePage(
+                let rawPage = try await self.apiClient.fetchTimelinePage(
                     timeline: self.timelineType, maxID: gap.maxID, sinceID: gap.sinceID,
                     limit: self.bootstrapConfig.refreshLoadLimit)
                 try Task.checkCancellation()
                 guard generation == self.dataGeneration else { return false }
+                let page = self.visiblePage(from: rawPage)
                 let progressed = self.liveTimeline?.fillGap(id, page: page, currentAccountID: self.currentAccountID) ?? false
                 if progressed { self.failedGapRequestIDs.remove(id) }
                 else { self.failedGapRequestIDs.insert(id) }
@@ -790,22 +806,22 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
         paginationState = .loading
 
         do {
-            let page = try await apiClient.fetchTimelinePage(timeline: timelineType,
+            let rawPage = try await apiClient.fetchTimelinePage(timeline: timelineType,
                 maxID: maxID, sinceID: nil, limit: bootstrapConfig.paginationLoadLimit)
-            let newStatuses = page.statuses
+            let rawStatuses = rawPage.statuses
             try Task.checkCancellation()
             guard generation == dataGeneration else { return }
 
             let existingIDs = Set(statuses.map { $0.id })
-            let uniqueNewStatuses = newStatuses.filter { !existingIDs.contains($0.id) }
-            if !newStatuses.isEmpty {
-                let next = page.nextMaxID ?? newStatuses.last?.id
+            let uniqueNewStatuses = visibleStatuses(from: rawStatuses).filter { !existingIDs.contains($0.id) }
+            if !rawStatuses.isEmpty {
+                let next = rawPage.nextMaxID ?? rawStatuses.last?.id
                 guard next != maxID else {
                     paginationState = .failed(URLError(.cannotParseResponse))
                     return
                 }
                 currentMaxID = next
-                hasMore = page.isPartial || page.nextMaxID != nil || newStatuses.count >= bootstrapConfig.paginationLoadLimit
+                hasMore = rawPage.isPartial || rawPage.nextMaxID != nil || rawStatuses.count >= bootstrapConfig.paginationLoadLimit
                 triggeredLoadMoreForStatusIDs.removeAll()
 
                 if !uniqueNewStatuses.isEmpty {
@@ -819,7 +835,7 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
                     accountCache.cacheFromStatuses(uniqueNewStatuses)
                 }
             } else {
-                hasMore = page.isPartial
+                hasMore = rawPage.isPartial
             }
             paginationState = hasMore ? .idle : .exhausted
         } catch is CancellationError {
@@ -838,6 +854,10 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
     }
 
     func updateStatus(_ status: Status) {
+        if status.shouldHideByFilter(in: timelineType.serverFilterContext) {
+            removeStatus(id: status.id)
+            return
+        }
         if deferredInitialStatusIDs.contains(status.id) {
             deferredStatusUpdates[status.id] = status
         }
@@ -847,6 +867,20 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
         ensureLiveTimeline()
         liveTimeline?.update(status)
         liveContentChanged(immediate: true)
+    }
+
+    private func visibleStatuses(from items: [Status]) -> [Status] {
+        let context = timelineType.serverFilterContext
+        return items.filter { !$0.shouldHideByFilter(in: context) }
+    }
+
+    private func visiblePage(from page: TimelinePage) -> TimelinePage {
+        TimelinePage(
+            statuses: visibleStatuses(from: page.statuses),
+            isPartial: page.isPartial,
+            nextMaxID: page.nextMaxID ?? page.statuses.last?.id,
+            rawCount: page.rawCount ?? page.statuses.count
+        )
     }
 
     func insertCreatedStatus(_ status: Status) {
@@ -1308,7 +1342,9 @@ extension TimelineViewModel {
 
         let metadata = await timelineCache.getLiveMetadata(for: cacheClientID, filter: cacheFilter)
         guard generation == dataGeneration, !Task.isCancelled else { return false }
-        let restored = TimelineLiveUpdates(statuses: cached, metadata: metadata)
+        let visibleCached = visibleStatuses(from: cached)
+        guard !visibleCached.isEmpty else { return false }
+        let restored = TimelineLiveUpdates(statuses: visibleCached, metadata: metadata)
         hasResolvedInitialCache = true
         liveTimeline = restored
         let restoredStatuses = restored.statuses

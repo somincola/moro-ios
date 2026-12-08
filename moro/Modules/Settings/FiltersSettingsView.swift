@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct FiltersSettingsView: View {
     @Environment(\.moroTheme) private var theme
@@ -50,6 +51,7 @@ struct FiltersSettingsView: View {
                     Image(systemName: "plus")
                 }
                 .accessibilityLabel(MoroL10n.Filters.newFilter)
+                .accessibilityIdentifier("filters.newFilter")
             }
         }
         .refreshable {
@@ -67,10 +69,9 @@ struct FiltersSettingsView: View {
                 },
                 onSave: {
                     await saveEditor()
-                },
-                onUpsertKeyword: upsertKeywordHandler,
-                onDeleteKeyword: deleteKeywordHandler
+                }
             )
+            .moroNavigationSheetSurface(detents: [.large])
         }
         .alert(MoroL10n.Filters.domainBlockTitle, isPresented: $showDomainBlockPrompt) {
             TextField("example.social", text: $domainInput)
@@ -94,66 +95,23 @@ struct FiltersSettingsView: View {
 
     @ViewBuilder
     private var filterSection: some View {
-        if viewModel.filters.isEmpty && isLoadingState {
-            Section {
-                HStack {
-                    Spacer()
-                    MoroMascotView(expression: .thinking, size: 32)
-                    Spacer()
-                }
-                .padding(.vertical, theme.spacing.m)
-            }
-        } else if viewModel.filters.isEmpty, case .error(let error) = viewModel.loadingState {
-            Section {
-                VStack(alignment: .leading, spacing: theme.spacing.s) {
-                    Text(MoroL10n.Filters.loadFailed)
-                        .font(theme.typography.body)
-                        .fontWeight(.semibold)
-                    Text(error.localizedDescription)
-                        .font(theme.typography.caption)
-                        .foregroundStyle(theme.colors.textSecondary)
-                    Button {
-                        Task { await viewModel.refresh() }
-                    } label: {
-                        Text(MoroL10n.Filters.retry)
-                            .font(theme.typography.caption)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(theme.colors.primaryForeground)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                            .background(Capsule().fill(theme.colors.primary500))
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.vertical, theme.spacing.xs)
-            }
-        } else if viewModel.filters.isEmpty {
-            Section {
-                VStack(alignment: .leading, spacing: theme.spacing.s) {
-                    Text(MoroL10n.Filters.emptyTitle)
-                        .font(theme.typography.body)
-                        .fontWeight(.semibold)
-                    Text(MoroL10n.Filters.emptyMessage)
-                        .font(theme.typography.caption)
-                        .foregroundStyle(theme.colors.textSecondary)
-                    Button {
-                        editorDraft = .new
-                        showEditor = true
-                    } label: {
-                        Text(MoroL10n.Filters.newFilter)
-                            .font(theme.typography.caption)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(theme.colors.primaryForeground)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                            .background(Capsule().fill(theme.colors.primary500))
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.vertical, theme.spacing.xs)
-            }
-        } else {
-            Section {
+        Section {
+            if viewModel.filters.isEmpty && isLoadingState {
+                MoroLoadingStateView(mascotSize: 36)
+                    .frame(minHeight: 140)
+            } else if viewModel.filters.isEmpty, case .error(let error) = viewModel.loadingState {
+                ErrorStateView(
+                    spec: ErrorStateSpec(
+                        title: MoroL10n.Filters.loadFailed,
+                        message: MoroErrorCopy.message(for: error),
+                        actionTitle: MoroL10n.Filters.retry,
+                        action: { Task { await viewModel.refresh() } }
+                    )
+                )
+                .frame(minHeight: 200)
+            } else if viewModel.filters.isEmpty {
+                emptyFiltersCard
+            } else {
                 ForEach(viewModel.filters) { filter in
                     FilterRow(filter: filter) {
                         editorDraft = .from(filter)
@@ -177,12 +135,59 @@ struct FiltersSettingsView: View {
                         .accessibilityIdentifier("filters.delete.\(filter.id)")
                     }
                 }
-            } header: {
-                MoroSettingsSectionHeader(title: MoroL10n.Filters.sectionRules)
-            } footer: {
-                Text(MoroL10n.Filters.sectionRulesFooter)
             }
+        } header: {
+            sectionHeader(
+                title: MoroL10n.Filters.sectionRules,
+                count: viewModel.filters.count
+            )
         }
+        .listSectionSeparator(.visible, edges: .bottom)
+        .listSectionSeparatorTint(theme.colors.divider)
+    }
+
+    private var emptyFiltersCard: some View {
+        let shape = RoundedRectangle(cornerRadius: MoroSettingsMetrics.cardCornerRadius, style: .continuous)
+        return VStack(alignment: .leading, spacing: theme.spacing.s) {
+            HStack(spacing: 10) {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .moroScaledFont(size: 18, weight: .medium)
+                    .foregroundStyle(theme.colors.textSecondary)
+                    .accessibilityHidden(true)
+
+                Text(MoroL10n.Filters.emptyTitle)
+                    .font(theme.typography.body)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(theme.colors.textPrimary)
+            }
+
+            Text(MoroL10n.Filters.emptyMessage)
+                .font(theme.typography.caption)
+                .foregroundStyle(theme.colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                editorDraft = .new
+                showEditor = true
+            } label: {
+                Text(MoroL10n.Filters.newFilter)
+                    .font(theme.typography.caption)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(theme.colors.primaryForeground)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(theme.colors.primary500))
+            }
+            .buttonStyle(.borderless)
+            .padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(theme.colors.surfaceSubtle, in: shape)
+        .overlay {
+            shape.strokeBorder(theme.colors.borderSubtle, lineWidth: 0.75)
+        }
+        .padding(.vertical, 2)
     }
 
     @ViewBuilder
@@ -194,19 +199,35 @@ struct FiltersSettingsView: View {
                     ProgressView()
                     Spacer()
                 }
+                .padding(.vertical, theme.spacing.s)
             } else if viewModel.domainBlocks.isEmpty {
                 Text(MoroL10n.Filters.domainBlockEmpty)
                     .font(theme.typography.caption)
-                    .foregroundStyle(theme.colors.textSecondary)
+                    .foregroundStyle(theme.colors.textTertiary)
+                    .padding(.vertical, 4)
             } else {
                 ForEach(viewModel.domainBlocks, id: \.self) { domain in
-                    HStack {
+                    HStack(spacing: 12) {
+                        Image(systemName: "globe")
+                            .moroScaledFont(size: 15, weight: .regular)
+                            .foregroundStyle(theme.colors.textSecondary)
+                            .frame(width: 30, height: 30)
+                            .background(
+                                theme.colors.surfaceSubtle,
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            )
+                            .accessibilityHidden(true)
+
                         Text(domain)
                             .font(theme.typography.body)
                             .foregroundStyle(theme.colors.textPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                             .accessibilityIdentifier("filters.domain.\(domain)")
-                        Spacer()
+
+                        Spacer(minLength: 0)
                     }
+                    .padding(.vertical, 4)
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         Button {
                             Task { await viewModel.unblockDomain(domain) }
@@ -227,12 +248,50 @@ struct FiltersSettingsView: View {
             Button {
                 showDomainBlockPrompt = true
             } label: {
-                Label(MoroL10n.Filters.domainBlockAddLabel, systemImage: "globe.badge.chevron.backward")
+                HStack(spacing: 8) {
+                    Image(systemName: "plus")
+                        .moroScaledFont(size: 14, weight: .semibold)
+                    Text(MoroL10n.Filters.domainBlockAddLabel)
+                        .font(theme.typography.body)
+                        .fontWeight(.medium)
+                }
+                .foregroundStyle(theme.colors.primary500)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background {
+                    RoundedRectangle(cornerRadius: MoroSettingsMetrics.cardCornerRadius, style: .continuous)
+                        .strokeBorder(
+                            theme.colors.primary500.opacity(0.45),
+                            style: StrokeStyle(lineWidth: 1, dash: [5, 4])
+                        )
+                }
+                .contentShape(
+                    RoundedRectangle(cornerRadius: MoroSettingsMetrics.cardCornerRadius, style: .continuous)
+                )
             }
+            .buttonStyle(.borderless)
+            .padding(.top, 4)
+            .accessibilityIdentifier("filters.domainBlock.add")
         } header: {
-            MoroSettingsSectionHeader(title: MoroL10n.Filters.sectionDomains)
-        } footer: {
-            Text(MoroL10n.Filters.sectionDomainsFooter)
+            sectionHeader(
+                title: MoroL10n.Filters.sectionDomains,
+                count: viewModel.domainBlocks.count
+            )
+        }
+    }
+
+    private func sectionHeader(title: String, count: Int) -> some View {
+        HStack(spacing: 6) {
+            MoroSettingsSectionHeader(title: title)
+            if count > 0 {
+                Text("\(count)")
+                    .font(theme.typography.caption)
+                    .fontWeight(.medium)
+                    .monospacedDigit()
+                    .foregroundStyle(theme.colors.textSecondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(theme.colors.surfaceSubtle))
+            }
         }
     }
 
@@ -246,26 +305,13 @@ struct FiltersSettingsView: View {
         return false
     }
 
-    private var upsertKeywordHandler: ((String?, String, Bool) async -> ServerFilter.Keyword?)? {
-        guard editorDraft.filterID != nil else { return nil }
-        return { keywordID, keyword, wholeWord in
-            await upsertKeyword(keywordID: keywordID, keyword: keyword, wholeWord: wholeWord)
-        }
-    }
-
-    private var deleteKeywordHandler: ((ServerFilter.Keyword) async -> Bool)? {
-        guard editorDraft.filterID != nil else { return nil }
-        return { keyword in
-            await deleteKeyword(keyword)
-        }
-    }
-
     private func saveEditor() async {
-        guard !isSavingEditor else { return }
+        guard !isSavingEditor, editorDraft.canSave else { return }
         isSavingEditor = true
 
         let contexts = Array(editorDraft.contexts)
         let title = editorDraft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let mutations = editorDraft.keywordMutations()
 
         var success = false
         if let editingID = editorDraft.filterID {
@@ -273,13 +319,13 @@ struct FiltersSettingsView: View {
                 id: editingID,
                 title: title,
                 contexts: contexts,
-                action: editorDraft.action
+                action: editorDraft.action,
+                keywords: mutations
             )
         } else {
-            let keyword = editorDraft.keyword.trimmingCharacters(in: .whitespacesAndNewlines)
             success = await viewModel.createFilter(
                 title: title,
-                keyword: keyword,
+                keywords: mutations,
                 contexts: contexts,
                 action: editorDraft.action
             )
@@ -290,120 +336,302 @@ struct FiltersSettingsView: View {
             showEditor = false
         }
     }
+}
 
-    private func upsertKeyword(
-        keywordID: String?,
-        keyword: String,
-        wholeWord: Bool
-    ) async -> ServerFilter.Keyword? {
-        guard let filterID = editorDraft.filterID else { return nil }
-
-        if let keywordID {
-            if let updated = await viewModel.updateKeyword(
-                filterID: filterID,
-                keywordID: keywordID,
-                keyword: keyword,
-                wholeWord: wholeWord
-            ) {
-                if let index = editorDraft.existingKeywords.firstIndex(where: { $0.id == updated.id }) {
-                    editorDraft.existingKeywords[index] = updated
-                }
-                return updated
-            }
-            return nil
+private enum FilterActionVisuals {
+    static func systemImage(for action: ServerFilter.Action) -> String {
+        switch action {
+        case .warn:
+            return "exclamationmark.triangle"
+        case .blur:
+            return "eye.slash"
+        case .hide:
+            return "nosign"
+        case .unknown:
+            return "questionmark.circle"
         }
-
-        if let created = await viewModel.addKeyword(
-            filterID: filterID,
-            keyword: keyword,
-            wholeWord: wholeWord
-        ) {
-            editorDraft.existingKeywords.append(created)
-            return created
-        }
-        return nil
     }
 
-    private func deleteKeyword(_ keyword: ServerFilter.Keyword) async -> Bool {
-        guard let filterID = editorDraft.filterID else { return false }
-        let success = await viewModel.deleteKeyword(
-            filterID: filterID,
-            keywordID: keyword.id
-        )
-        if success {
-            editorDraft.existingKeywords.removeAll { $0.id == keyword.id }
+    static func badgeForeground(for action: ServerFilter.Action, theme: MoroTheme) -> Color {
+        switch action {
+        case .warn:
+            return theme.colors.warning
+        case .blur:
+            return theme.colors.textPrimary
+        case .hide:
+            return theme.colors.error
+        case .unknown:
+            return theme.colors.textSecondary
         }
-        return success
+    }
+
+    static func badgeBackground(for action: ServerFilter.Action, theme: MoroTheme) -> Color {
+        switch action {
+        case .warn:
+            return theme.colors.warning.opacity(0.14)
+        case .blur:
+            return theme.colors.surfaceBase
+        case .hide:
+            return theme.colors.error.opacity(0.12)
+        case .unknown:
+            return theme.colors.surfaceBase
+        }
     }
 }
 
 private struct FilterRow: View {
     @Environment(\.moroTheme) private var theme
+    @Environment(\.displayScale) private var displayScale
 
     let filter: ServerFilter
     let onTapEdit: () -> Void
 
+    private static let maxVisibleKeywordChips = 5
+
+    private var activeContexts: [ServerFilter.Context] {
+        filter.context.filter { $0 != .unknown }
+    }
+
+    private var hasMetadataFooter: Bool {
+        !filter.keywords.isEmpty || !activeContexts.isEmpty
+    }
+
     var body: some View {
-        Button(action: onTapEdit) {
-            VStack(alignment: .leading, spacing: theme.spacing.xs) {
-                HStack {
-                    Text(filter.title)
-                        .font(theme.typography.body)
-                        .foregroundStyle(theme.colors.textPrimary)
-                    Spacer()
-                    Text(filter.filterAction.localizedTitle)
-                        .font(theme.typography.caption)
-                        .foregroundStyle(theme.colors.textSecondary)
+        let shape = RoundedRectangle(cornerRadius: MoroSettingsMetrics.cardCornerRadius, style: .continuous)
+
+        return Button(action: onTapEdit) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .center, spacing: 12) {
+                    actionBadge
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(filter.title)
+                            .font(theme.typography.body)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(theme.colors.textPrimary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+
+                        Text(filter.filterAction.localizedTitle)
+                            .font(theme.typography.caption)
+                            .foregroundStyle(theme.colors.textSecondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Image(systemName: "chevron.right")
+                        .moroScaledFont(size: 12, weight: .semibold)
+                        .foregroundStyle(theme.colors.textTertiary)
+                        .accessibilityHidden(true)
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
 
-                Text(filter.context.filter { $0 != .unknown }.map(\.localizedTitle).joined(separator: " · "))
-                    .font(theme.typography.caption)
-                    .foregroundStyle(theme.colors.textSecondary)
+                if hasMetadataFooter {
+                    Rectangle()
+                        .fill(theme.colors.borderSubtle)
+                        .frame(height: 1 / max(displayScale, 1))
 
-                if !filter.keywords.isEmpty {
-                    Text(MoroL10n.Filters.keywords(filter.keywords.map(\.keyword).joined(separator: "、")))
-                        .font(theme.typography.caption)
-                        .foregroundStyle(theme.colors.textSecondary)
-                        .lineLimit(2)
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !filter.keywords.isEmpty {
+                            keywordChipGroup
+                        }
+
+                        if !activeContexts.isEmpty {
+                            Text(activeContexts.map(\.localizedTitle).joined(separator: " · "))
+                                .font(theme.typography.caption)
+                                .foregroundStyle(theme.colors.textTertiary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
                 }
             }
-            .padding(.vertical, theme.spacing.xs)
-            .contentShape(Rectangle())
+            .background(theme.colors.surfaceSubtle, in: shape)
+            .overlay {
+                shape.strokeBorder(theme.colors.borderSubtle, lineWidth: 0.75)
+            }
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .padding(.vertical, 3)
+    }
+
+    private var actionBadge: some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        return Image(systemName: FilterActionVisuals.systemImage(for: filter.filterAction))
+            .moroScaledFont(size: 14, weight: .semibold)
+            .symbolRenderingMode(.monochrome)
+            .foregroundStyle(FilterActionVisuals.badgeForeground(for: filter.filterAction, theme: theme))
+            .frame(width: 32, height: 32)
+            .background(FilterActionVisuals.badgeBackground(for: filter.filterAction, theme: theme), in: shape)
+            .overlay {
+                if filter.filterAction == .blur || filter.filterAction == .unknown {
+                    shape.strokeBorder(theme.colors.borderSubtle, lineWidth: 0.5)
+                }
+            }
+            .accessibilityHidden(true)
+    }
+
+    private var keywordChipGroup: some View {
+        let visibleKeywords = Array(filter.keywords.prefix(Self.maxVisibleKeywordChips))
+        let overflowCount = max(filter.keywords.count - visibleKeywords.count, 0)
+
+        return FilterChipFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+            ForEach(visibleKeywords) { keyword in
+                keywordChip(keyword.keyword, isMuted: false)
+            }
+            if overflowCount > 0 {
+                keywordChip("+\(overflowCount)", isMuted: true)
+            }
+        }
+    }
+
+    private func keywordChip(_ text: String, isMuted: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        return Text(text)
+            .font(theme.typography.caption)
+            .fontWeight(.medium)
+            .foregroundStyle(isMuted ? theme.colors.textSecondary : theme.colors.textPrimary)
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(theme.colors.surfaceBase, in: shape)
+            .overlay {
+                shape.strokeBorder(theme.colors.borderSubtle, lineWidth: 0.5)
+            }
     }
 }
 
-private struct FilterEditorDraft {
+private struct FilterChipFlowLayout: Layout {
+    var horizontalSpacing: CGFloat = 6
+    var verticalSpacing: CGFloat = 6
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let maxWidth = proposal.width ?? .greatestFiniteMagnitude
+        var currentX: CGFloat = 0
+        var currentY: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var totalWidth: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(
+                ProposedViewSize(width: maxWidth.isFinite ? maxWidth : nil, height: nil)
+            )
+            if currentX > 0, currentX + size.width > maxWidth {
+                currentX = 0
+                currentY += rowHeight + verticalSpacing
+                rowHeight = 0
+            }
+            totalWidth = max(totalWidth, currentX + size.width)
+            currentX += size.width + horizontalSpacing
+            rowHeight = max(rowHeight, size.height)
+        }
+
+        return CGSize(
+            width: maxWidth.isFinite ? maxWidth : totalWidth,
+            height: currentY + rowHeight
+        )
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        let maxWidth = bounds.width
+        var currentX = bounds.minX
+        var currentY = bounds.minY
+        var rowHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+            if currentX > bounds.minX, currentX + size.width > bounds.maxX {
+                currentX = bounds.minX
+                currentY += rowHeight + verticalSpacing
+                rowHeight = 0
+            }
+            subview.place(
+                at: CGPoint(x: currentX, y: currentY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: min(size.width, maxWidth), height: size.height)
+            )
+            currentX += size.width + horizontalSpacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
+struct FilterKeywordDraft: Identifiable, Equatable {
+    let id: UUID
+    let serverID: String?
+    var keyword: String
+    var wholeWord: Bool
+
+    init(
+        id: UUID = UUID(),
+        serverID: String? = nil,
+        keyword: String = "",
+        wholeWord: Bool = true
+    ) {
+        self.id = id
+        self.serverID = serverID
+        self.keyword = keyword
+        self.wholeWord = wholeWord
+    }
+
+    var trimmedKeyword: String {
+        keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+struct FilterEditorDraft: Equatable {
     let filterID: String?
     var title: String
-    var keyword: String
     var contexts: Set<ServerFilter.Context>
     var action: ServerFilter.Action
-    var existingKeywords: [ServerFilter.Keyword]
+    var keywords: [FilterKeywordDraft]
+    let originalKeywords: [ServerFilter.Keyword]
 
     static let supportedContexts: [ServerFilter.Context] = [
         .home, .notifications, .public, .thread, .account,
     ]
 
-    static let new = FilterEditorDraft(
-        filterID: nil,
-        title: "",
-        keyword: "",
-        contexts: [.home],
-        action: .warn,
-        existingKeywords: []
-    )
+    static var new: FilterEditorDraft {
+        FilterEditorDraft(
+            filterID: nil,
+            title: "",
+            contexts: [.home],
+            action: .warn,
+            keywords: [FilterKeywordDraft()],
+            originalKeywords: []
+        )
+    }
 
     static func from(_ filter: ServerFilter) -> FilterEditorDraft {
         let contexts = Set(filter.context.filter { $0 != .unknown })
+        let mappedKeywords = filter.keywords.map {
+            FilterKeywordDraft(
+                serverID: $0.id,
+                keyword: $0.keyword,
+                wholeWord: $0.wholeWord
+            )
+        }
         return FilterEditorDraft(
             filterID: filter.id,
             title: filter.title,
-            keyword: "",
             contexts: contexts.isEmpty ? [.home] : contexts,
             action: filter.filterAction == .unknown ? .warn : filter.filterAction,
-            existingKeywords: filter.keywords
+            keywords: mappedKeywords.isEmpty ? [FilterKeywordDraft()] : mappedKeywords,
+            originalKeywords: filter.keywords
         )
     }
 
@@ -411,61 +639,117 @@ private struct FilterEditorDraft {
         filterID != nil
     }
 
+    var canRemoveKeyword: Bool {
+        keywords.count > 1
+    }
+
+    var nonEmptyKeywords: [FilterKeywordDraft] {
+        keywords.filter { !$0.trimmedKeyword.isEmpty }
+    }
+
     var canSave: Bool {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleanTitle.isEmpty || contexts.isEmpty {
-            return false
+        return !cleanTitle.isEmpty && !contexts.isEmpty && !nonEmptyKeywords.isEmpty
+    }
+
+    @discardableResult
+    mutating func addKeyword() -> UUID {
+        let entry = FilterKeywordDraft()
+        keywords.append(entry)
+        return entry.id
+    }
+
+    mutating func removeKeyword(id: UUID) {
+        guard canRemoveKeyword else { return }
+        keywords.removeAll { $0.id == id }
+    }
+
+    /// Computes minimal Mastodon v2 `keywords_attributes` mutations for atomic create/update.
+    func keywordMutations() -> [ServerFilter.KeywordMutation] {
+        guard isEditing else {
+            return nonEmptyKeywords.map {
+                .create(keyword: $0.trimmedKeyword, wholeWord: $0.wholeWord)
+            }
         }
-        if isEditing {
-            return true
+
+        let originalByID = Dictionary(uniqueKeysWithValues: originalKeywords.map { ($0.id, $0) })
+        var retainedServerIDs = Set<String>()
+        var mutations: [ServerFilter.KeywordMutation] = []
+
+        for row in keywords {
+            let trimmed = row.trimmedKeyword
+            if let serverID = row.serverID {
+                guard !trimmed.isEmpty else { continue }
+                retainedServerIDs.insert(serverID)
+                if let original = originalByID[serverID] {
+                    if original.keyword != trimmed || original.wholeWord != row.wholeWord {
+                        mutations.append(.update(id: serverID, keyword: trimmed, wholeWord: row.wholeWord))
+                    }
+                } else {
+                    mutations.append(.update(id: serverID, keyword: trimmed, wholeWord: row.wholeWord))
+                }
+            } else if !trimmed.isEmpty {
+                mutations.append(.create(keyword: trimmed, wholeWord: row.wholeWord))
+            }
         }
-        return !keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+        for original in originalKeywords where !retainedServerIDs.contains(original.id) {
+            mutations.append(.delete(id: original.id))
+        }
+
+        return mutations
     }
 }
 
 private struct FilterEditorSheet: View {
+    private enum FocusedField: Hashable {
+        case title
+        case keyword(UUID)
+    }
+
     @Environment(\.moroTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
     @Binding var draft: FilterEditorDraft
 
     let isSaving: Bool
     let onCancel: () -> Void
     let onSave: () async -> Void
-    let onUpsertKeyword: ((String?, String, Bool) async -> ServerFilter.Keyword?)?
-    let onDeleteKeyword: ((ServerFilter.Keyword) async -> Bool)?
 
-    @State private var keywordInput = ""
-    @State private var keywordWholeWord = true
-    @State private var editingKeywordID: String?
-    @State private var isKeywordSaving = false
+    @FocusState private var focusedField: FocusedField?
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section(moroHeader: MoroL10n.Filters.formTitleSection) {
-                    TextField(MoroL10n.Filters.formTitlePlaceholder, text: $draft.title)
+            MoroSettingsList {
+                Section {
+                    styledTextField(
+                        MoroL10n.Filters.formTitlePlaceholder,
+                        text: $draft.title,
+                        field: .title,
+                        submitLabel: .next,
+                        onSubmit: {
+                            if let firstKeywordID = draft.keywords.first?.id {
+                                focusedField = .keyword(firstKeywordID)
+                            }
+                        },
+                        accessibilityID: "filters.editor.title"
+                    )
+                } header: {
+                    MoroSettingsSectionHeader(title: MoroL10n.Filters.formTitleSection)
                 }
-                .listRowBackground(theme.colors.surfaceBase)
 
-                if draft.isEditing {
-                    keywordEditingSection
-                        .listRowBackground(theme.colors.surfaceBase)
-                } else {
-                    Section(moroHeader: MoroL10n.Filters.formKeywordsSection) {
-                        TextField(MoroL10n.Filters.formKeywordPlaceholder, text: $draft.keyword)
+                keywordsSection
+
+                Section {
+                    ForEach(ServerFilter.Action.configurableCases, id: \.self) { action in
+                        actionOptionRow(action)
                     }
-                    .listRowBackground(theme.colors.surfaceBase)
+                } header: {
+                    MoroSettingsSectionHeader(title: MoroL10n.Filters.formActionSection)
                 }
 
-                Section(moroHeader: MoroL10n.Filters.formActionSection) {
-                    Picker(MoroL10n.Filters.formActionLabel, selection: $draft.action) {
-                        Text(ServerFilter.Action.warn.localizedTitle).tag(ServerFilter.Action.warn)
-                        Text(ServerFilter.Action.hide.localizedTitle).tag(ServerFilter.Action.hide)
-                    }
-                    .pickerStyle(.segmented)
-                }
-                .listRowBackground(theme.colors.surfaceBase)
-
-                Section(moroHeader: MoroL10n.Filters.formScopeSection) {
+                Section {
                     ForEach(FilterEditorDraft.supportedContexts, id: \.self) { context in
                         Toggle(
                             context.localizedTitle,
@@ -480,29 +764,39 @@ private struct FilterEditorSheet: View {
                                 }
                             )
                         )
+                        .accessibilityIdentifier("filters.editor.context.\(context.rawValue)")
                     }
+                } header: {
+                    MoroSettingsSectionHeader(title: MoroL10n.Filters.formScopeSection)
                 }
-                .listRowBackground(theme.colors.surfaceBase)
             }
             .moroSettingsSwitchStyle()
             .moroSettingsListChrome()
-            .tint(theme.colors.primary500)
+            .scrollDismissesKeyboard(.interactively)
+            .disabled(isSaving)
             .navigationTitle(draft.isEditing ? MoroL10n.Filters.formEditTitle : MoroL10n.Filters.newFilter)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    MoroToolbarButton(MoroL10n.Filters.formCancel, kind: .close) {
+                    MoroToolbarButton(
+                        MoroL10n.Filters.formCancel,
+                        kind: .close,
+                        identifier: "filters.editor.cancel"
+                    ) {
                         onCancel()
                     }
-                    .disabled(isSaving || isKeywordSaving)
+                    .disabled(isSaving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     MoroToolbarButton(
-                        draft.isEditing ? MoroL10n.Filters.formSave : MoroL10n.Filters.formCreate, kind: .confirm
+                        draft.isEditing ? MoroL10n.Filters.formSave : MoroL10n.Filters.formCreate,
+                        kind: .confirm,
+                        identifier: "filters.editor.save"
                     ) {
+                        focusedField = nil
                         Task { await onSave() }
                     }
-                    .disabled(isSaving || !draft.canSave || isKeywordSaving)
+                    .disabled(isSaving || !draft.canSave)
                 }
             }
             .overlay {
@@ -517,109 +811,266 @@ private struct FilterEditorSheet: View {
                 }
             }
         }
+        .interactiveDismissDisabled(isSaving)
     }
 
     @ViewBuilder
-    private var keywordEditingSection: some View {
+    private var keywordsSection: some View {
         Section {
-            if draft.existingKeywords.isEmpty {
-                Text(MoroL10n.Filters.formNoKeywords)
-                    .foregroundStyle(theme.colors.textSecondary)
-            } else {
-                ForEach(draft.existingKeywords) { keyword in
-                    Button {
-                        editingKeywordID = keyword.id
-                        keywordInput = keyword.keyword
-                        keywordWholeWord = keyword.wholeWord
-                    } label: {
-                        HStack {
-                            Text(keyword.keyword)
-                                .foregroundStyle(theme.colors.textPrimary)
-                            Spacer()
-                            if keyword.wholeWord {
-                                Text(MoroL10n.Filters.formWholeWord)
-                                    .font(theme.typography.caption)
-                                    .foregroundStyle(theme.colors.textSecondary)
-                            }
-                            if editingKeywordID == keyword.id {
-                                Image(systemName: "pencil.circle.fill")
-                                    .foregroundStyle(theme.colors.primary500)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button {
-                            Task { await deleteKeyword(keyword) }
-                        } label: {
-                            Label {
-                                Text(MoroL10n.Filters.delete)
-                            } icon: {
-                                MoroMenuGlyph(systemImage: "trash", tintColor: .white)
-                            }
-                            .labelStyle(.titleAndIcon)
-                        }
-                        .tint(theme.colors.error)
-                    }
+            ForEach(Array(draft.keywords.enumerated()), id: \.element.id) { index, row in
+                keywordRowCard(row, index: index)
+            }
+
+            Button(action: addKeywordRow) {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus")
+                        .moroScaledFont(size: 14, weight: .semibold)
+                    Text(MoroL10n.Filters.formAddKeyword)
+                        .font(theme.typography.body)
+                        .fontWeight(.medium)
                 }
-            }
-
-            TextField(MoroL10n.Filters.formNewKeywordPlaceholder, text: $keywordInput)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-
-            Toggle(MoroL10n.Filters.formMatchWholeWord, isOn: $keywordWholeWord)
-
-            Button(editingKeywordID == nil ? MoroL10n.Filters.formAddKeyword : MoroL10n.Filters.formUpdateKeyword) {
-                Task { await upsertKeyword() }
-            }
-            .disabled(keywordInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isKeywordSaving)
-
-            if editingKeywordID != nil {
-                Button(MoroL10n.Filters.formCancelEditKeyword) {
-                    resetKeywordEditor()
+                .foregroundStyle(theme.colors.primary500)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background {
+                    RoundedRectangle(cornerRadius: MoroSettingsMetrics.cardCornerRadius, style: .continuous)
+                        .strokeBorder(
+                            theme.colors.primary500.opacity(0.45),
+                            style: StrokeStyle(lineWidth: 1, dash: [5, 4])
+                        )
                 }
-                .font(theme.typography.caption)
+                .contentShape(
+                    RoundedRectangle(cornerRadius: MoroSettingsMetrics.cardCornerRadius, style: .continuous)
+                )
             }
+            .buttonStyle(.borderless)
+            .padding(.top, 4)
+            .accessibilityIdentifier("filters.editor.addKeyword")
         } header: {
-            MoroSettingsSectionHeader(title: MoroL10n.Filters.formKeywordsSectionHeader)
+            MoroSettingsSectionHeader(title: MoroL10n.Filters.formKeywordsSection)
         } footer: {
             Text(MoroL10n.Filters.formKeywordsFooter)
         }
     }
 
-    private func upsertKeyword() async {
-        guard !isKeywordSaving else { return }
-        guard let onUpsertKeyword else { return }
+    private func keywordRowCard(_ row: FilterKeywordDraft, index: Int) -> some View {
+        let isFocused = focusedField == .keyword(row.id)
+        let shape = RoundedRectangle(cornerRadius: MoroSettingsMetrics.cardCornerRadius, style: .continuous)
+        let isLastRow = index >= draft.keywords.count - 1
 
-        let trimmed = keywordInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        return VStack(alignment: .leading, spacing: 0) {
+            TextField(
+                MoroL10n.Filters.formKeywordPlaceholder,
+                text: keywordTextBinding(for: row.id)
+            )
+            .font(theme.typography.body)
+            .foregroundStyle(theme.colors.textPrimary)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .focused($focusedField, equals: .keyword(row.id))
+            .submitLabel(isLastRow ? .done : .next)
+            .onSubmit {
+                if !isLastRow, draft.keywords.indices.contains(index + 1) {
+                    focusedField = .keyword(draft.keywords[index + 1].id)
+                } else {
+                    focusedField = nil
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .accessibilityIdentifier("filters.editor.keyword.\(index)")
 
-        isKeywordSaving = true
-        defer { isKeywordSaving = false }
+            Rectangle()
+                .fill(theme.colors.borderSubtle)
+                .frame(height: 1 / max(displayScale, 1))
 
-        let result = await onUpsertKeyword(editingKeywordID, trimmed, keywordWholeWord)
-        if result != nil {
-            resetKeywordEditor()
+            keywordCardControls(for: row, index: index)
+        }
+        .background(theme.colors.surfaceSubtle, in: shape)
+        .overlay {
+            shape.strokeBorder(
+                isFocused ? theme.colors.primary500 : theme.colors.borderSubtle,
+                lineWidth: isFocused ? 1.5 : 0.75
+            )
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isFocused)
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("filters.editor.keywordRow.\(index)")
+    }
+
+    @ViewBuilder
+    private func keywordCardControls(for row: FilterKeywordDraft, index: Int) -> some View {
+        let wholeWordButton = Button {
+            toggleWholeWord(for: row.id)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: row.wholeWord ? "checkmark.square.fill" : "square")
+                    .moroScaledFont(size: 16, weight: .semibold)
+                    .foregroundStyle(row.wholeWord ? theme.colors.primary500 : theme.colors.textTertiary)
+                    .accessibilityHidden(true)
+                Text(MoroL10n.Filters.formMatchWholeWord)
+                    .font(theme.typography.caption)
+                    .fontWeight(.medium)
+                    .foregroundStyle(theme.colors.textPrimary)
+            }
+            .frame(minHeight: 40, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityAddTraits(row.wholeWord ? .isSelected : [])
+        .accessibilityIdentifier("filters.editor.keyword.\(index).wholeWord")
+
+        let deleteButton = Button {
+            removeKeywordRow(row.id)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "xmark")
+                    .moroScaledFont(size: 11, weight: .semibold)
+                    .accessibilityHidden(true)
+                Text(MoroL10n.Filters.delete)
+                    .font(theme.typography.caption)
+                    .fontWeight(.medium)
+            }
+            .foregroundStyle(
+                draft.canRemoveKeyword
+                    ? theme.colors.textSecondary
+                    : theme.colors.textTertiary.opacity(0.45)
+            )
+            .frame(minHeight: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .disabled(!draft.canRemoveKeyword)
+        .accessibilityIdentifier("filters.editor.keyword.\(index).delete")
+
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) {
+                    wholeWordButton
+                    deleteButton
+                }
+            } else {
+                HStack(spacing: 12) {
+                    wholeWordButton
+                    Spacer(minLength: 8)
+                    deleteButton
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 2)
+    }
+
+    private func keywordTextBinding(for id: UUID) -> Binding<String> {
+        Binding(
+            get: { draft.keywords.first(where: { $0.id == id })?.keyword ?? "" },
+            set: { newValue in
+                guard let index = draft.keywords.firstIndex(where: { $0.id == id }) else { return }
+                draft.keywords[index].keyword = newValue
+            }
+        )
+    }
+
+    private func toggleWholeWord(for id: UUID) {
+        guard let index = draft.keywords.firstIndex(where: { $0.id == id }) else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        draft.keywords[index].wholeWord.toggle()
+    }
+
+    private func addKeywordRow() {
+        UISelectionFeedbackGenerator().selectionChanged()
+        let newID: UUID = withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            draft.addKeyword()
+        }
+        DispatchQueue.main.async {
+            focusedField = .keyword(newID)
         }
     }
 
-    private func deleteKeyword(_ keyword: ServerFilter.Keyword) async {
-        guard let onDeleteKeyword else { return }
-        guard !isKeywordSaving else { return }
-
-        isKeywordSaving = true
-        defer { isKeywordSaving = false }
-
-        let success = await onDeleteKeyword(keyword)
-        if success, editingKeywordID == keyword.id {
-            resetKeywordEditor()
+    private func removeKeywordRow(_ id: UUID) {
+        guard draft.canRemoveKeyword else { return }
+        if focusedField == .keyword(id) {
+            focusedField = nil
+        }
+        UISelectionFeedbackGenerator().selectionChanged()
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            draft.removeKeyword(id: id)
         }
     }
 
-    private func resetKeywordEditor() {
-        editingKeywordID = nil
-        keywordInput = ""
-        keywordWholeWord = true
+    private func styledTextField(
+        _ placeholder: String,
+        text: Binding<String>,
+        field: FocusedField,
+        autocapitalization: TextInputAutocapitalization = .sentences,
+        autocorrectionDisabled: Bool = false,
+        submitLabel: SubmitLabel = .done,
+        onSubmit: (() -> Void)? = nil,
+        accessibilityID: String
+    ) -> some View {
+        let isFocused = focusedField == field
+        let shape = RoundedRectangle(cornerRadius: MoroSettingsMetrics.cardCornerRadius, style: .continuous)
+        return TextField(placeholder, text: text)
+            .font(theme.typography.body)
+            .foregroundStyle(theme.colors.textPrimary)
+            .textInputAutocapitalization(autocapitalization)
+            .autocorrectionDisabled(autocorrectionDisabled)
+            .submitLabel(submitLabel)
+            .onSubmit { onSubmit?() }
+            .focused($focusedField, equals: field)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(theme.colors.surfaceSubtle, in: shape)
+            .overlay {
+                shape.strokeBorder(
+                    isFocused ? theme.colors.primary500 : theme.colors.borderSubtle,
+                    lineWidth: isFocused ? 1.5 : 0.75
+                )
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isFocused)
+            .accessibilityIdentifier(accessibilityID)
+    }
+
+    private func actionOptionRow(_ action: ServerFilter.Action) -> some View {
+        let isSelected = draft.action == action
+        return Button {
+            guard draft.action != action else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(reduceMotion ? nil : AnimationTokens.easing.springFirm) {
+                draft.action = action
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: FilterActionVisuals.systemImage(for: action))
+                    .moroScaledFont(size: 16, weight: .regular)
+                    .symbolRenderingMode(.monochrome)
+                    .foregroundStyle(isSelected ? theme.colors.primary500 : theme.colors.textSecondary)
+                    .frame(width: 26)
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(action.localizedTitle)
+                        .font(theme.typography.body)
+                        .fontWeight(.medium)
+                        .foregroundStyle(theme.colors.textPrimary)
+                    Text(action.localizedDescription)
+                        .font(theme.typography.caption)
+                        .foregroundStyle(theme.colors.textSecondary)
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                MoroSelectionIndicator(isSelected: isSelected)
+                    .animation(reduceMotion ? nil : AnimationTokens.easing.springFirm, value: isSelected)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("filters.editor.action.\(action.rawValue)")
     }
 }

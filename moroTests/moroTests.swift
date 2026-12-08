@@ -8964,9 +8964,13 @@ final class MockMastodonAPI: MastodonAPI {
         }
         throw MockError.unimplemented
     }
+    var fetchHashtagTimelineHandler: ((String, String?, String?, Int) async throws -> [Status])?
     func fetchHashtagTimeline(tag: String, maxID: String?, sinceID: String?, limit: Int)
         async throws -> [Status]
     {
+        if let fetchHashtagTimelineHandler {
+            return try await fetchHashtagTimelineHandler(tag, maxID, sinceID, limit)
+        }
         throw MockError.unimplemented
     }
     func search(
@@ -9259,21 +9263,38 @@ final class MockMastodonAPI: MastodonAPI {
         return try await updatePushSubscriptionHandler(alerts, policy)
     }
     func deletePushSubscription() async throws { throw MockError.unimplemented }
-    func fetchFilters() async throws -> [ServerFilter] { throw MockError.unimplemented }
+    var fetchFiltersHandler: (() async throws -> [ServerFilter])?
+    var createFilterHandler: ((String, [ServerFilter.KeywordMutation], [ServerFilter.Context], ServerFilter.Action) async throws -> ServerFilter)?
+    var updateFilterHandler: ((String, String, [ServerFilter.Context], ServerFilter.Action, [ServerFilter.KeywordMutation]) async throws -> ServerFilter)?
+    var fetchDomainBlocksHandler: ((String?, String?, Int?) async throws -> [String])?
+
+    func fetchFilters() async throws -> [ServerFilter] {
+        if let fetchFiltersHandler {
+            return try await fetchFiltersHandler()
+        }
+        throw MockError.unimplemented
+    }
     func createFilter(
         title: String,
-        keyword: String,
+        keywords: [ServerFilter.KeywordMutation],
         contexts: [ServerFilter.Context],
         action: ServerFilter.Action
     ) async throws -> ServerFilter {
+        if let createFilterHandler {
+            return try await createFilterHandler(title, keywords, contexts, action)
+        }
         throw MockError.unimplemented
     }
     func updateFilter(
         id: String,
         title: String,
         contexts: [ServerFilter.Context],
-        action: ServerFilter.Action
+        action: ServerFilter.Action,
+        keywords: [ServerFilter.KeywordMutation]
     ) async throws -> ServerFilter {
+        if let updateFilterHandler {
+            return try await updateFilterHandler(id, title, contexts, action, keywords)
+        }
         throw MockError.unimplemented
     }
     func deleteFilter(id: String) async throws { throw MockError.unimplemented }
@@ -9301,6 +9322,9 @@ final class MockMastodonAPI: MastodonAPI {
         throw MockError.unimplemented
     }
     func fetchDomainBlocks(maxID: String?, sinceID: String?, limit: Int?) async throws -> [String] {
+        if let fetchDomainBlocksHandler {
+            return try await fetchDomainBlocksHandler(maxID, sinceID, limit)
+        }
         throw MockError.unimplemented
     }
     func blockDomain(_ domain: String) async throws { throw MockError.unimplemented }

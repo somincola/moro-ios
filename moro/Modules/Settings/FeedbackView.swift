@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum MoroFeedbackDraft {
-    static let author = "@acacius@m.somincola.org"
+    static let author = "@\(MoroBrand.officialMastodonAcct)"
 
     static func make(accountID: String?) -> ComposeDraft {
         let now = Date()
@@ -22,6 +22,9 @@ enum MoroFeedbackDraft {
 struct FeedbackView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.moroTheme) private var theme
+    @Environment(\.settingsContext) private var settingsContext
+    @Environment(\.openURL) private var openURL
+    @ScaledMetric(relativeTo: .body) private var iconColumnWidth = MoroSettingsMetrics.iconColumnWidth
     let apiClient: MastodonAPI?
     @State private var draft: ComposeDraft?
 
@@ -53,6 +56,45 @@ struct FeedbackView: View {
             } footer: {
                 Text(MoroL10n.AppSupport.feedbackPrivacy)
             }
+            Section {
+                Button {
+                    if let openAccount = settingsContext.onOpenAccount {
+                        openAccount(MoroBrand.officialMastodonAcct)
+                    } else {
+                        openURL(MoroBrand.officialMastodonURL)
+                    }
+                } label: {
+                    channelRow(
+                        title: "Mastodon",
+                        value: "@moro",
+                        accessory: settingsContext.onOpenAccount != nil ? "chevron.right" : "arrow.up.right"
+                    ) {
+                        Image(systemName: "person.crop.circle.badge.plus")
+                            .moroScaledFont(size: MoroSettingsMetrics.iconPointSize, weight: .regular)
+                            .symbolRenderingMode(.monochrome)
+                            .foregroundStyle(theme.colors.textPrimary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("feedback.officialMastodon")
+
+                Link(destination: MoroBrand.officialXURL) {
+                    channelRow(
+                        title: "𝕏",
+                        value: MoroBrand.officialXHandle,
+                        accessory: "arrow.up.right"
+                    ) {
+                        Text(verbatim: "𝕏")
+                            .moroScaledFont(size: MoroSettingsMetrics.iconPointSize, weight: .semibold)
+                            .foregroundStyle(theme.colors.textPrimary)
+                    }
+                }
+                .accessibilityIdentifier("feedback.officialX")
+            } header: {
+                MoroSettingsSectionHeader(title: MoroL10n.AppSupport.officialChannels)
+            } footer: {
+                Text(MoroL10n.AppSupport.officialChannelsFooter)
+            }
         }
         .moroSettingsListChrome()
         .navigationTitle(MoroL10n.AppSupport.feedback)
@@ -65,6 +107,39 @@ struct FeedbackView: View {
                     .environmentObject(appState)
                     .moroNavigationSheetSurface(detents: [.large])
             }
+        }
+    }
+
+    private func channelRow<Icon: View>(
+        title: String,
+        value: String,
+        accessory: String,
+        @ViewBuilder icon: () -> Icon
+    ) -> some View {
+        HStack(spacing: MoroSettingsMetrics.iconTitleSpacing) {
+            icon()
+                .frame(width: iconColumnWidth)
+                .accessibilityHidden(true)
+
+            Text(verbatim: title)
+                .font(.body)
+                .foregroundStyle(theme.colors.textPrimary)
+
+            Spacer(minLength: 8)
+
+            Text(verbatim: value)
+                .font(.body)
+                .foregroundStyle(theme.colors.textSecondary)
+                .lineLimit(1)
+
+            Image(systemName: accessory)
+                .moroScaledFont(size: 13, weight: .semibold)
+                .foregroundStyle(theme.colors.textTertiary)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .alignmentGuide(.listRowSeparatorLeading) { dimensions in
+            dimensions[.leading] + iconColumnWidth + MoroSettingsMetrics.iconTitleSpacing
         }
     }
 }

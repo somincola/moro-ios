@@ -749,6 +749,8 @@ struct NotificationRow: View {
                 NotificationMediaThumbnail(
                     attachments: quotedStatus.mediaAttachments,
                     isSensitive: quotedStatus.sensitive,
+                    isForceConcealed: quotedStatus.hasFilterMediaBlur(in: .notifications)
+                        || quotedStatus.hasFilterWarning(in: .notifications),
                     size: 46
                 )
             }
@@ -836,6 +838,8 @@ struct NotificationRow: View {
         NotificationMediaThumbnail(
             attachments: status.mediaAttachments,
             isSensitive: status.sensitive,
+            isForceConcealed: status.hasFilterMediaBlur(in: .notifications)
+                || status.hasFilterWarning(in: .notifications),
             size: Metrics.thumbnailSize
         )
     }
@@ -844,6 +848,9 @@ struct NotificationRow: View {
         for status: Status,
         includeEmptyFallback: Bool = true
     ) -> [ContentElement]? {
+        if let filterWarning = status.filterWarningBannerText(in: .notifications) {
+            return [.text(filterWarning)]
+        }
         let spoiler = status.spoilerText?
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
