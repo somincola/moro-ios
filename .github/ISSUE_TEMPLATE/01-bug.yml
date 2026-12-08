@@ -11,7 +11,10 @@ body:
     id: area
     attributes:
       label: Product area / 涉及功能
+      description: Choose the closest match if you know it. / 如能确定，请选最贴近的功能。
+      default: 0
       options:
+        - Other or not sure / 其他或不确定
         - Timelines, search & filters / 时间线、搜索与过滤
         - Posts & threads / 帖子与讨论串
         - Writing & sharing / 发帖与分享
@@ -21,7 +24,6 @@ body:
         - Navigation & gestures / 导航与手势
         - Appearance, accessibility & widgets / 外观、辅助功能与小组件
         - Server compatibility & sync / 实例兼容与同步
-        - Other or not sure / 其他或不确定
     validations:
       required: true
   - type: textarea
@@ -30,8 +32,8 @@ body:
       label: What happened? / 实际与预期表现
       description: What did Moro do, and what did you expect instead? / 你看到了什么？你原本希望发生什么？
       placeholder: |
-        After I left a thread the timeline jumped to the top. I expected to return to the post I opened.
-        从讨论串返回后，时间线跳到了顶部。我原本希望回到刚刚打开的那条帖子。
+        I expected …, but what I saw was …
+        我原本以为会……，实际看到的是……
     validations:
       required: true
   - type: textarea

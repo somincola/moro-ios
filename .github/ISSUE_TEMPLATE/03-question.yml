@@ -11,7 +11,10 @@ body:
     id: area
     attributes:
       label: Product area / 涉及功能
+      description: Choose the closest match if you know it. / 如能确定，请选最贴近的功能。
+      default: 0
       options:
+        - Other or not sure / 其他或不确定
         - Timelines, search & filters / 时间线、搜索与过滤
         - Posts & threads / 帖子与讨论串
         - Writing & sharing / 发帖与分享
@@ -21,7 +24,6 @@ body:
         - Navigation & gestures / 导航与手势
         - Appearance, accessibility & widgets / 外观、辅助功能与小组件
         - Server compatibility & sync / 实例兼容与同步
-        - Other or not sure / 其他或不确定
     validations:
       required: true
   - type: textarea
