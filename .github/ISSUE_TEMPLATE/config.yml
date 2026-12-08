@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Search existing feedback / 搜索已有反馈
+    url: "https://github.com/somincola/moro-ios/issues?q=is%3Aissue"
+    about: Find an existing discussion or add your example to it. / 查找已有讨论，或为同一问题补充例子。
+  - name: Moro Support / 联系支持
+    url: https://getmoro.app/support
+    about: Get in touch privately about your account or other personal details. / 涉及私人账号信息时，可在这里联系。

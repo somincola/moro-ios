@@ -1,0 +1,64 @@
+name: Bug report / 故障反馈
+description: Report unexpected behavior in Moro. / 报告 Moro 中遇到的异常。
+labels: ["bug", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Chinese is welcome. If the problem happened only once, tell us what you remember.
+        欢迎用中文或英文反馈。偶发问题也可以提交，写下当时记得的情况即可。
+  - type: dropdown
+    id: area
+    attributes:
+      label: Product area / 涉及功能
+      options:
+        - Timelines, search & filters / 时间线、搜索与过滤
+        - Posts & threads / 帖子与讨论串
+        - Writing & sharing / 发帖与分享
+        - Images, video & audio / 图片、视频与音频
+        - Accounts & profiles / 账号与个人资料
+        - Notifications & messages / 通知与私信
+        - Navigation & gestures / 导航与手势
+        - Appearance, accessibility & widgets / 外观、辅助功能与小组件
+        - Server compatibility & sync / 实例兼容与同步
+        - Other or not sure / 其他或不确定
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened? / 实际与预期表现
+      description: What did Moro do, and what did you expect instead? / 你看到了什么？你原本希望发生什么？
+      placeholder: |
+        After I left a thread the timeline jumped to the top. I expected to return to the post I opened.
+        从讨论串返回后，时间线跳到了顶部。我原本希望回到刚刚打开的那条帖子。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps or circumstances / 操作步骤或发生场景
+      description: Where did you start, and what did you tap or swipe? Mention how often it happens if you know. / 从哪个页面开始，点了哪里或怎样滑动？也可以说明出现频率。
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Moro version / Moro 版本
+      description: Find it in Settings → About Moro. Include the TestFlight build if available. “Unknown” is fine. / 可在「设置 → 关于 Moro」查看。TestFlight 用户也可附构建号，不清楚可填「不确定」。
+      placeholder: 1.9.1 (App Store)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and iOS or iPadOS version / 设备与系统版本
+      description: Give whichever details you know. / 填写你知道的设备和系统信息。
+      placeholder: iPad Air (M2), iPadOS 26.2
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Screenshots or server details / 截图或实例信息
+      description: If it happens on one server, its software and version can help. Crop account details out of screenshots before attaching them. / 若只在某个实例出现，可补充已知的服务端软件和版本。上传截图前可先遮住账号信息。
