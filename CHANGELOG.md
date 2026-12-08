@@ -10,6 +10,32 @@ Source history in this repository begins with the 1.0.2 commercial baseline. Ver
 
 [Latest release / 最新版本](https://github.com/somincola/moro-ios/releases/latest) · [All releases / 全部 Releases](https://github.com/somincola/moro-ios/releases) · [App Store](https://apps.apple.com/app/id6776115614)
 
+## 1.9.2
+
+App Store build / 构建号：**59**。
+
+[Release](https://github.com/somincola/moro-ios/releases/tag/v1.9.2) · [Source / 源码](https://github.com/somincola/moro-ios/tree/v1.9.2)
+
+### 中文
+
+完整支持 Mastodon v2 过滤动作：「完全隐藏」现会在时间线、通知、话题、列表、个人主页、搜索与回复中直接隐藏匹配嘟文，并新增「隐藏媒体并显示警告」选项。
+
+全新过滤器管理与多关键词编辑：更清晰的规则卡片层级，支持为单条规则增删多个关键词与整词匹配。
+
+优化过滤提醒横幅：直接展示命中的规则名称，并支持随时展开或重新隐藏嘟文。
+
+反馈与关于页面新增 Moro 官方 Mastodon（@moro@m.somincola.org）与 X（@Moro_App）入口。
+
+### English
+
+Full Mastodon v2 filter support: "Hide completely" now removes matching posts from timelines, notifications, hashtags, lists, profiles, search, and replies, alongside a new "Hide media with a warning" option.
+
+Redesigned Filter Management and multi-keyword editing: clearer rule cards and support for adding, editing, and removing multiple keywords per filter with whole-word matching.
+
+Upgraded filter warning banners: clearly display the matched rule name and let you toggle between showing and re-hiding posts anytime.
+
+Added official Moro Mastodon (@moro@m.somincola.org) and X (@Moro_App) links in Feedback and About.
+
 ## 1.9.1
 
 App Store build / 构建号：**58**。

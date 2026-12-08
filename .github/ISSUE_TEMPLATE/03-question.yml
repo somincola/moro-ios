@@ -1,0 +1,40 @@
+name: Usage question / 使用问题
+description: Ask how to do something in Moro. / 询问如何在 Moro 中完成某项操作。
+labels: ["question", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Chinese is welcome. For private account questions, use [Moro Support](https://getmoro.app/support).
+        欢迎用中文或英文提问。涉及私人账号信息时，可通过 [Moro 支持页面](https://getmoro.app/support) 联系。
+  - type: dropdown
+    id: area
+    attributes:
+      label: Product area / 涉及功能
+      description: Choose the closest match if you know it. / 如能确定，请选最贴近的功能。
+      default: 0
+      options:
+        - Other or not sure / 其他或不确定
+        - Timelines, search & filters / 时间线、搜索与过滤
+        - Posts & threads / 帖子与讨论串
+        - Writing & sharing / 发帖与分享
+        - Images, video & audio / 图片、视频与音频
+        - Accounts & profiles / 账号与个人资料
+        - Notifications & messages / 通知与私信
+        - Navigation & gestures / 导航与手势
+        - Appearance, accessibility & widgets / 外观、辅助功能与小组件
+        - Server compatibility & sync / 实例兼容与同步
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know? / 你想了解什么？
+      description: Where are you in the app, and what are you trying to do? / 你在应用的哪个页面，具体想做什么？
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried? / 你已经试过什么？
+      description: If relevant, mention your Moro version, device, or a setting you checked. / 如有帮助，可以补充 Moro 版本、设备或已查看的设置。

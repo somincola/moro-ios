@@ -1,0 +1,49 @@
+name: Feature or improvement / 功能与改进建议
+description: Suggest a new feature or improve something you already use. / 建议新增功能，或改进现有体验。
+labels: ["enhancement", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tell us about one idea per issue so each discussion is easy to follow. English or Chinese is welcome.
+        每条建议单独提交，方便讨论和跟进。欢迎用中文或英文填写。
+  - type: dropdown
+    id: area
+    attributes:
+      label: Product area / 涉及功能
+      description: Choose the closest match if you know it. / 如能确定，请选最贴近的功能。
+      default: 0
+      options:
+        - Other or not sure / 其他或不确定
+        - Timelines, search & filters / 时间线、搜索与过滤
+        - Posts & threads / 帖子与讨论串
+        - Writing & sharing / 发帖与分享
+        - Images, video & audio / 图片、视频与音频
+        - Accounts & profiles / 账号与个人资料
+        - Notifications & messages / 通知与私信
+        - Navigation & gestures / 导航与手势
+        - Appearance, accessibility & widgets / 外观、辅助功能与小组件
+        - Server compatibility & sync / 实例兼容与同步
+    validations:
+      required: true
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What are you trying to do? / 你想完成什么事？
+      placeholder: |
+        When does this need come up for you? What makes it difficult today?
+        你通常在什么情况下有这个需要？现在有哪些不方便？
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would help? / 你希望怎样改进？
+      description: What would you like to be able to do in that situation? / 在上面的场景里，你希望能怎样操作？
+    validations:
+      required: true
+  - type: textarea
+    id: examples
+    attributes:
+      label: Example or workaround / 参考示例或临时做法
+      description: A screenshot, a similar interaction, or the steps you take today can help explain the idea. / 可以贴参考图、举一个类似交互，或说说你现在怎样解决。
