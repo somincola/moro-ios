@@ -1,0 +1,50 @@
+name: Label new feedback by area
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  label-area:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Add the area selected in the issue form
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+
+          issue = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["issue"]
+          body = (issue.get("body") or "").replace("\r\n", "\n").strip()
+          heading, _, rest = body.partition("\n")
+          if heading != "### Product area / 涉及功能":
+              raise SystemExit(0)
+
+          # The dropdown is the first answer in every form. Free-text answers follow it.
+          choice = rest.partition("\n### ")[0].strip()
+          areas = {
+              "Timelines, search & filters / 时间线、搜索与过滤": "area: feeds",
+              "Posts & threads / 帖子与讨论串": "area: threads",
+              "Writing & sharing / 发帖与分享": "area: compose",
+              "Images, video & audio / 图片、视频与音频": "area: media",
+              "Accounts & profiles / 账号与个人资料": "area: accounts",
+              "Notifications & messages / 通知与私信": "area: inbox",
+              "Navigation & gestures / 导航与手势": "area: navigation",
+              "Appearance, accessibility & widgets / 外观、辅助功能与小组件": "area: interface",
+              "Server compatibility & sync / 实例兼容与同步": "area: servers",
+          }
+          label = areas.get(choice)
+          if label:
+              repo = os.environ["GITHUB_REPOSITORY"]
+              endpoint = f"repos/{repo}/issues/{issue['number']}/labels"
+              subprocess.run(
+                  ["gh", "api", "--method", "POST", endpoint, "--input", "-", "--silent"],
+                  input=json.dumps({"labels": [label]}), text=True, check=True,
+              )
