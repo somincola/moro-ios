@@ -12,7 +12,9 @@ struct HashtagRouteView: View {
     let hashtag: String
     let apiClient: MastodonAPI
     var body: some View {
-        HashtagView(hashtag: hashtag, apiClient: apiClient).id(accountKey)
+        HashtagView(hashtag: hashtag, apiClient: apiClient)
+            .id(accountKey)
+            .environment(\.moroFilterContext, .public)
     }
 }
 

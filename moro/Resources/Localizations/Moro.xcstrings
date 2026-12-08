@@ -650,6 +650,65 @@
         }
       }
     },
+    "about.followX" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf 𝕏 folgen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follow on 𝕏"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seguir en 𝕏"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suivre sur 𝕏"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segui su 𝕏"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "𝕏 でフォロー"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seguir no 𝕏"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 𝕏 上关注"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 𝕏 上追蹤"
+          }
+        }
+      }
+    },
     "about.mitLicense" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3364,61 +3423,120 @@
         }
       }
     },
+    "sensitiveMedia.filteredByRule" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter „%@“ ausgelöst"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Matched filter “%@”"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filtro «%@» aplicado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filtre « %@ » déclenché"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filtro «%@» applicato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルター「%@」に一致"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filtro «%@» aplicado"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命中过滤规则“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "符合過濾規則「%@」"
+          }
+        }
+      }
+    },
     "sensitiveMedia.filteredByRules" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Durch %lld Regeln gefiltert"
+            "value" : "%lld Filter ausgelöst"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filtered by %lld rules"
+            "value" : "Matched %lld filters"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filtrado por %lld reglas"
+            "value" : "%lld filtros aplicados"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filtré par %lld règles"
+            "value" : "%lld filtres déclenchés"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filtrato da %lld regole"
+            "value" : "%lld filtri applicati"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 件のルールでフィルター済み"
+            "value" : "%lld 件のフィルターに一致"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filtrado por %lld regras"
+            "value" : "%lld filtros aplicados"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已被 %lld 条规则过滤"
+            "value" : "命中 %lld 条过滤规则"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已被 %lld 條規則過濾"
+            "value" : "符合 %lld 條過濾規則"
           }
         }
       }
@@ -5956,6 +6074,124 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Abre um rascunho público para editar e publicar. Use o email para informações privadas."
+          }
+        }
+      }
+    },
+    "appSupport.officialChannels" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offizielle Konten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Official Accounts"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuentas oficiales"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comptes officiels"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account ufficiali"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "公式アカウント"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contas oficiais"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "官方账号"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "官方帳號"
+          }
+        }
+      }
+    },
+    "appSupport.officialChannelsFooter" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folge den offiziellen Moro-Konten für Updates oder sende uns dort dein Feedback."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follow Moro's official accounts for release updates, or reach out with feedback."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sigue las cuentas oficiales de Moro para conocer las novedades o enviarnos tus comentarios."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suivez les comptes officiels de Moro pour les nouveautés ou pour nous faire part de vos retours."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segui gli account ufficiali di Moro per gli aggiornamenti o per inviarci il tuo feedback."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moro の公式アカウントをフォローして最新情報を受け取ったり、ご意見をお寄せください。"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siga as contas oficiais do Moro para acompanhar novidades ou enviar sugestões."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关注 Moro 官方账号，获取版本更新动态，或通过私信与提及反馈建议。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "追蹤 Moro 官方帳號，獲取版本更新動態，或透過私訊與提及回饋建議。"
           }
         }
       }
@@ -40004,60 +40240,60 @@
       }
     },
     "filters.empty.message" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nach dem Erstellen von Regeln werden übereinstimmende Inhalte in Timelines und Details mit einer Warnung versehen oder ausgeblendet."
+            "value" : "Beiträge mit passenden Stichwörtern warnen, Medien unscharf stellen oder ausblenden."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "After creating rules, matching content will be warned or hidden in timelines and details."
+            "value" : "Warn, blur media, or hide posts matching your keywords."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al crear reglas, el contenido coincidente se advertirá u ocultará en las líneas de tiempo y detalles."
+            "value" : "Advierte, desenfoca archivos multimedia u oculta publicaciones según tus palabras clave."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Une fois les règles créées, le contenu correspondant sera signalé ou masqué dans les fils et les détails."
+            "value" : "Avertissez, floutez les médias ou masquez les publications selon vos mots-clés."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dopo aver creato delle regole, i contenuti corrispondenti verranno avvisati o nascosti nelle timeline e nei dettagli."
+            "value" : "Avvisa, sfoca i media o nascondi i post che corrispondono alle tue parole chiave."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ルールを作成すると、一致するコンテンツはタイムラインや詳細画面でルールに従って警告または非表示になります。"
+            "value" : "キーワードに一致する投稿を警告・メディアぼかし・非表示にできます。"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Após criar regras, o conteúdo correspondente será avisado ou ocultado nas linhas de tempo e nos detalhes."
+            "value" : "Avise, desfoque multimédia ou oculte publicações que correspondam às suas palavras-chave."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新建规则后，命中内容会在时间线和详情中按规则警告或隐藏。"
+            "value" : "按关键词警告、模糊媒体或隐藏不想看到的内容。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "建立規則後，符合條件的內容將依規則在時間軸和詳情頁中顯示警告或隱藏。"
+            "value" : "依關鍵詞警告、模糊媒體或隱藏不想看到的內容。"
           }
         }
       }
@@ -40594,60 +40830,60 @@
       }
     },
     "filters.form.keywordsFooter" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vorhandenes Schlüsselwort antippen zum Bearbeiten; nach links wischen zum Löschen."
+            "value" : "Mindestens ein Stichwort ist erforderlich. Aktiviere „Nur ganzes Wort“, um Teilübereinstimmungen zu vermeiden."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tap an existing keyword to modify; swipe left to delete."
+            "value" : "Keep at least one keyword. Enable whole-word matching to avoid partial matches."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toca una palabra clave existente para modificarla; desliza hacia la izquierda para eliminarla."
+            "value" : "Conserva al menos una palabra clave. Activa la coincidencia de palabra completa para evitar coincidencias parciales."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Appuyez sur un mot-clé existant pour le modifier ; glissez vers la gauche pour le supprimer."
+            "value" : "Conservez au moins un mot-clé. Activez la correspondance de mot entier pour éviter les correspondances partielles."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tocca una parola chiave esistente per modificarla; scorri a sinistra per eliminarla."
+            "value" : "Mantieni almeno una parola chiave. Attiva la corrispondenza di parola intera per evitare corrispondenze parziali."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "既存のキーワードをタップして編集、左スワイプで削除できます。"
+            "value" : "キーワードは1つ以上必要です。「単語全体のみ一致」を有効にすると部分一致を防げます。"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toque numa palavra-chave existente para a modificar; deslize para a esquerda para eliminar."
+            "value" : "Mantenha pelo menos uma palavra-chave. Ative a correspondência de palavra inteira para evitar correspondências parciais."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点击现有关键词可修改；左滑可删除。"
+            "value" : "至少需要保留一个关键词；勾选「仅匹配整词」可避免误伤部分匹配的词语。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "點選現有關鍵字可修改；向左滑動可刪除。"
+            "value" : "至少需要保留一個關鍵詞；勾選「僅比對整詞」可避免誤傷部分比對的詞語。"
           }
         }
       }
@@ -91160,6 +91396,124 @@
         }
       }
     },
+    "sensitiveMedia.showFilteredPost" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beitrag anzeigen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show post"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar publicación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher le post"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra post"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "投稿を表示"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar publicação"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示嘟文"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示貼文"
+          }
+        }
+      }
+    },
+    "sensitiveMedia.hideFilteredPost" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beitrag ausblenden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide post"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar publicación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer le post"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nascondi post"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "投稿を隠す"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar publicação"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏嘟文"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏貼文"
+          }
+        }
+      }
+    },
     "sensitiveMedia.tapToView" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -91397,60 +91751,119 @@
       }
     },
     "serverFilter.actionHide" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ausblenden"
+            "value" : "Vollständig ausblenden"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hide"
+            "value" : "Hide completely"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ocultar directamente"
+            "value" : "Ocultar por completo"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Masquer"
+            "value" : "Masquer complètement"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nascondi"
+            "value" : "Nascondi completamente"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "非表示"
+            "value" : "完全に非表示"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ocultar diretamente"
+            "value" : "Ocultar completamente"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "直接隐藏"
+            "value" : "完全隐藏"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "直接隱藏"
+            "value" : "完全隱藏"
+          }
+        }
+      }
+    },
+    "serverFilter.actionHideDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blendet passende Beiträge in den gewählten Bereichen vollständig aus."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completely hide matching posts in the selected contexts."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oculta por completo las publicaciones coincidentes en los contextos seleccionados."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masque complètement les publications correspondantes dans les contextes sélectionnés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nasconde completamente i post corrispondenti nei contesti selezionati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択した範囲で該当する投稿を完全に非表示にします。"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oculta completamente as publicações correspondentes nos contextos selecionados."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在生效场景中直接隐藏匹配的嘟文"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在生效場景中直接隱藏符合的貼文"
           }
         }
       }
@@ -91515,60 +91928,237 @@
       }
     },
     "serverFilter.actionWarn" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Warnen"
+            "value" : "Mit Warnung ausblenden"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Warn"
+            "value" : "Hide with a warning"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Solo advertir"
+            "value" : "Ocultar con advertencia"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Avertir seulement"
+            "value" : "Masquer avec un avertissement"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Solo avviso"
+            "value" : "Nascondi con avviso"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "警告のみ"
+            "value" : "警告付きで隠す"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apenas avisar"
+            "value" : "Ocultar com aviso"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅警告"
+            "value" : "隐藏时显示警告"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "僅警告"
+            "value" : "隱藏時顯示警告"
+          }
+        }
+      }
+    },
+    "serverFilter.actionWarnDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt eine Warnung mit dem Filtertitel an und blendet passende Beiträge aus."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show a warning with the filter title and hide matching posts."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra una advertencia con el título del filtro y oculta las publicaciones coincidentes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche un avertissement avec le titre du filtre et masque les publications correspondantes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra un avviso con il titolo del filtro e nasconde i post corrispondenti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルター名付きの警告を表示し、該当する投稿を隠します。"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra um aviso com o título do filtro e oculta as publicações correspondentes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示带有过滤规则标题的警告，并隐藏过滤内容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示帶有過濾規則標題的警告，並隱藏過濾內容"
+          }
+        }
+      }
+    },
+    "serverFilter.actionBlur" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medien mit Warnung ausblenden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide media with a warning"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar multimedia con advertencia"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer les médias avec un avertissement"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nascondi media con avviso"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "警告付きでメディアを隠す"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar multimédia com aviso"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏媒体并显示警告"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏媒體並顯示警告"
+          }
+        }
+      }
+    },
+    "serverFilter.actionBlurDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blendet Medien hinter einer Warnung aus, während der Text sichtbar bleibt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide media behind a warning while keeping post text visible."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oculta los archivos multimedia tras una advertencia sin ocultar el texto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masque les médias derrière un avertissement tout en laissant le texte visible."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nasconde i contenuti multimediali dietro un avviso mantenendo visibile il testo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本文は表示したまま、メディアを警告の背後に隠します。"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oculta a multimédia atrás de um aviso mantendo o texto visível."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将媒体隐藏在警告之后，且不隐藏文字"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將媒體隱藏在警告之後，且不隱藏文字"
           }
         }
       }

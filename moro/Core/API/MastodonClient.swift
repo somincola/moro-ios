@@ -1317,25 +1317,15 @@ struct MastodonClient: MastodonAPI {
 
     func createFilter(
         title: String,
-        keyword: String,
+        keywords: [ServerFilter.KeywordMutation],
         contexts: [ServerFilter.Context],
         action: ServerFilter.Action
     ) async throws -> ServerFilter {
         struct CreatePayload: Encodable {
-            struct KeywordAttribute: Encodable {
-                let keyword: String
-                let wholeWord: Bool
-
-                enum CodingKeys: String, CodingKey {
-                    case keyword
-                    case wholeWord = "whole_word"
-                }
-            }
-
             let title: String
             let context: [String]
             let filterAction: String
-            let keywordsAttributes: [KeywordAttribute]
+            let keywordsAttributes: [ServerFilter.KeywordMutation]
 
             enum CodingKeys: String, CodingKey {
                 case title
@@ -1349,12 +1339,7 @@ struct MastodonClient: MastodonAPI {
             title: title,
             context: contexts.map(\.rawValue),
             filterAction: action.rawValue,
-            keywordsAttributes: [
-                CreatePayload.KeywordAttribute(
-                    keyword: keyword,
-                    wholeWord: true
-                )
-            ]
+            keywordsAttributes: keywords
         )
         let endpoint = MastodonEndpoint.createFilter
         let request = try authorizedRequest(for: endpoint, body: payload)
@@ -1365,24 +1350,28 @@ struct MastodonClient: MastodonAPI {
         id: String,
         title: String,
         contexts: [ServerFilter.Context],
-        action: ServerFilter.Action
+        action: ServerFilter.Action,
+        keywords: [ServerFilter.KeywordMutation]
     ) async throws -> ServerFilter {
         struct UpdatePayload: Encodable {
             let title: String
             let context: [String]
             let filterAction: String
+            let keywordsAttributes: [ServerFilter.KeywordMutation]?
 
             enum CodingKeys: String, CodingKey {
                 case title
                 case context
                 case filterAction = "filter_action"
+                case keywordsAttributes = "keywords_attributes"
             }
         }
 
         let payload = UpdatePayload(
             title: title,
             context: contexts.map(\.rawValue),
-            filterAction: action.rawValue
+            filterAction: action.rawValue,
+            keywordsAttributes: keywords.isEmpty ? nil : keywords
         )
         let endpoint = MastodonEndpoint.updateFilter(id: id)
         let request = try authorizedRequest(for: endpoint, body: payload)

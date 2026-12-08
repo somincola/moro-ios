@@ -9,6 +9,17 @@
 import SwiftUI
 import Combine
 
+private struct MoroFilterContextKey: EnvironmentKey {
+    static let defaultValue: ServerFilter.Context? = nil
+}
+
+extension EnvironmentValues {
+    var moroFilterContext: ServerFilter.Context? {
+        get { self[MoroFilterContextKey.self] }
+        set { self[MoroFilterContextKey.self] = newValue }
+    }
+}
+
 fileprivate enum ContentConcealMetrics {
     static let sectionSpacing: CGFloat = 10
     static let headerCornerRadius: CGFloat = 12
@@ -111,6 +122,14 @@ final class ContentConcealViewModel: ObservableObject {
         isFilterRevealed = true
     }
 
+    func hideFilteredContent() {
+        isFilterRevealed = false
+    }
+
+    func toggleFilterWarning() {
+        isFilterRevealed.toggle()
+    }
+
     func toggleContentWarning(autoExpand: Bool = false) {
         contentRevealChoice = !isContentRevealed(autoExpand: autoExpand)
     }
@@ -144,8 +163,8 @@ struct ContentConcealView<Content: View>: View {
 
     var body: some View {
         Group {
-            if viewModel.hasFilterWarning && !viewModel.isFilterRevealed {
-                filterWarningBanner
+            if viewModel.hasFilterWarning {
+                filterWarningSection
             } else if viewModel.hasContentWarning {
                 contentWarningSection
             } else {
@@ -155,11 +174,37 @@ struct ContentConcealView<Content: View>: View {
     }
 
     @ViewBuilder
+    private var filterWarningSection: some View {
+        VStack(alignment: .leading, spacing: ContentConcealMetrics.sectionSpacing) {
+            filterWarningBanner
+
+            if viewModel.isFilterRevealed {
+                Group {
+                    if viewModel.hasContentWarning {
+                        contentWarningSection
+                    } else {
+                        content()
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
+        .animation(accessibilityReduceMotion ? nil : .easeInOut(duration: 0.2), value: viewModel.isFilterRevealed)
+    }
+
+    @ViewBuilder
     private var filterWarningBanner: some View {
         let bannerShape = RoundedRectangle(
             cornerRadius: ContentConcealMetrics.headerCornerRadius,
             style: .continuous
         )
+        let isRevealed = viewModel.isFilterRevealed
+        let toggleLabel = isRevealed
+            ? MoroL10n.SensitiveMedia.hideFilteredPost
+            : MoroL10n.SensitiveMedia.showFilteredPost
         let titleView = HStack(spacing: 6) {
             Image(systemName: "eye.slash")
                 .moroScaledFont(size: ContentConcealMetrics.filterIconSize, weight: .medium)
@@ -171,15 +216,20 @@ struct ContentConcealView<Content: View>: View {
                 .foregroundStyle(theme.colors.textSecondary)
                 .multilineTextAlignment(.leading)
         }
-        let actionButton = Button(action: revealFilterWarning) {
+        let actionButton = Button(action: toggleFilterWarning) {
             pillLabel(
-                title: MoroL10n.SensitiveMedia.showAnyway,
+                title: toggleLabel,
                 chevron: nil,
-                isProminent: true
+                isProminent: !isRevealed
             )
         }
         .buttonStyle(MoroCapsulePressStyle())
-        .accessibilityLabel(MoroL10n.SensitiveMedia.showAnyway)
+        .accessibilityLabel(toggleLabel)
+        .accessibilityValue(
+            isRevealed
+                ? MoroL10n.SensitiveMedia.valueRevealed
+                : MoroL10n.SensitiveMedia.valueHidden
+        )
         .accessibilityIdentifier("post.filterWarning.reveal")
 
         Group {
@@ -190,11 +240,20 @@ struct ContentConcealView<Content: View>: View {
                     actionButton
                 }
             } else {
-                HStack(alignment: .center, spacing: ContentConcealMetrics.headerContentSpacing) {
-                    titleView
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    actionButton
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: ContentConcealMetrics.headerContentSpacing) {
+                        titleView
+                            .lineLimit(1)
+                            .fixedSize()
+                        Spacer(minLength: 4)
+                        actionButton
+                    }
+
+                    VStack(alignment: .leading, spacing: ContentConcealMetrics.headerContentSpacing) {
+                        titleView
+                            .fixedSize(horizontal: false, vertical: true)
+                        actionButton
+                    }
                 }
             }
         }
@@ -206,7 +265,8 @@ struct ContentConcealView<Content: View>: View {
             bannerShape.strokeBorder(theme.colors.borderSubtle, lineWidth: 1)
         }
         .contentShape(bannerShape)
-        .onTapGesture(perform: revealFilterWarning)
+        .onTapGesture(perform: toggleFilterWarning)
+        .sensoryFeedback(.selection, trigger: isRevealed)
     }
 
     @ViewBuilder
@@ -322,12 +382,12 @@ struct ContentConcealView<Content: View>: View {
         }
     }
 
-    private func revealFilterWarning() {
+    private func toggleFilterWarning() {
         if accessibilityReduceMotion {
-            viewModel.revealFilteredContent()
+            viewModel.toggleFilterWarning()
         } else {
             withAnimation(.easeInOut(duration: 0.22)) {
-                viewModel.revealFilteredContent()
+                viewModel.toggleFilterWarning()
             }
         }
     }

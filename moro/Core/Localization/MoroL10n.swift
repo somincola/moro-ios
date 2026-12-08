@@ -91,6 +91,8 @@ public enum MoroL10n {
         public static var invitationDetail: String { text("appSupport.invitationDetail") }
         public static var mastodonFeedback: String { text("appSupport.mastodonFeedback") }
         public static var feedbackPrivacy: String { text("appSupport.feedbackPrivacy") }
+        public static var officialChannels: String { text("appSupport.officialChannels") }
+        public static var officialChannelsFooter: String { text("appSupport.officialChannelsFooter") }
         public static var rate: String { text("appSupport.rate") }
         public static var storage: String { text("appSupport.storage") }
         public static var images: String { text("appSupport.images") }
@@ -1290,6 +1292,7 @@ public enum MoroL10n {
         public static var githubRepo: String { text("about.githubRepo") }
         public static var website: String { text("about.website") }
         public static var followAuthor: String { text("about.followAuthor") }
+        public static var followX: String { text("about.followX") }
         public static var versionHistory: String { text("about.versionHistory") }
         public static var openSourceLicenses: String { text("about.openSourceLicenses") }
         public static var feedbackEmail: String { text("about.feedbackEmail") }
@@ -1984,7 +1987,11 @@ public enum MoroL10n {
 
     public enum ServerFilter {
         public static var actionWarn: String { text("serverFilter.actionWarn") }
+        public static var actionWarnDescription: String { text("serverFilter.actionWarnDescription") }
+        public static var actionBlur: String { text("serverFilter.actionBlur") }
+        public static var actionBlurDescription: String { text("serverFilter.actionBlurDescription") }
         public static var actionHide: String { text("serverFilter.actionHide") }
+        public static var actionHideDescription: String { text("serverFilter.actionHideDescription") }
         public static var actionUnknown: String { text("serverFilter.actionUnknown") }
         public static var contextHome: String { text("serverFilter.contextHome") }
         public static var contextNotifications: String { text("serverFilter.contextNotifications") }
@@ -2185,10 +2192,13 @@ public enum MoroL10n {
         public static var showMore: String { text("sensitiveMedia.showMore") }
         public static var showLess: String { text("sensitiveMedia.showLess") }
         public static var filtered: String { text("sensitiveMedia.filtered") }
+        public static func filteredByRule(_ title: String) -> String { format("sensitiveMedia.filteredByRule", title) }
         public static func filteredByRules(_ count: Int) -> String { format("sensitiveMedia.filteredByRules", Int64(count)) }
         public static var title: String { text("sensitiveMedia.title") }
         public static var tapToView: String { text("sensitiveMedia.tapToView") }
         public static var showAnyway: String { text("sensitiveMedia.showAnyway") }
+        public static var showFilteredPost: String { text("sensitiveMedia.showFilteredPost") }
+        public static var hideFilteredPost: String { text("sensitiveMedia.hideFilteredPost") }
         public static var contentWarning: String { text("sensitiveMedia.contentWarning") }
         public static var hiddenMedia: String { text("sensitiveMedia.hiddenMedia") }
         public static var displayHideAll: String { text("sensitiveMedia.display.hideAll") }

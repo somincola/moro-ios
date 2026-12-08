@@ -42,6 +42,7 @@ struct SearchView: View {
                           onEntryStateChanged: onEntryStateChanged, usesSystemBar: usesSystemBar,
                           autoFocusOnAppear: autoFocusOnAppear)
             .id(accountKey)
+            .environment(\.moroFilterContext, .public)
     }
 }
 
@@ -142,6 +143,7 @@ struct SearchContentView: View {
             .environment(\.appRouter, router)
             .environment(\.openURL, openURL)
             .environment(\.moroMediaPrefs, mediaPreferences)
+            .environment(\.moroFilterContext, .public)
             .environment(\.activeAccountKey, accountKey)
             .environment(\.scenePhase, scenePhase)
             .environment(\.colorScheme, theme.colorScheme)

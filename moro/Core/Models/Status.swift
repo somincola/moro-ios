@@ -243,10 +243,45 @@ nonisolated struct Status: Identifiable, Codable, Hashable {
 
     nonisolated struct FilterResult: Codable, Hashable {
         nonisolated struct Filter: Codable, Hashable {
+            let id: String?
             let title: String?
+            let context: [ServerFilter.Context]?
+            let expiresAt: Date?
+            let filterAction: ServerFilter.Action?
 
-            init(title: String?) {
+            nonisolated enum CodingKeys: String, CodingKey {
+                case id
+                case title
+                case context
+                case expiresAt = "expires_at"
+                case filterAction = "filter_action"
+            }
+
+            init(
+                id: String? = nil,
+                title: String?,
+                context: [ServerFilter.Context]? = nil,
+                expiresAt: Date? = nil,
+                filterAction: ServerFilter.Action? = nil
+            ) {
+                self.id = id
                 self.title = title
+                self.context = context
+                self.expiresAt = expiresAt
+                self.filterAction = filterAction
+            }
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                id = try container.decodeIfPresent(String.self, forKey: .id)
+                title = try container.decodeIfPresent(String.self, forKey: .title)
+                context = try container.decodeIfPresent([ServerFilter.Context].self, forKey: .context)
+                filterAction = try container.decodeIfPresent(ServerFilter.Action.self, forKey: .filterAction)
+                if let expiresAtString = try? container.decodeIfPresent(String.self, forKey: .expiresAt) {
+                    expiresAt = DateFormatting.parseISO8601(expiresAtString)
+                } else {
+                    expiresAt = try container.decodeIfPresent(Date.self, forKey: .expiresAt)
+                }
             }
         }
 
@@ -285,11 +320,35 @@ nonisolated struct Status: Identifiable, Codable, Hashable {
             keywordMatches = try container.decodeIfPresent([String].self, forKey: .keywordMatches)
             statusMatches = try container.decodeIfPresent([String].self, forKey: .statusMatches)
 
-            if let expiresAtString = try container.decodeIfPresent(String.self, forKey: .expiresAt) {
+            if let expiresAtString = try? container.decodeIfPresent(String.self, forKey: .expiresAt) {
                 expiresAt = DateFormatting.parseISO8601(expiresAtString)
             } else {
-                expiresAt = nil
+                expiresAt = try container.decodeIfPresent(Date.self, forKey: .expiresAt)
             }
+        }
+
+        /// Per Mastodon's v2 Filters spec, missing or unknown actions fall back safely to `.warn`.
+        var effectiveAction: ServerFilter.Action {
+            switch filter?.filterAction {
+            case .hide:
+                return .hide
+            case .blur:
+                return .blur
+            case .warn, .unknown, nil:
+                return .warn
+            }
+        }
+
+        func isActive(in targetContext: ServerFilter.Context?, now: Date = Date()) -> Bool {
+            if let expiry = filter?.expiresAt ?? expiresAt, expiry <= now {
+                return false
+            }
+            if let targetContext,
+               let filterContexts = filter?.context,
+               !filterContexts.isEmpty {
+                return filterContexts.contains(targetContext)
+            }
+            return true
         }
 
         var displayTitle: String? {
@@ -541,10 +600,10 @@ nonisolated struct Status: Identifiable, Codable, Hashable {
             id = try container.decode(String.self, forKey: .id)
 
             // Handle expires_at as ISO8601 string
-            if let expiresAtString = try container.decodeIfPresent(String.self, forKey: .expiresAt) {
+            if let expiresAtString = try? container.decodeIfPresent(String.self, forKey: .expiresAt) {
                 expiresAt = DateFormatting.parseISO8601(expiresAtString)
             } else {
-                expiresAt = nil
+                expiresAt = try container.decodeIfPresent(Date.self, forKey: .expiresAt)
             }
 
             expired = try container.decodeIfPresent(Bool.self, forKey: .expired) ?? false
@@ -868,11 +927,15 @@ nonisolated extension Status {
             return self
         }
 
-        // Interaction responses may omit `pinned`. In that case the server did not report a
-        // pin-state transition, so preserve the profile-context value instead of treating nil
-        // as an unpin.
-        let resolvedUpdate = updatedStatus.pinned == nil
-            ? updatedStatus.withPinnedState(displayStatus.pinned)
+        // Interaction responses may omit `pinned` or `filtered`. Preserve the existing
+        // context-scoped metadata instead of stripping pin state or server filter results.
+        let preservedPinned = updatedStatus.pinned ?? displayStatus.pinned
+        let preservedFiltered = updatedStatus.filtered ?? displayStatus.filtered
+        let resolvedUpdate = (updatedStatus.pinned == nil || updatedStatus.filtered == nil)
+            ? updatedStatus.withPreservedContextMetadata(
+                pinned: preservedPinned,
+                filtered: preservedFiltered
+            )
             : updatedStatus
 
         guard id != updatedStatus.id else {
@@ -911,7 +974,10 @@ nonisolated extension Status {
         )
     }
 
-    private func withPinnedState(_ pinned: Bool?) -> Status {
+    private func withPreservedContextMetadata(
+        pinned: Bool?,
+        filtered: [FilterResult]?
+    ) -> Status {
         Status(
             id: id,
             content: content,
@@ -1037,32 +1103,135 @@ nonisolated extension Status {
 
 nonisolated extension Status {
     var effectiveFilterResults: [FilterResult] {
-        let status = displayStatus
-        return status.filtered ?? []
+        var combined: [FilterResult] = []
+        if let inner = reblog?.value.filtered {
+            for item in inner where !combined.contains(item) {
+                combined.append(item)
+            }
+        }
+        if let outer = filtered {
+            for item in outer where !combined.contains(item) {
+                combined.append(item)
+            }
+        }
+        return combined
+    }
+
+    func activeFilterResults(
+        in context: ServerFilter.Context? = nil,
+        now: Date = Date()
+    ) -> [FilterResult] {
+        effectiveFilterResults.filter { $0.isActive(in: context, now: now) }
+    }
+
+    /// Evaluates active matched filters using Mastodon's strictest-action precedence:
+    /// `.hide` > `.warn` > `.blur`.
+    func effectiveFilterAction(
+        in context: ServerFilter.Context? = nil,
+        now: Date = Date()
+    ) -> ServerFilter.Action? {
+        let active = activeFilterResults(in: context, now: now)
+        guard !active.isEmpty else { return nil }
+        if active.contains(where: { $0.effectiveAction == .hide }) {
+            return .hide
+        }
+        if active.contains(where: { $0.effectiveAction == .warn }) {
+            return .warn
+        }
+        if active.contains(where: { $0.effectiveAction == .blur }) {
+            return .blur
+        }
+        return .warn
+    }
+
+    func shouldHideByFilter(
+        in context: ServerFilter.Context? = nil,
+        now: Date = Date()
+    ) -> Bool {
+        effectiveFilterAction(in: context, now: now) == .hide
+    }
+
+    /// True when the entire post body should be concealed behind a filter warning banner.
+    /// Applies to `.warn` (and `.hide` if the post is still explicitly viewed, e.g. via deep link).
+    /// Does NOT trigger for `.blur`, which keeps text visible and only blurs media.
+    func hasFilterWarning(
+        in context: ServerFilter.Context? = nil,
+        now: Date = Date()
+    ) -> Bool {
+        switch effectiveFilterAction(in: context, now: now) {
+        case .warn, .hide:
+            return true
+        case .blur, .unknown, nil:
+            return false
+        }
     }
 
     var hasFilterWarning: Bool {
-        !effectiveFilterResults.isEmpty
+        hasFilterWarning(in: nil)
+    }
+
+    /// True when matched filters should blur/hide media attachments while keeping text visible.
+    func hasFilterMediaBlur(
+        in context: ServerFilter.Context? = nil,
+        now: Date = Date()
+    ) -> Bool {
+        effectiveFilterAction(in: context, now: now) == .blur
+    }
+
+    var hasFilterMediaBlur: Bool {
+        hasFilterMediaBlur(in: nil)
     }
 
     var primaryFilterWarningTitle: String? {
-        normalizedFilterWarningTitles.first
+        normalizedFilterTitles(from: activeFilterResults(in: nil).filter {
+            $0.effectiveAction == .warn || $0.effectiveAction == .hide
+        }).first
+    }
+
+    func filterWarningBannerText(
+        in context: ServerFilter.Context? = nil,
+        now: Date = Date()
+    ) -> String? {
+        guard hasFilterWarning(in: context, now: now) else { return nil }
+        let matching = activeFilterResults(in: context, now: now).filter {
+            $0.effectiveAction == .warn || $0.effectiveAction == .hide
+        }
+        return formattedFilterBannerText(from: matching)
     }
 
     var filterWarningBannerText: String? {
-        let titles = normalizedFilterWarningTitles
+        filterWarningBannerText(in: nil)
+    }
+
+    func filterMediaWarningText(
+        in context: ServerFilter.Context? = nil,
+        now: Date = Date()
+    ) -> String? {
+        guard hasFilterMediaBlur(in: context, now: now) else { return nil }
+        let matching = activeFilterResults(in: context, now: now).filter {
+            $0.effectiveAction == .blur
+        }
+        return formattedFilterBannerText(from: matching)
+    }
+
+    var filterMediaWarningText: String? {
+        filterMediaWarningText(in: nil)
+    }
+
+    private func formattedFilterBannerText(from results: [FilterResult]) -> String {
+        let titles = normalizedFilterTitles(from: results)
         if titles.count == 1 {
-            return titles[0]
+            return MoroL10n.SensitiveMedia.filteredByRule(titles[0])
         }
         if titles.count > 1 {
             return MoroL10n.SensitiveMedia.filteredByRules(titles.count)
         }
-        return hasFilterWarning ? MoroL10n.SensitiveMedia.filtered : nil
+        return MoroL10n.SensitiveMedia.filtered
     }
 
-    private var normalizedFilterWarningTitles: [String] {
+    private func normalizedFilterTitles(from results: [FilterResult]) -> [String] {
         var uniqueTitles: [String] = []
-        for rawTitle in effectiveFilterResults.compactMap(\.displayTitle) {
+        for rawTitle in results.compactMap(\.displayTitle) {
             let trimmed = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
             if !uniqueTitles.contains(trimmed) {

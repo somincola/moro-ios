@@ -32,4 +32,13 @@ final class MoroBrandTests: XCTestCase {
         XCTAssertEqual(MoroBrand.legalEmail, "contract@somincola.com")
         XCTAssertEqual(FeedbackMailContext.supportEmail, MoroBrand.supportEmail)
     }
+
+    func testOfficialAccountsAndAuthorChannels() {
+        XCTAssertEqual(MoroBrand.authorAcct, "acacius@m.somincola.org")
+        XCTAssertEqual(MoroBrand.authorProfileURL.absoluteString, "https://m.somincola.org/@acacius")
+        XCTAssertEqual(MoroBrand.officialMastodonAcct, "moro@m.somincola.org")
+        XCTAssertEqual(MoroBrand.officialMastodonURL.absoluteString, "https://m.somincola.org/@moro")
+        XCTAssertEqual(MoroBrand.officialXHandle, "@Moro_App")
+        XCTAssertEqual(MoroBrand.officialXURL.absoluteString, "https://x.com/Moro_App")
+    }
 }

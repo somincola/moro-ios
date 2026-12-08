@@ -454,17 +454,19 @@ final class NotificationsViewModel: ObservableObject {
     
     // MARK: - Notification Filtering
     
-    /// The server owns notification intake policy. The client must not silently
-    /// hide already-delivered notifications based on a second local policy.
+    /// The server owns notification intake policy, while server-side content filters
+    /// with `filter_action == .hide` in the `notifications` context must suppress
+    /// matching notifications on the client.
     private func filterNotifications(_ items: [NotificationItem], fetchMissingRelationships: Bool = true) async -> [NotificationItem] {
+        let visible = items.filter { !($0.status?.shouldHideByFilter(in: .notifications) ?? false) }
         filterInsight = NotificationFilterInsight(
             fetchedCount: items.count,
-            visibleCount: items.count,
+            visibleCount: visible.count,
             hiddenByTypeCount: 0,
-            hiddenByPolicyCount: 0,
+            hiddenByPolicyCount: items.count - visible.count,
             policy: .anyone
         )
-        return items
+        return visible
     }
 
     private func appendRawNotifications(_ newItems: [NotificationItem]) {

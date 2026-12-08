@@ -107,7 +107,7 @@ extension SearchCoreViewController {
                 // Some parts loading counts as a refresh; the missing ones are server choices.
                 discoverySchedule.recordSuccess()
                 fetchedTags = tags.value ?? []
-                fetchedStatuses = statuses.value ?? []
+                fetchedStatuses = (statuses.value ?? []).filter { !$0.shouldHideByFilter(in: .public) }
                 fetchedAccounts = accounts.result.value ?? []
                 discovery.accountsArePaged = accounts.paged
             } else {

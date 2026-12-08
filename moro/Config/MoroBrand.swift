@@ -17,6 +17,12 @@ enum MoroBrand {
     static let authorAcct = "acacius@m.somincola.org"
     static let authorProfileURL = URL(string: "https://m.somincola.org/@acacius")!
 
+    /// Official Moro accounts for product updates and user feedback.
+    static let officialMastodonAcct = "moro@m.somincola.org"
+    static let officialMastodonURL = URL(string: "https://m.somincola.org/@moro")!
+    static let officialXHandle = "@Moro_App"
+    static let officialXURL = URL(string: "https://x.com/Moro_App")!
+
     static let supportEmail = "support@somincola.com"
     static let privacyEmail = "privacy@somincola.com"
     static let legalEmail = "contract@somincola.com"

@@ -50,6 +50,16 @@ enum TimelineType: Hashable, Identifiable {
         MoroSystemIconPack.shared.systemName(for: symbol)
     }
 
+    /// Matching Mastodon v2 filter context (`home` covers both Home and Lists).
+    var serverFilterContext: ServerFilter.Context {
+        switch self {
+        case .home, .list:
+            return .home
+        case .local, .federated:
+            return .public
+        }
+    }
+
     /// The menu's glyph in iPhone Duo's vertical side bar, which shows no text. Following uses
     /// people rather than its house, which would repeat the Home tab's below it.
     var sideBarIcon: String {

@@ -8,10 +8,15 @@ final class AppSupportUITests: XCTestCase {
         openSettings(app)
         reveal("settings.feedback", in: app).tap()
         XCTAssertTrue(app.buttons["feedback.email"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["feedback.officialMastodon"].waitForExistence(timeout: 5))
+        let officialX = app.links["feedback.officialX"].exists
+            ? app.links["feedback.officialX"]
+            : app.buttons["feedback.officialX"]
+        XCTAssertTrue(officialX.waitForExistence(timeout: 5))
         app.buttons["feedback.mastodon"].tap()
         let editor = app.textViews["compose.textInput"]
         XCTAssertTrue(editor.waitForExistence(timeout: 8))
-        XCTAssertEqual(editor.value as? String, "@acacius@m.somincola.org #Moro\n\n")
+        XCTAssertEqual(editor.value as? String, "@moro@m.somincola.org #Moro\n\n")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         editor.typeText(" feedback")
         XCTAssertTrue((editor.value as? String ?? "").contains("feedback"))

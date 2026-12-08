@@ -15,6 +15,9 @@ fileprivate enum PostContentMetrics {
 /// Post content component
 struct PostContent: View {
     let status: Status
+    /// Optional outer wrapper status (e.g. a reblog) whose `effectiveFilterResults`
+    /// combine both outer-wrapper and inner-status server filter matches.
+    let filterStatus: Status?
     var translationAPIClient: MastodonAPI? = nil
     @ObservedObject var translationViewModel: StatusTranslationViewModel
     var onMentionTap: ((String, URL) -> Bool)? = nil
@@ -35,9 +38,11 @@ struct PostContent: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.mediaPreviewHandlers) private var mediaPreviewHandlers
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(\.moroFilterContext) private var filterContext
 
     init(
         status: Status,
+        filterStatus: Status? = nil,
         translationAPIClient: MastodonAPI? = nil,
         translationViewModel: StatusTranslationViewModel,
         onMentionTap: ((String, URL) -> Bool)? = nil,
@@ -53,6 +58,7 @@ struct PostContent: View {
         isQuoted: Bool = false
     ) {
         self.status = status
+        self.filterStatus = filterStatus
         self.translationAPIClient = translationAPIClient
         self._translationViewModel = ObservedObject(wrappedValue: translationViewModel)
         self.onMentionTap = onMentionTap
@@ -67,15 +73,20 @@ struct PostContent: View {
         self.quoteStyle = quoteStyle
         self.isQuoted = isQuoted
 
+        let filterSource = filterStatus ?? status
         _concealViewModel = StateObject(
             wrappedValue: ContentConcealViewModel(
                 statusID: status.id,
                 hasContentWarning: status.spoilerText != nil && !status.spoilerText!.isEmpty,
-                hasFilterWarning: status.hasFilterWarning,
+                hasFilterWarning: filterSource.hasFilterWarning,
                 spoilerText: status.spoilerText,
-                filterWarningText: status.filterWarningBannerText
+                filterWarningText: filterSource.filterWarningBannerText
             )
         )
+    }
+
+    private var filterSource: Status {
+        filterStatus ?? status
     }
 
     var body: some View {
@@ -122,6 +133,7 @@ struct PostContent: View {
                     MediaGridView(
                         attachments: status.mediaAttachments,
                         isSensitive: status.sensitive,
+                        filterBlurWarning: filterSource.filterMediaWarningText(in: filterContext),
                         onImageTap: { attachment, _ in
                             onImageTap?(attachment.url)
                         },
@@ -184,10 +196,13 @@ struct PostContent: View {
         .onChange(of: status.spoilerText) { _, _ in
             syncConcealState()
         }
-        .onChange(of: status.hasFilterWarning) { _, _ in
+        .onChange(of: filterSource.hasFilterWarning(in: filterContext)) { _, _ in
             syncConcealState()
         }
-        .onChange(of: status.filterWarningBannerText) { _, _ in
+        .onChange(of: filterSource.filterWarningBannerText(in: filterContext)) { _, _ in
+            syncConcealState()
+        }
+        .onChange(of: filterContext) { _, _ in
             syncConcealState()
         }
     }
@@ -196,9 +211,9 @@ struct PostContent: View {
         concealViewModel.sync(
             statusID: status.id,
             hasContentWarning: status.spoilerText != nil && !status.spoilerText!.isEmpty,
-            hasFilterWarning: status.hasFilterWarning,
+            hasFilterWarning: filterSource.hasFilterWarning(in: filterContext),
             spoilerText: status.spoilerText,
-            filterWarningText: status.filterWarningBannerText
+            filterWarningText: filterSource.filterWarningBannerText(in: filterContext)
         )
     }
 

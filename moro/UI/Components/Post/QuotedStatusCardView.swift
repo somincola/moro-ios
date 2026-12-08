@@ -22,6 +22,7 @@ struct QuotedStatusCardView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.moroMediaPrefs) private var mediaPrefs
     @Environment(\.mediaPreviewHandlers) private var mediaPreviewHandlers
+    @Environment(\.moroFilterContext) private var filterContext
 
     @State private var fallbackSelectedAttachment: Status.Attachment? = nil
     @State private var fallbackPreviewPost: MediaPreviewPost? = nil
@@ -102,7 +103,9 @@ struct QuotedStatusCardView: View {
         VStack(alignment: .leading, spacing: Metrics.contentSpacing) {
             authorHeaderRow
 
-            if let spoilerText {
+            if let filterWarning = quotedDisplayStatus.filterWarningBannerText(in: filterContext) {
+                spoilerNoticeView(filterWarning)
+            } else if let spoilerText {
                 spoilerNoticeView(spoilerText)
             } else if !attachments.isEmpty {
                 HStack(alignment: .top, spacing: Metrics.mediaTextSpacing) {
@@ -272,7 +275,8 @@ struct QuotedStatusCardView: View {
     ) -> some View {
         let first = attachments[0]
         let additionalCount = max(attachments.count - 1, 0)
-        let conceals = mediaPrefs.concealsMedia(markedSensitive: quotedDisplayStatus.sensitive)
+        let conceals = quotedDisplayStatus.hasFilterMediaBlur(in: filterContext)
+            || mediaPrefs.concealsMedia(markedSensitive: quotedDisplayStatus.sensitive)
         let shape = RoundedRectangle(cornerRadius: Metrics.mediaCornerRadius, style: .continuous)
 
         return Button {

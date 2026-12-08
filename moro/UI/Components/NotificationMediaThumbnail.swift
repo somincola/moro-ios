@@ -10,6 +10,7 @@ import SwiftUI
 struct NotificationMediaThumbnail: View {
     let attachments: [Status.Attachment]
     let isSensitive: Bool
+    var isForceConcealed: Bool = false
     let size: CGFloat
 
     @Environment(\.moroTheme) private var theme
@@ -22,7 +23,7 @@ struct NotificationMediaThumbnail: View {
         ZStack {
             thumbnailContent
 
-            if mediaPrefs.concealsMedia(markedSensitive: isSensitive) {
+            if isForceConcealed || mediaPrefs.concealsMedia(markedSensitive: isSensitive) {
                 Color.black.opacity(0.52)
                 Image(systemName: "eye.slash.fill")
                     .moroScaledFont(size: 17, weight: .semibold)

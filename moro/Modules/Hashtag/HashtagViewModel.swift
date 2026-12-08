@@ -62,14 +62,15 @@ final class HashtagViewModel: ObservableObject, FeedCoordinatorUpdatable {
 
         do {
             let newStatuses = try await apiClient.fetchHashtagTimeline(tag: hashtag, maxID: nil, sinceID: nil, limit: 40)
-            statuses = newStatuses
+            let visible = newStatuses.filter { !$0.shouldHideByFilter(in: .public) }
+            statuses = visible
             currentMaxID = newStatuses.last?.id
             currentSinceID = newStatuses.first?.id
             loadingState = .idle
             hasMore = newStatuses.count >= 40
 
             // Cache accounts from loaded statuses
-            accountCache.cacheFromStatuses(newStatuses)
+            accountCache.cacheFromStatuses(visible)
         } catch {
             loadingState = .error(error)
         }
@@ -87,11 +88,12 @@ final class HashtagViewModel: ObservableObject, FeedCoordinatorUpdatable {
                 limit: 40
             )
             if !newStatuses.isEmpty {
-                statuses.insert(contentsOf: newStatuses, at: 0)
+                let visible = newStatuses.filter { !$0.shouldHideByFilter(in: .public) }
+                if !visible.isEmpty {
+                    statuses.insert(contentsOf: visible, at: 0)
+                    accountCache.cacheFromStatuses(visible)
+                }
                 currentSinceID = newStatuses.first?.id
-
-                // Cache accounts from new statuses
-                accountCache.cacheFromStatuses(newStatuses)
             }
             loadingState = .idle
         } catch {
@@ -112,11 +114,12 @@ final class HashtagViewModel: ObservableObject, FeedCoordinatorUpdatable {
                 limit: 40
             )
             if !newStatuses.isEmpty {
-                statuses.append(contentsOf: newStatuses)
+                let visible = newStatuses.filter { !$0.shouldHideByFilter(in: .public) }
+                if !visible.isEmpty {
+                    statuses.append(contentsOf: visible)
+                    accountCache.cacheFromStatuses(visible)
+                }
                 currentMaxID = newStatuses.last?.id
-
-                // Cache accounts from new statuses
-                accountCache.cacheFromStatuses(newStatuses)
             }
             hasMore = newStatuses.count >= 40
             loadingState = .idle
@@ -154,7 +157,7 @@ final class HashtagViewModel: ObservableObject, FeedCoordinatorUpdatable {
         case .post(let updatedStatus):
             let canonicalUpdate = updatedStatus.displayStatus
             var didUpdate = false
-            let mergedStatuses = statuses.map { currentStatus in
+            let mergedStatuses = statuses.compactMap { currentStatus -> Status? in
                 let representsUpdatedPost =
                     currentStatus.id == updatedStatus.id
                     || currentStatus.id == canonicalUpdate.id
@@ -162,7 +165,8 @@ final class HashtagViewModel: ObservableObject, FeedCoordinatorUpdatable {
                 guard representsUpdatedPost else { return currentStatus }
 
                 didUpdate = true
-                return currentStatus.incorporatingDisplayStatusUpdate(canonicalUpdate)
+                let merged = currentStatus.incorporatingDisplayStatusUpdate(canonicalUpdate)
+                return merged.shouldHideByFilter(in: .public) ? nil : merged
             }
 
             if didUpdate {

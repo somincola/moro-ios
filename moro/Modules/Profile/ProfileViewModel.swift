@@ -519,9 +519,10 @@ final class ProfileViewModel: ObservableObject {
             )
         }
 
-        let displayedStatuses = tab == .replies
+        let displayedStatuses = (tab == .replies
             ? sourceStatuses.filter { $0.inReplyToID != nil }
-            : sourceStatuses
+            : sourceStatuses)
+            .filter { !$0.shouldHideByFilter(in: .account) }
         return TabPage(
             displayedStatuses: displayedStatuses,
             sourceStatuses: sourceStatuses
@@ -606,12 +607,12 @@ final class ProfileViewModel: ObservableObject {
                 pinned: true, tagged: tag
             )
             guard generation == queryGeneration, requestID == pinnedRequestID else { return }
-            var pins = statuses
+            var pins = statuses.filter { !$0.shouldHideByFilter(in: .account) }
             for change in changes {
                 if let updated = applyingPinChange(change, to: pins) { pins = updated }
             }
-            pinnedStatuses = pins
-            accountCache.cacheFromStatuses(statuses)
+            pinnedStatuses = pins.filter { !$0.shouldHideByFilter(in: .account) }
+            accountCache.cacheFromStatuses(pinnedStatuses)
         } catch {
             // Keep the existing pinned section when refreshing fails.
         }
@@ -907,13 +908,28 @@ final class ProfileViewModel: ObservableObject {
             }
             // Update status in all tabs if it exists
             if let index = posts.firstIndex(where: { $0.id == updatedStatus.id || $0.displayStatus.id == updatedStatus.id }) {
-                posts[index] = posts[index].incorporatingDisplayStatusUpdate(updatedStatus)
+                let merged = posts[index].incorporatingDisplayStatusUpdate(updatedStatus)
+                if merged.shouldHideByFilter(in: .account) {
+                    posts.remove(at: index)
+                } else {
+                    posts[index] = merged
+                }
             }
             if let index = replies.firstIndex(where: { $0.id == updatedStatus.id || $0.displayStatus.id == updatedStatus.id }) {
-                replies[index] = replies[index].incorporatingDisplayStatusUpdate(updatedStatus)
+                let merged = replies[index].incorporatingDisplayStatusUpdate(updatedStatus)
+                if merged.shouldHideByFilter(in: .account) {
+                    replies.remove(at: index)
+                } else {
+                    replies[index] = merged
+                }
             }
             if let index = media.firstIndex(where: { $0.id == updatedStatus.id || $0.displayStatus.id == updatedStatus.id }) {
-                media[index] = media[index].incorporatingDisplayStatusUpdate(updatedStatus)
+                let merged = media[index].incorporatingDisplayStatusUpdate(updatedStatus)
+                if merged.shouldHideByFilter(in: .account) {
+                    media.remove(at: index)
+                } else {
+                    media[index] = merged
+                }
             }
             
         case .deletedPost(let deletedID):
@@ -949,14 +965,18 @@ final class ProfileViewModel: ObservableObject {
             let target = status.displayStatus
             if let index = pins.firstIndex(where: { $0.displayStatus.id == target.id }) {
                 var result = pins
-                if target.pinned == false || !matchesSelectedTag(target) {
+                let merged = pins[index].incorporatingDisplayStatusUpdate(target)
+                if target.pinned == false || !matchesSelectedTag(target) || merged.shouldHideByFilter(in: .account) {
                     result.remove(at: index)
                 } else {
-                    result[index] = pins[index].incorporatingDisplayStatusUpdate(target)
+                    result[index] = merged
                 }
                 return result
             }
-            guard target.pinned == true, target.account.id == resolvedAccountID, matchesSelectedTag(target) else { return nil }
+            guard target.pinned == true,
+                  target.account.id == resolvedAccountID,
+                  matchesSelectedTag(target),
+                  !target.shouldHideByFilter(in: .account) else { return nil }
             return [target] + pins
         case .deletedPost(let id):
             guard pins.contains(where: { $0.id == id || $0.displayStatus.id == id }) else { return nil }

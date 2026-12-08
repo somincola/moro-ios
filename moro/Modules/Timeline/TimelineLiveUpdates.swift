@@ -6,6 +6,9 @@ struct TimelinePage {
     let statuses: [Status]
     var isPartial = false
     var nextMaxID: String?
+    /// Raw status count returned by the server before client-side `hide` filter suppression,
+    /// so a fully-filtered page never falsely exhausts pagination or gap filling.
+    var rawCount: Int? = nil
 }
 
 struct TimelineGap: Codable, Equatable, Identifiable {
@@ -123,7 +126,7 @@ struct TimelineLiveUpdates {
             sequence: gap.sequence)
 
         let reachedBoundary = page.statuses.contains { $0.id == gap.sinceID || $0.id == gap.beforeID }
-        let exhausted = page.statuses.isEmpty && !page.isPartial
+        let exhausted = (page.rawCount ?? page.statuses.count) == 0 && !page.isPartial
         if !page.isPartial && (reachedBoundary || exhausted) {
             metadata.gaps.remove(at: index)
             if metadata.gaps.isEmpty {
