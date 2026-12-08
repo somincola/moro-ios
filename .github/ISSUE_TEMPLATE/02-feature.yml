@@ -30,10 +30,9 @@ body:
     id: use-case
     attributes:
       label: What are you trying to do? / 你想完成什么事？
-      description: Describe a moment when the current behavior gets in your way. / 可以从一次具体的使用经历说起。
       placeholder: |
-        I follow different people on two accounts. Sometimes I want to reply from my other account.
-        我用两个账号关注了不同的人，读到一个帖子时，有时想换另一个账号回复。
+        When does this need come up for you? What makes it difficult today?
+        你通常在什么情况下有这个需要？现在有哪些不方便？
     validations:
       required: true
   - type: textarea

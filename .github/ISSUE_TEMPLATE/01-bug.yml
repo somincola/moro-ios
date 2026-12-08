@@ -32,8 +32,8 @@ body:
       label: What happened? / 实际与预期表现
       description: What did Moro do, and what did you expect instead? / 你看到了什么？你原本希望发生什么？
       placeholder: |
-        After I left a thread the timeline jumped to the top. I expected to return to the post I opened.
-        从讨论串返回后，时间线跳到了顶部。我原本希望回到刚刚打开的那条帖子。
+        I expected …, but what I saw was …
+        我原本以为会……，实际看到的是……
     validations:
       required: true
   - type: textarea
