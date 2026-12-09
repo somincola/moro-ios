@@ -10,6 +10,28 @@ Source history in this repository begins with the 1.0.2 commercial baseline. Ver
 
 [Latest release / 最新版本](https://github.com/somincola/moro-ios/releases/latest) · [All releases / 全部 Releases](https://github.com/somincola/moro-ios/releases) · [App Store](https://apps.apple.com/app/id6776115614)
 
+## 1.9.4
+
+App Store build / 构建号：**61**。
+
+[Release](https://github.com/somincola/moro-ios/releases/tag/v1.9.4) · [Source / 源码](https://github.com/somincola/moro-ios/tree/v1.9.4)
+
+### 中文
+
+发帖投票现会自动读取当前 Mastodon 服务器的投票规则（最大选项数、单选项字数上限及可选时长范围），不再局限于固定 4 个选项。
+
+全新优化投票编辑卡片：输入框边界与聚焦高亮更清晰，可删除选项改为独立的红色删除图标，并将投票时长与「允许多选」整合为紧凑控制栏，节省输入空间。
+
+同步修复通知样式预览中的应用图标刷新，并补充备用图标在通知中的生效提示。
+
+### English
+
+Polls in the composer now adapt to your Mastodon server's actual limits — including maximum options, characters per option, and allowed poll durations — instead of staying fixed at 4 options.
+
+Redesigned the poll editor with clearer input fields and focus highlights, distinct red delete buttons for removable options, and a compact bar combining poll duration and multiple choice to save vertical space.
+
+Also kept the Notification Layout preview in sync with your active app icon and clarified how iOS refreshes notification icons after switching app icons.
+
 ## 1.9.3
 
 App Store build / 构建号：**60**。
