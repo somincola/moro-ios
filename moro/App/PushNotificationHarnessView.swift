@@ -94,8 +94,22 @@ struct PushNotificationHarnessView: View {
                         let center = UNUserNotificationCenter.current()
                         guard (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) == true else { return }
                         let content = UNMutableNotificationContent()
-                        content.title = "Moro push routing test"
-                        content.body = "Open the target post"
+                        let sample = PushDisplayMessage(title: "Alice in Wonderland favorited your post", body: "The sea is quiet today.",
+                                                       type: "favourite", id: "post", locale: "en")
+                        var layout = PushNotificationLayout()
+                        layout[symbolFor: "favourite"] = "❤️"
+                        let display = layout.render(sample)
+                        content.title = display.title
+                        content.body = display.body
+                        let avatar = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).pngData { context in
+                            UIColor.systemTeal.setFill()
+                            context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+                            UIImage(systemName: "person.fill")?.withTintColor(.white, renderingMode: .alwaysOriginal)
+                                .draw(in: CGRect(x: 12, y: 12, width: 40, height: 40))
+                        }
+                        if let attachment = PushAvatarAttachment.makeAttachment(from: avatar) {
+                            content.attachments = [attachment]
+                        }
                         content.userInfo = ["x": "push-a", "notification_id": "post"]
                         do {
                             try await center.add(UNNotificationRequest(

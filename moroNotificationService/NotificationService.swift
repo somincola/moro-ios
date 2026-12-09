@@ -16,61 +16,69 @@ import UserNotifications
 import WidgetKit
 
 final class NotificationService: UNNotificationServiceExtension {
-    private var contentHandler: ((UNNotificationContent) -> Void)?
-    private var bestAttemptContent: UNMutableNotificationContent?
+    private let deliveryLock = NSLock()
+    private var activeDelivery: PushNotificationDelivery?
+    private let layoutDefaults: UserDefaults?
+
+    override convenience init() {
+        self.init(layoutDefaults: PushNotificationLayout.sharedDefaults)
+    }
+
+    init(layoutDefaults: UserDefaults?) {
+        self.layoutDefaults = layoutDefaults
+        super.init()
+    }
 
     override func didReceive(
         _ request: UNNotificationRequest,
         withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
     ) {
-        self.contentHandler = contentHandler
-        let content = (request.content.mutableCopy() as? UNMutableNotificationContent)
-        bestAttemptContent = content
-
-        guard let content else {
-            contentHandler(request.content)
+        let delivery = PushNotificationDelivery(fallback: request.content, handler: contentHandler)
+        let previous = deliveryLock.withLock {
+            let previous = activeDelivery
+            activeDelivery = delivery
+            return previous
+        }
+        previous?.finish()
+        guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else {
+            delivery.finish()
             return
         }
 
+        var avatarURL: URL?
         if let message = decryptedMessage(from: request.content.userInfo) {
-            if let title = message.title, !title.isEmpty {
-                content.title = title
-            }
-            if let body = message.body, !body.isEmpty {
-                content.body = body
-            }
-            if let type = message.notificationType {
+            let layout = PushNotificationLayout.load(from: layoutDefaults)
+            let display = layout.render(message, fallbackTitle: content.title, fallbackBody: content.body)
+            content.title = display.title
+            content.body = display.body
+            avatarURL = display.avatarURL
+
+            if let type = message.type {
                 content.threadIdentifier = type
                 content.userInfo["notification_type"] = type
             }
-            if let id = message.notificationID {
-                content.userInfo["notification_id"] = id
-            }
-            if let url = message.statusURL {
-                content.userInfo["status_url"] = url
-            }
+            if let id = message.id { content.userInfo["notification_id"] = id }
+            if let url = message.statusURL { content.userInfo["status_url"] = url }
         }
         applyUnreadBadge(to: content)
-        contentHandler(content)
+        delivery.deliver(content, avatarURL: avatarURL)
     }
 
     override func serviceExtensionTimeWillExpire() {
-        if let contentHandler, let bestAttemptContent {
-            contentHandler(bestAttemptContent)
-        }
+        let delivery = deliveryLock.withLock { activeDelivery }
+        delivery?.finish()
     }
 
     // MARK: - Shared unread badge
 
     private enum BadgeKeys {
-        static let appGroup = "group.com.somincola.moro.app"
         static let countsBySession = "notification_unread_counts_by_session_v1"
         static let recentIDsBySession = "notification_unread_recent_ids_by_session_v1"
     }
 
     private func applyUnreadBadge(to content: UNMutableNotificationContent) {
         guard let rawSessionID = content.userInfo["x"] as? String, !rawSessionID.isEmpty,
-            let defaults = UserDefaults(suiteName: BadgeKeys.appGroup)
+            let defaults = PushNotificationLayout.sharedDefaults
         else {
             return
         }
@@ -114,67 +122,7 @@ final class NotificationService: UNNotificationServiceExtension {
 
     // MARK: - Mastodon payload
 
-    private struct PushMessage: Decodable {
-        let title: String?
-        let body: String?
-        let notificationID: ID?
-        let notificationType: String?
-        let url: String?
-        let statusURL: String?
-
-        enum CodingKeys: String, CodingKey {
-            case title
-            case body
-            case notificationID = "notification_id"
-            case notificationType = "notification_type"
-            case url
-            case statusURL = "status_url"
-        }
-
-        init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            // A server-specific optional field must not discard otherwise usable
-            // notification text or the notification ID needed for navigation.
-            title = try? container.decode(String.self, forKey: .title)
-            body = try? container.decode(String.self, forKey: .body)
-            notificationID = try? container.decode(ID.self, forKey: .notificationID)
-            notificationType = try? container.decode(String.self, forKey: .notificationType)
-            url = try? container.decode(String.self, forKey: .url)
-            statusURL = try? container.decode(String.self, forKey: .statusURL)
-        }
-
-        /// Mastodon has sent both numeric and string IDs over time.
-        enum ID: Decodable {
-            case string(String)
-            case number(Int64)
-
-            init(from decoder: Decoder) throws {
-                let container = try decoder.singleValueContainer()
-                if let s = try? container.decode(String.self) {
-                    self = .string(s)
-                } else {
-                    self = .number(try container.decode(Int64.self))
-                }
-            }
-
-            var value: String {
-                switch self {
-                case .string(let s): return s
-                case .number(let n): return String(n)
-                }
-            }
-        }
-    }
-
-    private struct DecodedMessage {
-        let title: String?
-        let body: String?
-        let notificationID: String?
-        let notificationType: String?
-        let statusURL: String?
-    }
-
-    private func decryptedMessage(from userInfo: [AnyHashable: Any]) -> DecodedMessage? {
+    private func decryptedMessage(from userInfo: [AnyHashable: Any]) -> PushDisplayMessage? {
         guard
             let encodedBody = userInfo["p"] as? String,
             let body = Data(base64URLEncoded: encodedBody),
@@ -203,16 +151,8 @@ final class NotificationService: UNNotificationServiceExtension {
             plaintext = nil
         }
 
-        guard let plaintext,
-            let message = try? JSONDecoder().decode(PushMessage.self, from: plaintext)
-        else { return nil }
-        return DecodedMessage(
-            title: message.title,
-            body: message.body,
-            notificationID: message.notificationID?.value,
-            notificationType: message.notificationType,
-            statusURL: message.statusURL ?? message.url
-        )
+        guard let plaintext else { return nil }
+        return try? JSONDecoder().decode(PushDisplayMessage.self, from: plaintext)
     }
 }
 

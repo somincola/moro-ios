@@ -344,8 +344,15 @@ final class PushNotificationUITests: XCTestCase {
         waitForExpectations(timeout: 5)
         XCUIDevice.shared.press(.home)
         let banner = springboard.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", "Moro push routing test")).firstMatch
-        XCTAssertTrue(banner.waitForExistence(timeout: 12))
+            .matching(NSPredicate(format: "label CONTAINS %@", "Alice in Wonderland")).firstMatch
+        // SpringBoard publishes the accessibility element during its arrival animation.
+        XCTAssertTrue(waitUntil(timeout: 12) { banner.exists && banner.isHittable })
+        assertRemainsVisible(banner, seconds: 1)
+        XCTAssertTrue(banner.label.contains("❤️ · "), banner.label)
+        let bannerImage = XCTAttachment(screenshot: banner.screenshot())
+        bannerImage.name = "push-layout-system-banner"
+        bannerImage.lifetime = .keepAlways
+        add(bannerImage)
         banner.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
         assertPost(in: app, session: "push-a")

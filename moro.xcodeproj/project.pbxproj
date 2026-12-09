@@ -17,6 +17,7 @@
 		42F003002F73000100A1D001 /* moroWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 42F003022F73000100A1D001 /* moroWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		43A131012FCD000100A1D001 /* moroShareExtension/ShareSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43A131022FCD000100A1D001 /* moroShareExtension/ShareSupport.swift */; };
 		43A131032FCD000100A1D001 /* moroShareExtension/ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43A131042FCD000100A1D001 /* moroShareExtension/ShareViewController.swift */; };
+		43B064022FCC000100A1D001 /* moroNotificationService/NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43B064032FCC000100A1D001 /* moroNotificationService/NotificationService.swift */; };
 		43D000032FA0000100D00001 /* SwiftSoup in Frameworks */ = {isa = PBXBuildFile; productRef = 43D000022FA0000100D00001 /* SwiftSoup */; };
 /* End PBXBuildFile section */
 
@@ -84,6 +85,7 @@
 		42F003022F73000100A1D001 /* moroWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = moroWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		43A131022FCD000100A1D001 /* moroShareExtension/ShareSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = moroShareExtension/ShareSupport.swift; sourceTree = SOURCE_ROOT; };
 		43A131042FCD000100A1D001 /* moroShareExtension/ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = moroShareExtension/ShareViewController.swift; sourceTree = SOURCE_ROOT; };
+		43B064032FCC000100A1D001 /* moroNotificationService/NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = moroNotificationService/NotificationService.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -185,6 +187,11 @@
 			path = moroWidgetShared;
 			sourceTree = "<group>";
 		};
+		43B064012FCC000100A1D001 /* moroPushShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = moroPushShared;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -241,6 +248,7 @@
 		400CF0F830A1966B00B33876 /* Recovered References */ = {
 			isa = PBXGroup;
 			children = (
+				43B064032FCC000100A1D001 /* moroNotificationService/NotificationService.swift */,
 				43A131022FCD000100A1D001 /* moroShareExtension/ShareSupport.swift */,
 				43A131042FCD000100A1D001 /* moroShareExtension/ShareViewController.swift */,
 			);
@@ -256,6 +264,7 @@
 				408433FC2ED449B800F038E4 /* moroUITests */,
 				42D001032F71000100A1D001 /* moroShareExtension */,
 				42E002032F72000100A1D001 /* moroNotificationService */,
+				43B064012FCC000100A1D001 /* moroPushShared */,
 				42F003032F73000100A1D001 /* moroWidgets */,
 				42F003042F73000100A1D001 /* moroWidgetShared */,
 				40FBF57B2EF2BF8100B2C3BC /* Frameworks */,
@@ -306,6 +315,7 @@
 			fileSystemSynchronizedGroups = (
 				408433E22ED449B700F038E4 /* moro */,
 				42F003042F73000100A1D001 /* moroWidgetShared */,
+				43B064012FCC000100A1D001 /* moroPushShared */,
 			);
 			name = moro;
 			packageProductDependencies = (
@@ -335,6 +345,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				408433F22ED449B800F038E4 /* moroTests */,
+				43B064012FCC000100A1D001 /* moroPushShared */,
 			);
 			name = moroTests;
 			packageProductDependencies = (
@@ -402,6 +413,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				42E002032F72000100A1D001 /* moroNotificationService */,
+				43B064012FCC000100A1D001 /* moroPushShared */,
 			);
 			name = moroNotificationService;
 			packageProductDependencies = (
@@ -587,6 +599,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				43B064022FCC000100A1D001 /* moroNotificationService/NotificationService.swift in Sources */,
 				43A131012FCD000100A1D001 /* moroShareExtension/ShareSupport.swift in Sources */,
 				43A131032FCD000100A1D001 /* moroShareExtension/ShareViewController.swift in Sources */,
 			);
@@ -782,7 +795,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = moro/moro.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = 55FVR42ZG9;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -802,7 +815,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.9.2;
+				MARKETING_VERSION = 1.9.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.somincola.moro;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -824,7 +837,7 @@
 				CODE_SIGN_ENTITLEMENTS = moro/moroRelease.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = 55FVR42ZG9;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -844,7 +857,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.9.2;
+				MARKETING_VERSION = 1.9.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.somincola.moro;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -863,11 +876,11 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = 55FVR42ZG9;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 1.9.2;
+				MARKETING_VERSION = 1.9.3;
 				PRODUCT_BUNDLE_IDENTIFIER = somincola.moroTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -886,11 +899,11 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = 55FVR42ZG9;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 1.9.2;
+				MARKETING_VERSION = 1.9.3;
 				PRODUCT_BUNDLE_IDENTIFIER = somincola.moroTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -908,10 +921,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = 55FVR42ZG9;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.9.2;
+				MARKETING_VERSION = 1.9.3;
 				PRODUCT_BUNDLE_IDENTIFIER = somincola.moroUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -928,10 +941,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = 55FVR42ZG9;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.9.2;
+				MARKETING_VERSION = 1.9.3;
 				PRODUCT_BUNDLE_IDENTIFIER = somincola.moroUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -950,7 +963,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = moroShareExtension/moroShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = 55FVR42ZG9;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = moroShareExtension/Info.plist;
@@ -960,7 +973,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.9.2;
+				MARKETING_VERSION = 1.9.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.somincola.moro.ShareExtension;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -979,7 +992,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = moroShareExtension/moroShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = 55FVR42ZG9;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = moroShareExtension/Info.plist;
@@ -989,7 +1002,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.9.2;
+				MARKETING_VERSION = 1.9.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.somincola.moro.ShareExtension;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1008,7 +1021,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = moroNotificationService/moroNotificationService.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = 55FVR42ZG9;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = moroNotificationService/Info.plist;
@@ -1018,7 +1031,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.9.2;
+				MARKETING_VERSION = 1.9.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.somincola.moro.NotificationService;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1037,7 +1050,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = moroNotificationService/moroNotificationService.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = 55FVR42ZG9;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = moroNotificationService/Info.plist;
@@ -1047,7 +1060,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.9.2;
+				MARKETING_VERSION = 1.9.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.somincola.moro.NotificationService;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1066,7 +1079,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = moroWidgets/moroWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = 55FVR42ZG9;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1077,7 +1090,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.9.2;
+				MARKETING_VERSION = 1.9.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.somincola.moro.Widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1097,7 +1110,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = moroWidgets/moroWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 59;
+				CURRENT_PROJECT_VERSION = 60;
 				DEVELOPMENT_TEAM = 55FVR42ZG9;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1108,7 +1121,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.9.2;
+				MARKETING_VERSION = 1.9.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.somincola.moro.Widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

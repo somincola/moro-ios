@@ -1505,6 +1505,24 @@ public enum MoroL10n {
         public static var toastUpdateFailed: String { text("editProfile.toast.updateFailed") }
     }
 
+    public enum PushLayout {
+        public static var settingsTitle: String { text("notifSettings.layout.settingsTitle") }
+        public static var preview: String { text("notifSettings.layout.preview") }
+        public static var showAvatar: String { text("notifSettings.layout.showAvatar") }
+        public static var symbolsSection: String { text("notifSettings.layout.symbolsSection") }
+        public static var symbolsFooter: String { text("notifSettings.layout.symbolsFooter") }
+        public static var moreTypes: String { text("notifSettings.layout.moreTypes") }
+        public static var none: String { text("notifSettings.layout.none") }
+        public static var symbol: String { text("notifSettings.layout.symbol") }
+        public static var customSymbol: String { text("notifSettings.layout.customSymbol") }
+        public static var avatar: String { text("notifSettings.layout.avatar") }
+        public static var annualReport: String { text("notifSettings.layout.annualReport") }
+        public static var sampleBody: String { text("notifSettings.layout.sampleBody") }
+        public static var sampleFavourite: String { text("notifSettings.layout.sampleFavourite") }
+        public static var sampleBoost: String { text("notifSettings.layout.sampleBoost") }
+        public static var now: String { text("notifSettings.layout.now") }
+    }
+
     public enum NotificationSettings {
         public static var title: String { text("notifSettings.title") }
         public static var receiveFrom: String { text("notifSettings.inApp.receiveFrom") }

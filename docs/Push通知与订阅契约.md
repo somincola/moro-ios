@@ -28,7 +28,16 @@ Push 注册和 Mastodon Web Push 订阅属于生产链路。
 3. 当前会话和 token 共同生成订阅去重 key，并生成对应 relay endpoint。
 4. 若服务器订阅已指向该 endpoint，则不重复创建；否则使用当前 Web Push 密钥重新绑定。
 5. Notification Service 收到密文后完成本地解密与 badge 聚合，不读取 Mastodon access token。
-6. 用户修改通知设置时，仅在订阅存在后同步服务器；同步失败保留本地设置，并等待后续变化或激活重试。
+6. 用户修改订阅类型或 policy 时，仅在订阅存在后同步服务器；同步失败保留本地设置，并等待后续变化或激活重试。
+
+## 系统通知样式
+
+- 「设置 → 通知 → 通知样式」把配置保存在本机 App Group，供此设备的所有账号使用。扩展在每次解密后读取配置，设置页使用同一格式化逻辑实时预览。
+- 通知排版骨架固定：左侧为系统渲染的应用图标，标题为单行实例原标题，正文为实例正文，不额外拼接副标题，确保关注等无正文通知自然收起、发帖通知保留正文空间。
+- 标题前缀符号按 `notification_type` 独立配置，所有类型默认均为「无」（默认即最简原生样式）。用户可为常用 6 类及可折叠的其余类型挑选预设、自选单个可见字符或设为「无」；配置了符号时以轻中点分隔显示为 `符号 · 原标题`，设为「无」时不加前缀也不留分隔符。
+- 「显示头像」是独立开关，默认开启。扩展只在开启且实例提供 `icon` 时获取图片。头像通过匿名 HTTPS 请求获取、缩小为 PNG 并显式声明 `UTType.png` 类型提示后作为通知附件交付；下载失败或扩展到期时，仍交付已准备的文字、跳转信息和 badge。
+- Mastodon 载荷中的 `access_token` 仅作凭据，展示模型不读取它。
+- iOS 26.2 和 27.0 模拟器的本地系统横幅均验证了单行前缀与点击跳转。两个模拟器的横幅都未绘出头像，27.0 的系统日志确认已接收 PNG 附件，Quick Look 生成缩略图失败。真机右侧缩略图仍需验证。[Mastodon 官方 iOS 扩展采用相同的图片附件方式](https://github.com/mastodon/mastodon-ios/blob/develop/NotificationService/NotificationService.swift#L60-L76)。
 
 ## 点击系统通知
 
@@ -56,8 +65,9 @@ Mastodon 的标准推送包含 `notification_id`，不保证提供帖子 URL。�
 - Release 构建具备正确 Push entitlement，relay 服务可用，并能在真机完成端到端到达验证。
 - 密文无法解密、重复通知 ID 和 Extension 即将超时时均能安全回退到 best-attempt 内容。
 - `PushNotificationTests` 覆盖后台回调、主线程 completion、字段容错、账号请求保存、连续请求、通知详情查询、私信匹配、取消与回退。
+- `PushServiceIntegrationTests` 用加密样例验证扩展在两次投递之间读取修改后的样式。`PushNotificationLayoutTests` 覆盖字段排列、头像下载失败和扩展超时的回退。
 - `PushNotificationUITests` 使用隔离的 DEBUG 传输和真实主界面验证启动时排队、跨账号切换、帖子 URL、异常回退，以及后台点击系统通知横幅。
-- 本地通知用于验证同一系统点击回调，不替代真机 APNs → relay → 解密 → 点击的端到端验证。
+- 本地通知用于验证系统横幅和点击回调。生产端到端验证在真机上覆盖实例加密、relay 转发、APNs 投递、扩展解密和点击。
 
 2026-09-10 本地验证：iPhone 17 Pro / iOS 26.4 模拟器构建通过，`Moro-UnitTests` 512 项通过，`PushNotificationUITests` 5 项通过（含启动排队、返回收件箱、跨账号、URL、异常回退和系统横幅点击）。DEBUG 场景的注入由 `StateObject` 保证每次启动只执行一次，避免视图重建干扰返回检查。反馈设备的原始崩溃日志及生产 APNs 冷启动仍需真机复核；详见本地 `build/qa/push-notifications/verification.json`。
 
@@ -71,5 +81,10 @@ Mastodon 的标准推送包含 `notification_id`，不保证提供帖子 URL。�
 - `moro/Core/Services/PushSubscriptionCoordinator.swift`
 - `moro/Core/Services/WebPushKeyStore.swift`
 - `moroNotificationService/NotificationService.swift`
+- `moroPushShared/PushNotificationLayout.swift`
+- `moroPushShared/PushNotificationDelivery.swift`
 - `moro/Modules/Settings/NotificationSettingsView.swift`
+- `moro/Modules/Settings/PushNotificationLayoutSettingsView.swift`
+- `moro/Modules/Settings/PushLayoutCardEditor.swift`
+- `moro/Modules/Settings/PushLayoutSymbolPicker.swift`
 - `moro/Core/API/MastodonClient.swift`

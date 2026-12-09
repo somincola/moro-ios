@@ -77,6 +77,119 @@ final class SettingsHierarchyUITests: XCTestCase {
         back(app)
     }
 
+    func testPushLayoutDefaultsAndChoicesPersistAcrossRelaunch() {
+        let app = launch()
+        defer { app.terminate() }
+        func openLayout() {
+            tap("settings.notifications", in: app)
+            tap("notificationSettings.push.layout", in: app)
+        }
+        func pick(_ identifier: String, _ label: String) {
+            tap(identifier, in: app)
+            let choice = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 5), label)
+            choice.tap()
+        }
+        openLayout()
+        let title = app.staticTexts["pushLayout.preview.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Alice in Wonderland favorited your post")
+        XCTAssertTrue(app.images["pushLayout.preview.avatar"].exists)
+        XCTAssertFalse(app.buttons["pushLayout.reset"].exists)
+        attach(app, "push-layout-default")
+
+        pick("pushLayout.symbol.favourite", "⭐️")
+        XCTAssertTrue(title.label.hasPrefix("⭐️ · "), title.label)
+        pick("pushLayout.symbol.reblog", "🔁")
+        XCTAssertTrue(title.label.hasPrefix("🔁 · "), title.label)
+        tap("pushLayout.showAvatar", in: app)
+        XCTAssertFalse(app.images["pushLayout.preview.avatar"].exists)
+        attach(app, "push-layout-configured")
+
+        app.terminate()
+        app.launch(isolatedFor: self)
+        openLayout()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.label.hasPrefix("⭐️ · "), title.label)
+        XCTAssertFalse(app.images["pushLayout.preview.avatar"].exists)
+
+        pick("pushLayout.symbol.favourite", "None")
+        XCTAssertEqual(title.label, "Alice in Wonderland favorited your post")
+    }
+
+    func testChinesePushLayoutSupportsFrequentMoreTypesCustomSymbolAndReset() {
+        let app = launch(chinese: true)
+        defer { app.terminate() }
+        tap("settings.notifications", in: app)
+        tap("notificationSettings.push.layout", in: app)
+
+        let title = app.staticTexts["pushLayout.preview.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "漫游仙境的 Alice 喜欢了你的嘟文")
+        attach(app, "push-layout-chinese-default")
+
+        // Change Boost symbol directly from the list; preview updates to Boost.
+        tap("pushLayout.symbol.reblog", in: app)
+        let boostChoice = app.buttons.matching(NSPredicate(format: "label == %@", "🔁")).firstMatch
+        XCTAssertTrue(boostChoice.waitForExistence(timeout: 5))
+        boostChoice.tap()
+        XCTAssertTrue(title.label.hasPrefix("🔁 · "), title.label)
+
+        // Follow has no body; picking a symbol switches preview cleanly without blank body text.
+        tap("pushLayout.symbol.follow", in: app)
+        let followChoice = app.buttons.matching(NSPredicate(format: "label == %@", "👋")).firstMatch
+        XCTAssertTrue(followChoice.waitForExistence(timeout: 5))
+        followChoice.tap()
+        XCTAssertTrue(title.label.hasPrefix("👋 · "), title.label)
+        XCTAssertFalse(app.staticTexts["pushLayout.preview.body"].exists)
+        attach(app, "push-layout-chinese-follow")
+
+        // Custom symbol on Favourite.
+        tap("pushLayout.symbol.favourite", in: app)
+        app.buttons["自选符号"].tap()
+        let input = app.alerts.textFields.firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.tap()
+        input.typeText("Z")
+        app.alerts.buttons["保存"].tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", "Z · "), object: title)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+
+        // Expand More notification types and verify an infrequent type is reachable.
+        tap("pushLayout.moreTypes", in: app)
+        let quoteRow = app.buttons["pushLayout.symbol.quote"]
+        for _ in 0..<5 where !quoteRow.isHittable { app.swipeUp() }
+        XCTAssertTrue(quoteRow.waitForExistence(timeout: 5))
+
+        // Restore defaults returns Favourite preview to clean title with no prefix.
+        tap("pushLayout.reset", in: app)
+        let restored = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "漫游仙境的 Alice 喜欢了你的嘟文"),
+            object: title
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
+        XCTAssertFalse(app.buttons["pushLayout.reset"].exists)
+    }
+
+    func testPushLayoutAtLargestTextRemainsUsable() {
+        let app = launch(chinese: true, large: true)
+        defer { app.terminate() }
+        tap("settings.notifications", in: app)
+        tap("notificationSettings.push.layout", in: app)
+        app.swipeUp()
+        let favouriteRow = app.buttons["pushLayout.symbol.favourite"]
+        for _ in 0..<5 where !favouriteRow.isHittable { app.swipeUp() }
+        XCTAssertTrue(favouriteRow.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(favouriteRow.frame.height, 44)
+        favouriteRow.tap()
+        let heart = app.buttons.matching(NSPredicate(format: "label == %@", "❤️")).firstMatch
+        XCTAssertTrue(heart.waitForExistence(timeout: 5))
+        heart.tap()
+        for _ in 0..<5 where !app.staticTexts["pushLayout.preview.title"].isHittable { app.swipeDown() }
+        XCTAssertTrue(app.staticTexts["pushLayout.preview.title"].label.hasPrefix("❤️ · "))
+        attach(app, "push-layout-chinese-large-text")
+    }
+
     func testPushFailureKeepsChoiceAndOffersRetry() {
         let app = launch(pushSync: true, pushFailure: true)
         defer { app.terminate() }
