@@ -240,6 +240,11 @@ private struct NotificationSettingsContentView: View {
                     isOn: pushBinding(\.receiveNewFollowers))
                     .accessibilityIdentifier("notificationSettings.push.followers")
 
+                NavigationLink(MoroL10n.PushLayout.settingsTitle) {
+                    PushNotificationLayoutSettingsView()
+                }
+                .accessibilityIdentifier("notificationSettings.push.layout")
+
                 if pushSync.savingSettings.contains(accountKey) {
                     HStack(spacing: 8) {
                         ProgressView()
