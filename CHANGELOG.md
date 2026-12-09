@@ -10,6 +10,24 @@ Source history in this repository begins with the 1.0.2 commercial baseline. Ver
 
 [Latest release / 最新版本](https://github.com/somincola/moro-ios/releases/latest) · [All releases / 全部 Releases](https://github.com/somincola/moro-ios/releases) · [App Store](https://apps.apple.com/app/id6776115614)
 
+## 1.9.3
+
+App Store build / 构建号：**60**。
+
+[Release](https://github.com/somincola/moro-ios/releases/tag/v1.9.3) · [Source / 源码](https://github.com/somincola/moro-ios/tree/v1.9.3)
+
+### 中文
+
+新增推送通知样式设置：在「设置 → 通知 → 通知样式」中，你可以为各类通知自定义标题前的动作符号（以轻中点分隔，默认不添加），即使对方昵称较长被截断，也能在锁屏上一眼辨认通知类型。
+
+推送通知现支持显示发送者头像，并可随时在通知样式中开启或关闭，同时支持实时预览效果。
+
+### English
+
+Added Notification Layout settings: in Settings → Notifications → Notification layout, you can choose an optional prefix symbol for each notification type (separated by a middle dot, off by default) so you can recognize likes, boosts, follows, and more at a glance even when long display names truncate on the Lock Screen.
+
+Push notifications now support showing the sender's avatar, with a simple toggle and live preview in Notification layout.
+
 ## 1.9.2
 
 App Store build / 构建号：**59**。
