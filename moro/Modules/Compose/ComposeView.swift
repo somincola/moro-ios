@@ -865,7 +865,7 @@ struct ComposeView: View {
             isFocused: textEditorFocus,
             hasMarkedText: $hasMarkedText,
             isExpanded: isExpandedEditor,
-            minimumHeight: usesCompactReplyComposerLayout ? 120 : 180,
+            minimumHeight: viewModel.isPollActive ? 100 : (usesCompactReplyComposerLayout ? 120 : 180),
             inputMode: inputMode,
             emojiPickerHeight: emojiPickerHeight,
             emojiViewModel: autocomplete.emojiCatalog,
@@ -963,93 +963,29 @@ struct ComposeView: View {
     }
 
     // MARK: - Poll Section
-    
+
     @ViewBuilder
     private var pollSection: some View {
-        VStack(alignment: .leading, spacing: theme.spacing.m) {
-            HStack {
-                Text(MoroL10n.Compose.pollTitle)
-                    .font(theme.typography.subtitle)
-                Spacer()
-                Button(action: {
-                    withAnimation(AnimationTokens.easing.springSoft) {
-                        viewModel.isPollActive = false
-                    }
-                }) {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(theme.colors.textSecondary)
-                }
+        ComposePollEditorView(
+            options: $viewModel.pollOptions,
+            allowsMultipleChoices: $viewModel.pollMultiple,
+            expiresIn: $viewModel.pollExpiresIn,
+            maxOptions: viewModel.maxPollOptions,
+            maxCharactersPerOption: viewModel.maxPollOptionCharacters,
+            canAddOption: viewModel.canAddPollOption,
+            canRemoveOption: viewModel.canRemovePollOption,
+            hasTooManyOptions: viewModel.hasTooManyPollOptions,
+            availableExpirationOptions: viewModel.availablePollExpirationOptions,
+            onAddOption: {
+                viewModel.addPollOption()
+            },
+            onRemoveOption: { index in
+                viewModel.removePollOption(at: index)
+            },
+            onClose: {
+                viewModel.isPollActive = false
             }
-            
-            ForEach(Array(viewModel.pollOptions.enumerated()), id: \.offset) { index, option in
-                TextField(MoroL10n.Compose.pollOptionPlaceholder(index + 1), text: Binding(
-                    get: { viewModel.pollOptions[index] },
-                    set: { viewModel.pollOptions[index] = $0 }
-                ))
-                .textFieldStyle(.plain)
-                .padding(theme.spacing.m)
-                .background(theme.colors.surfaceSubtle)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-            }
-            
-            if viewModel.pollOptions.count < 4 {
-                Button(action: {
-                    withAnimation(AnimationTokens.easing.springSoft) {
-                        viewModel.pollOptions.append("")
-                    }
-                }) {
-                    HStack {
-                        Image(systemName: "plus.circle")
-                        Text(MoroL10n.Compose.pollAddOption)
-                    }
-                    .font(theme.typography.body)
-                    .foregroundStyle(theme.colors.primary500)
-                }
-            }
-            
-            Toggle(MoroL10n.Compose.pollAllowMultiple, isOn: $viewModel.pollMultiple)
-                .font(theme.typography.body)
-                .moroSettingsSwitchStyle(standalone: true)
-            
-            Divider()
-            
-            // Poll expiration time
-            VStack(alignment: .leading, spacing: theme.spacing.s) {
-                Text(MoroL10n.Compose.pollDuration)
-                    .font(theme.typography.caption)
-                    .foregroundStyle(theme.colors.textSecondary)
-                
-                Menu {
-                    ForEach(PollExpirationOption.allCases, id: \.self) { option in
-                        Button(action: {
-                            viewModel.pollExpiresIn = option.seconds
-                        }) {
-                            HStack {
-                                Text(option.displayName)
-                                if viewModel.pollExpiresIn == option.seconds {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    HStack {
-                        Text(PollExpirationOption(seconds: viewModel.pollExpiresIn)?.displayName ?? MoroL10n.Compose.pollDurationFallback)
-                            .foregroundStyle(theme.colors.textPrimary)
-                        Spacer()
-                        Image(systemName: "chevron.down")
-                            .font(.caption)
-                            .foregroundStyle(theme.colors.textSecondary)
-                    }
-                    .padding(theme.spacing.m)
-                    .background(theme.colors.surfaceSubtle)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-            }
-        }
-        .padding(theme.spacing.m)
-        .background(theme.colors.surfaceSubtle)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        )
     }
     
     // MARK: - Bottom Section

@@ -49,6 +49,50 @@ nonisolated enum ComposeMediaSelectionPolicy {
     }
 }
 
+nonisolated enum ComposePollPolicy {
+    static let minimumOptionCount = 2
+    /// Mastodon's default `max_options`, used until (or unless) the instance reports its own.
+    static let defaultMaxOptions = 4
+    /// Guards the compose UI against an implausible instance value.
+    static let largestSupportedOptions = 20
+    /// Mastodon's default `max_characters_per_option`.
+    static let defaultMaxCharactersPerOption = 50
+    /// Mastodon's default `min_expiration` (5 minutes).
+    static let defaultMinExpiration = 300
+    /// Mastodon's default `max_expiration` (~30 days).
+    static let defaultMaxExpiration = 2_629_746
+
+    static func maxOptions(reportedByInstance value: Int?) -> Int {
+        guard let value, value >= minimumOptionCount else { return defaultMaxOptions }
+        return min(value, largestSupportedOptions)
+    }
+
+    static func maxCharactersPerOption(reportedByInstance value: Int?) -> Int {
+        guard let value, value > 0 else { return defaultMaxCharactersPerOption }
+        return value
+    }
+
+    static func expirationRange(minReported: Int?, maxReported: Int?) -> ClosedRange<Int> {
+        let minValue = (minReported.flatMap { $0 > 0 ? $0 : nil }) ?? defaultMinExpiration
+        let maxValue = (maxReported.flatMap { $0 > 0 ? $0 : nil }) ?? defaultMaxExpiration
+        guard minValue <= maxValue else { return defaultMinExpiration...defaultMaxExpiration }
+        return minValue...maxValue
+    }
+
+    static func availableExpirationOptions(within range: ClosedRange<Int>) -> [PollExpirationOption] {
+        PollExpirationOption.allCases.filter { range.contains($0.seconds) }
+    }
+
+    static func clampedExpiration(_ seconds: Int, within range: ClosedRange<Int>) -> Int {
+        if range.contains(seconds) { return seconds }
+        let presets = availableExpirationOptions(within: range)
+        if let nearest = presets.min(by: { abs($0.seconds - seconds) < abs($1.seconds - seconds) }) {
+            return nearest.seconds
+        }
+        return min(max(seconds, range.lowerBound), range.upperBound)
+    }
+}
+
 @MainActor
 final class ComposeViewModel: ObservableObject {
     // Avoid synthesized isolated teardown on the iOS 26.0–26.2 concurrency runtime.
@@ -156,6 +200,44 @@ final class ComposeViewModel: ObservableObject {
     @Published var pollOptions: [String] = ["", ""]
     @Published var pollMultiple: Bool = false
     @Published var pollExpiresIn: Int = 86400 // 24 hours in seconds
+    /// Options per poll on this instance (4 on standard Mastodon).
+    @Published var maxPollOptions = ComposePollPolicy.defaultMaxOptions
+    /// Character limit per poll option on this instance (50 on standard Mastodon).
+    @Published var maxPollOptionCharacters = ComposePollPolicy.defaultMaxCharactersPerOption
+    /// Allowed poll duration range in seconds on this instance.
+    @Published var pollExpirationRange = ComposePollPolicy.defaultMinExpiration...ComposePollPolicy.defaultMaxExpiration
+
+    var canAddPollOption: Bool {
+        pollOptions.count < maxPollOptions
+    }
+
+    var canRemovePollOption: Bool {
+        pollOptions.count > ComposePollPolicy.minimumOptionCount
+    }
+
+    var availablePollExpirationOptions: [PollExpirationOption] {
+        ComposePollPolicy.availableExpirationOptions(within: pollExpirationRange)
+    }
+
+    var hasTooManyPollOptions: Bool {
+        normalizedPollOptions.count > maxPollOptions
+    }
+
+    var hasOverlongPollOption: Bool {
+        pollOptions.contains {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).count > maxPollOptionCharacters
+        }
+    }
+
+    func addPollOption() {
+        guard canAddPollOption else { return }
+        pollOptions.append("")
+    }
+
+    func removePollOption(at index: Int) {
+        guard canRemovePollOption, pollOptions.indices.contains(index) else { return }
+        pollOptions.remove(at: index)
+    }
     
     // Emoji picker
     @Published var showEmojiPicker: Bool = false
@@ -188,6 +270,8 @@ final class ComposeViewModel: ObservableObject {
         case sharedImportIncomplete
         case characterLimitExceeded
         case pollNeedsMoreOptions
+        case pollTooManyOptions
+        case pollOptionTooLong
         case pollCannotIncludeMedia
         case videoMustBeAlone
         case scheduledDateTooSoon
@@ -353,11 +437,10 @@ final class ComposeViewModel: ObservableObject {
         self.instanceMetadataStore = resolvedInstanceMetadataStore
         self.currentUserID = currentUserID
 
-        if let cachedLimit = resolvedInstanceMetadataStore
+        if let cachedConfiguration = resolvedInstanceMetadataStore
             .cachedInstance(for: apiClient)?
-            .configuration?.statuses?.maxCharacters,
-           cachedLimit > 0 {
-            maxCharacters = cachedLimit
+            .configuration {
+            applyInstanceConfiguration(cachedConfiguration)
         }
         
         // Initialize based on context
@@ -476,12 +559,16 @@ final class ComposeViewModel: ObservableObject {
         }
     }
 
-    /// Reads the authenticated server's shared v2 metadata; keeps the 500 fallback when
-    /// the server is unavailable or doesn't advertise a positive limit.
+    /// Reads the authenticated server's shared v2 metadata; keeps defaults when
+    /// the server is unavailable or doesn't advertise positive limits.
     func loadInstanceLimits() async {
         guard let instance = try? await instanceMetadataStore.load(apiClient: apiClient) else { return }
         hasLoadedInstanceLimits = true
-        let statuses = instance.configuration?.statuses
+        applyInstanceConfiguration(instance.configuration)
+    }
+
+    private func applyInstanceConfiguration(_ configuration: InstanceConfiguration?) {
+        let statuses = configuration?.statuses
         if let limit = statuses?.maxCharacters, limit > 0, maxCharacters != limit {
             maxCharacters = limit
         }
@@ -490,9 +577,30 @@ final class ComposeViewModel: ObservableObject {
             maxMediaAttachments = mediaLimit
         }
         let videoLimit = ComposeMediaSelectionPolicy.videoSizeLimit(
-            reportedByInstance: instance.configuration?.mediaAttachments?.videoSizeLimit)
+            reportedByInstance: configuration?.mediaAttachments?.videoSizeLimit)
         if videoSizeLimit != videoLimit {
             videoSizeLimit = videoLimit
+        }
+        let polls = configuration?.polls
+        let pollOptionLimit = ComposePollPolicy.maxOptions(reportedByInstance: polls?.maxOptions)
+        if maxPollOptions != pollOptionLimit {
+            maxPollOptions = pollOptionLimit
+        }
+        let pollOptionCharLimit = ComposePollPolicy.maxCharactersPerOption(
+            reportedByInstance: polls?.maxCharactersPerOption)
+        if maxPollOptionCharacters != pollOptionCharLimit {
+            maxPollOptionCharacters = pollOptionCharLimit
+        }
+        let expirationRange = ComposePollPolicy.expirationRange(
+            minReported: polls?.minExpiration,
+            maxReported: polls?.maxExpiration
+        )
+        if pollExpirationRange != expirationRange {
+            pollExpirationRange = expirationRange
+        }
+        let clampedExpiration = ComposePollPolicy.clampedExpiration(pollExpiresIn, within: expirationRange)
+        if pollExpiresIn != clampedExpiration {
+            pollExpiresIn = clampedExpiration
         }
     }
 
@@ -630,7 +738,7 @@ final class ComposeViewModel: ObservableObject {
         isPollActive = payload.isPollActive
         pollOptions = payload.pollOptions.count >= 2 ? payload.pollOptions : ["", ""]
         pollMultiple = payload.pollMultiple
-        pollExpiresIn = payload.pollExpiresIn
+        pollExpiresIn = ComposePollPolicy.clampedExpiration(payload.pollExpiresIn, within: pollExpirationRange)
         isSchedulingEnabled = ComposeFeatureAvailability.scheduledPublishing && payload.isSchedulingEnabled
         scheduledAt = isSchedulingEnabled
             ? (payload.scheduledAt ?? Self.defaultScheduledDate())
@@ -1210,7 +1318,11 @@ final class ComposeViewModel: ObservableObject {
 
         let trimmedContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedPollOptions = self.normalizedPollOptions
-        if isPollActive && normalizedPollOptions.count < 2 {
+        if isPollActive && (
+            normalizedPollOptions.count < ComposePollPolicy.minimumOptionCount
+                || normalizedPollOptions.count > maxPollOptions
+                || hasOverlongPollOption
+        ) {
             throw ComposeError.invalidPoll
         }
 
@@ -1244,7 +1356,7 @@ final class ComposeViewModel: ObservableObject {
             let pollPayload: StatusPollPayload? = isPollActive
                 ? StatusPollPayload(
                     options: normalizedPollOptions,
-                    expiresIn: pollExpiresIn,
+                    expiresIn: ComposePollPolicy.clampedExpiration(pollExpiresIn, within: pollExpirationRange),
                     multiple: pollMultiple,
                     hideTotals: nil
                 )
@@ -1412,8 +1524,16 @@ final class ComposeViewModel: ObservableObject {
             return .scheduledDateTooSoon
         }
 
-        if isPollActive && normalizedPollOptions.count < 2 {
+        if isPollActive && normalizedPollOptions.count < ComposePollPolicy.minimumOptionCount {
             return .pollNeedsMoreOptions
+        }
+
+        if isPollActive && hasTooManyPollOptions {
+            return .pollTooManyOptions
+        }
+
+        if isPollActive && hasOverlongPollOption {
+            return .pollOptionTooLong
         }
 
         if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1430,7 +1550,8 @@ final class ComposeViewModel: ObservableObject {
         switch publishBlocker {
         case .editSourceUnavailable:
             return nil // The editor itself presents loading or retry UI.
-        case .emptyContent, .publishing, .characterLimitExceeded, .pollNeedsMoreOptions, .none:
+        case .emptyContent, .publishing, .characterLimitExceeded,
+             .pollNeedsMoreOptions, .pollTooManyOptions, .pollOptionTooLong, .none:
             return nil
         case .mediaUploading:
             return MoroL10n.Compose.validationMediaUploading
