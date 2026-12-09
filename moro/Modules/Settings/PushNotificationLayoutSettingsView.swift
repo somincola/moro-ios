@@ -196,6 +196,7 @@ struct PushNotificationLayoutSettingsView: View {
 
 private struct PushLayoutPreview: View {
     let display: PushNotificationLayout.Presentation
+    @ObservedObject private var settings = AppSettings.shared
     @Environment(\.moroTheme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -277,7 +278,7 @@ private struct PushLayoutPreview: View {
     }
 
     private var appIcon: some View {
-        Image(AppSettings.shared.appIcon.previewAssetName)
+        Image(settings.appIcon.previewAssetName)
             .resizable()
             .frame(width: 38, height: 38)
             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
