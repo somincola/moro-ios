@@ -134,6 +134,243 @@ struct ComposePublishingTests {
         #expect(model.publishBlocker == nil)
     }
 
+    @Test func instanceV2DecodesPollConfigurationLimits() throws {
+        let json = """
+        {
+          "domain": "glitch.example",
+          "title": "Glitch",
+          "configuration": {
+            "statuses": { "max_characters": 1000, "max_media_attachments": 6 },
+            "polls": {
+              "max_options": 8,
+              "max_characters_per_option": 75,
+              "min_expiration": 600,
+              "max_expiration": 1209600
+            }
+          }
+        }
+        """
+        let instance = try JSONDecoder().decode(MastodonInstanceV2.self, from: Data(json.utf8))
+        let polls = try #require(instance.configuration?.polls)
+        #expect(polls.maxOptions == 8)
+        #expect(polls.maxCharactersPerOption == 75)
+        #expect(polls.minExpiration == 600)
+        #expect(polls.maxExpiration == 1_209_600)
+    }
+
+    @Test func composeUsesInstancePollLimitsAndCachesThemForNextComposer() async throws {
+        let cacheRoot = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "poll-limits-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        defer { try? FileManager.default.removeItem(at: cacheRoot) }
+        let store = InstanceMetadataStore(cacheDirectory: cacheRoot)
+
+        let api = MockMastodonAPI()
+        api.instanceMetadataCacheKey = "https://polls.example"
+        api.fetchInstanceV2Handler = {
+            MastodonInstanceV2(
+                domain: "polls.example",
+                title: "Polls",
+                description: nil,
+                thumbnail: nil,
+                contact: nil,
+                registrations: nil,
+                rules: nil,
+                languages: nil,
+                configuration: InstanceConfiguration(
+                    statuses: .init(maxCharacters: 500, maxMediaAttachments: 4),
+                    polls: .init(
+                        maxOptions: 6,
+                        maxCharactersPerOption: 25,
+                        minExpiration: 3600,
+                        maxExpiration: 21_600
+                    )
+                )
+            )
+        }
+
+        let model = ComposeViewModel(
+            context: .newPost,
+            apiClient: api,
+            currentUserID: "me",
+            instanceMetadataStore: store
+        )
+        #expect(model.maxPollOptions == 4)
+        #expect(model.maxPollOptionCharacters == 50)
+        #expect(model.pollExpiresIn == 86_400)
+
+        await model.loadInstanceLimits()
+
+        #expect(model.maxPollOptions == 6)
+        #expect(model.maxPollOptionCharacters == 25)
+        #expect(model.pollExpirationRange == 3600...21_600)
+        #expect(model.availablePollExpirationOptions == [.oneHour, .sixHours])
+        // Default 24h is outside 1h...6h so it clamps to the nearest allowed preset (6h).
+        #expect(model.pollExpiresIn == 21_600)
+
+        // Add up to the server's 6-option cap, then verify further adds are ignored.
+        while model.canAddPollOption {
+            model.addPollOption()
+        }
+        #expect(model.pollOptions.count == 6)
+        model.addPollOption()
+        #expect(model.pollOptions.count == 6)
+
+        // Remove down to the 2-option minimum, then verify minimum 2 is enforced.
+        while model.canRemovePollOption {
+            model.removePollOption(at: model.pollOptions.count - 1)
+        }
+        #expect(model.pollOptions.count == 2)
+        model.removePollOption(at: 0)
+        #expect(model.pollOptions.count == 2)
+
+        // A second composer for the same server inherits cached poll limits immediately at init.
+        let cachedModel = ComposeViewModel(
+            context: .newPost,
+            apiClient: api,
+            currentUserID: "me",
+            instanceMetadataStore: store
+        )
+        #expect(cachedModel.maxPollOptions == 6)
+        #expect(cachedModel.maxPollOptionCharacters == 25)
+        #expect(cachedModel.pollExpiresIn == 21_600)
+        #expect(api.fetchInstanceV2CallCount == 1)
+    }
+
+    @Test func composeValidatesPollOptionCountAndOptionCharacterLimit() async throws {
+        let api = MockMastodonAPI()
+        let status = try makeStatus()
+        var publishedPoll: StatusPollPayload?
+        api.publishStatusResultHandler = { _, _, _, _, _, _, _, _, _, poll in
+            publishedPoll = poll
+            return .posted(status)
+        }
+        api.fetchInstanceV2Handler = {
+            MastodonInstanceV2(
+                domain: "strict.example",
+                title: "Strict",
+                description: nil,
+                thumbnail: nil,
+                contact: nil,
+                registrations: nil,
+                rules: nil,
+                languages: nil,
+                configuration: InstanceConfiguration(
+                    statuses: .init(maxCharacters: 500),
+                    polls: .init(
+                        maxOptions: 3,
+                        maxCharactersPerOption: 10,
+                        minExpiration: 1800,
+                        maxExpiration: 86_400
+                    )
+                )
+            )
+        }
+
+        let model = ComposeViewModel(context: .newPost, apiClient: api, currentUserID: "me")
+        await model.loadInstanceLimits()
+        model.content = "Pick one"
+        model.isPollActive = true
+
+        // Too many non-empty options (e.g. from a draft created on another instance) blocks publish.
+        model.pollOptions = ["A", "B", "C", "D"]
+        #expect(model.publishBlocker == .pollTooManyOptions)
+        #expect(!model.canPublish)
+        do { _ = try await model.publish(); Issue.record("Expected invalidPoll for too many options") }
+        catch ComposeError.invalidPoll {}
+
+        // Removing the 4th option resolves the option-count blocker.
+        model.removePollOption(at: 3)
+        #expect(model.publishBlocker == nil)
+
+        // Exceeding max_characters_per_option blocks publish.
+        model.pollOptions[0] = "12345678901"
+        #expect(model.publishBlocker == .pollOptionTooLong)
+        #expect(!model.canPublish)
+        do { _ = try await model.publish(); Issue.record("Expected invalidPoll for overlong option") }
+        catch ComposeError.invalidPoll {}
+
+        // Trimming to within limit succeeds and clamps expiration into server range.
+        model.pollOptions[0] = "1234567890"
+        model.pollExpiresIn = 300 // below minExpiration (1800)
+        #expect(model.publishBlocker == nil)
+        _ = try await model.publish()
+        #expect(publishedPoll?.options == ["1234567890", "B", "C"])
+        #expect(publishedPoll?.expiresIn == 1800)
+    }
+
+    @Test func pollPolicySanitizesImplausibleServerValues() {
+        #expect(ComposePollPolicy.maxOptions(reportedByInstance: nil) == 4)
+        #expect(ComposePollPolicy.maxOptions(reportedByInstance: 0) == 4)
+        #expect(ComposePollPolicy.maxOptions(reportedByInstance: 1) == 4)
+        #expect(ComposePollPolicy.maxOptions(reportedByInstance: 2) == 2)
+        #expect(ComposePollPolicy.maxOptions(reportedByInstance: 10) == 10)
+        #expect(ComposePollPolicy.maxOptions(reportedByInstance: 500) == ComposePollPolicy.largestSupportedOptions)
+
+        #expect(ComposePollPolicy.maxCharactersPerOption(reportedByInstance: nil) == 50)
+        #expect(ComposePollPolicy.maxCharactersPerOption(reportedByInstance: -5) == 50)
+        #expect(ComposePollPolicy.maxCharactersPerOption(reportedByInstance: 120) == 120)
+
+        #expect(ComposePollPolicy.expirationRange(minReported: 5000, maxReported: 1000)
+            == ComposePollPolicy.defaultMinExpiration...ComposePollPolicy.defaultMaxExpiration)
+        #expect(ComposePollPolicy.clampedExpiration(86_400, within: 600...1200) == 1200)
+        #expect(!PollExpirationOption.formattedDuration(seconds: 900).isEmpty)
+    }
+
+    @Test func instanceMetadataStoreRefreshesPrePollDiskCacheOnce() async throws {
+        let cacheRoot = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "legacy-instance-cache-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        defer { try? FileManager.default.removeItem(at: cacheRoot) }
+        try FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
+
+        let key = "https://legacy-polls.example"
+        let fileName = Data(key.utf8)
+            .base64EncodedString()
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "=", with: "")
+        // Write a legacy v1 disk cache record (no schemaVersion, no polls config).
+        let legacyRecord: [String: Any] = [
+            "fetchedAt": Date().timeIntervalSinceReferenceDate,
+            "instance": [
+                "domain": "legacy-polls.example",
+                "title": "Legacy",
+                "configuration": ["statuses": ["max_characters": 500]],
+            ],
+        ]
+        try JSONSerialization.data(withJSONObject: legacyRecord)
+            .write(to: cacheRoot.appendingPathComponent("\(fileName).json"))
+
+        let api = MockMastodonAPI()
+        api.instanceMetadataCacheKey = key
+        api.fetchInstanceV2Handler = {
+            MastodonInstanceV2(
+                domain: "legacy-polls.example",
+                title: "Legacy",
+                description: nil,
+                thumbnail: nil,
+                contact: nil,
+                registrations: nil,
+                rules: nil,
+                languages: nil,
+                configuration: InstanceConfiguration(
+                    statuses: .init(maxCharacters: 500),
+                    polls: .init(maxOptions: 8)
+                )
+            )
+        }
+
+        let store = InstanceMetadataStore(cacheDirectory: cacheRoot)
+        let first = try await store.load(apiClient: api)
+        let second = try await store.load(apiClient: api)
+        #expect(first.configuration?.polls?.maxOptions == 8)
+        #expect(second.configuration?.polls?.maxOptions == 8)
+        #expect(api.fetchInstanceV2CallCount == 1)
+    }
+
     private func makeModel(_ api: MockMastodonAPI, context: ComposeViewModel.ComposeContext = .newPost,
         feed: FeedCoordinator? = nil) -> ComposeViewModel {
         let model = ComposeViewModel(context: context, apiClient: api, currentUserID: "me", feedCoordinator: feed ?? FeedCoordinator())

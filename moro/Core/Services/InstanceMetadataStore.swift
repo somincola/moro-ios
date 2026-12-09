@@ -18,9 +18,12 @@ final class InstanceMetadataStore {
         case forceRefresh
     }
 
+    private static let currentCacheSchemaVersion = 2
+
     private struct CacheRecord: Codable {
         let instance: MastodonInstanceV2
         let fetchedAt: Date
+        var schemaVersion: Int? = nil
     }
 
     static let shared = InstanceMetadataStore()
@@ -63,6 +66,7 @@ final class InstanceMetadataStore {
         let cacheAge = cachedRecord.map { now.timeIntervalSince($0.fetchedAt) }
         if policy == .refreshIfStale,
            let cachedRecord,
+           cachedRecord.schemaVersion == Self.currentCacheSchemaVersion,
            let cacheAge,
            cacheAge >= 0,
            cacheAge < freshnessInterval {
@@ -96,7 +100,11 @@ final class InstanceMetadataStore {
         do {
             let instance = try await task.value
             inFlightLoads[key] = nil
-            let record = CacheRecord(instance: instance, fetchedAt: now)
+            let record = CacheRecord(
+                instance: instance,
+                fetchedAt: now,
+                schemaVersion: Self.currentCacheSchemaVersion
+            )
             recordsByInstance[key] = record
             ServerCapabilityStore.shared.update(from: instance, cacheKey: key)
             await persist(record, for: key)

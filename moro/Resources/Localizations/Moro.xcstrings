@@ -43726,55 +43726,55 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Änderungen werden sofort wirksam."
+            "value" : "Auf dem Home-Bildschirm sofort aktiv; Mitteilungssymbole aktualisieren sich teils erst nach einem Neustart."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Changes take effect immediately."
+            "value" : "Home Screen updates right away; notification icons may update later or after a restart."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los cambios se aplican de inmediato."
+            "value" : "Se aplica al instante en la pantalla de inicio; el icono en las notificaciones puede tardar o requerir reiniciar."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les modifications prennent effet immédiatement."
+            "value" : "Appliqué immédiatement sur l’écran d’accueil ; l’icône des notifications peut se mettre à jour plus tard ou après un redémarrage."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le modifiche avranno effetto immediatamente."
+            "value" : "Attivo subito sulla schermata Home; l’icona nelle notifiche può aggiornarsi più tardi o dopo un riavvio."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "変更はすぐに反映されます。"
+            "value" : "ホーム画面にはすぐ反映されます。通知のアイコンは遅れて、または再起動後に更新されることがあります。"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As alterações têm efeito imediato."
+            "value" : "Aplica-se de imediato no ecrã principal; o ícone das notificações pode atualizar mais tarde ou após reiniciar."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "更改后将立即生效。"
+            "value" : "主屏幕立即生效，通知图标可能延迟或在重启后更新。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "更改後將立即生效。"
+            "value" : "主畫面立即生效，通知圖示可能延遲或在重新啟動後更新。"
           }
         }
       }

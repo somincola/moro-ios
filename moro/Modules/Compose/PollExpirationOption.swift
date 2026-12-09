@@ -7,7 +7,7 @@
 
 import Foundation
 
-enum PollExpirationOption: CaseIterable {
+nonisolated enum PollExpirationOption: CaseIterable, Sendable {
     case fiveMinutes
     case thirtyMinutes
     case oneHour
@@ -70,6 +70,21 @@ enum PollExpirationOption: CaseIterable {
         } else {
             return nil
         }
+    }
+
+    static func formattedDuration(seconds: Int) -> String {
+        if let option = PollExpirationOption(seconds: seconds) {
+            return option.displayName
+        }
+        guard seconds > 0 else { return MoroL10n.Compose.pollDurationFallback }
+        let formatter = DateComponentsFormatter()
+        var calendar = Calendar.current
+        calendar.locale = MoroL10n.preferredLocale
+        formatter.calendar = calendar
+        formatter.unitsStyle = .short
+        formatter.allowedUnits = [.day, .hour, .minute]
+        formatter.maximumUnitCount = 2
+        return formatter.string(from: TimeInterval(seconds)) ?? MoroL10n.Compose.pollDurationFallback
     }
 }
 

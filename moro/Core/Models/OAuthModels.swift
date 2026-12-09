@@ -319,15 +319,34 @@ nonisolated struct InstanceConfiguration: Codable {
     let statuses: Statuses?
     var accounts: ProfileLimits? = nil
     var mediaAttachments: MediaAttachments? = nil
+    var polls: Polls? = nil
     var translation: Translation? = nil
 
     nonisolated enum CodingKeys: String, CodingKey {
-        case statuses, accounts, translation
+        case statuses, accounts, polls, translation
         case mediaAttachments = "media_attachments"
     }
 
     nonisolated struct Translation: Codable {
         let enabled: Bool?
+    }
+
+    nonisolated struct Polls: Codable, Equatable {
+        /// Maximum number of options per poll (Mastodon's default is 4).
+        var maxOptions: Int? = nil
+        /// Maximum character count per poll option (Mastodon's default is 50).
+        var maxCharactersPerOption: Int? = nil
+        /// Shortest allowed poll duration in seconds (Mastodon's default is 300).
+        var minExpiration: Int? = nil
+        /// Longest allowed poll duration in seconds (Mastodon's default is 2,629,746).
+        var maxExpiration: Int? = nil
+
+        nonisolated enum CodingKeys: String, CodingKey {
+            case maxOptions = "max_options"
+            case maxCharactersPerOption = "max_characters_per_option"
+            case minExpiration = "min_expiration"
+            case maxExpiration = "max_expiration"
+        }
     }
 
     nonisolated struct MediaAttachments: Codable {

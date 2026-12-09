@@ -222,6 +222,114 @@ final class ComposeEditorUITests: XCTestCase {
         attach(app, name: "reply-inline-static-emoji")
     }
 
+    @MainActor func testPollEditorLayoutAndInteractionsInLightAndDarkMode() {
+        verifyPollEditor(dark: false)
+        verifyPollEditor(dark: true)
+    }
+
+    @MainActor func testPollEditorAdaptsToAccessibilityLargeText() {
+        let app = launch(mode: "new", dark: true, largeText: true)
+        defer { app.terminate() }
+
+        let editor = app.textViews["compose.textInput"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        let pollToggle = app.buttons["compose.pollToggle"]
+        XCTAssertTrue(pollToggle.waitForExistence(timeout: 5))
+        pollToggle.tap()
+
+        let option0 = app.textFields["compose.poll.option.0"]
+        XCTAssertTrue(option0.waitForExistence(timeout: 5))
+        option0.tap()
+        option0.typeText("看日出\n")
+        // Dismiss keyboard on the second field so the whole poll footer is visible.
+        let option1 = app.textFields["compose.poll.option.1"]
+        XCTAssertTrue(option1.waitForExistence(timeout: 5))
+        option1.typeText("喝咖啡\n")
+
+        let scroll = app.scrollViews["compose.contentScroll"]
+        let duration = app.buttons["compose.poll.duration"]
+        let allowMultiple = app.buttons["compose.poll.allowMultiple"]
+        for _ in 0..<4 where !allowMultiple.isHittable {
+            scroll.swipeUp()
+        }
+        XCTAssertTrue(duration.waitForExistence(timeout: 5))
+        XCTAssertTrue(allowMultiple.waitForExistence(timeout: 5))
+        XCTAssertFalse(
+            duration.frame.intersects(allowMultiple.frame),
+            "Poll duration and multiple-choice pills must not overlap at accessibility text sizes"
+        )
+        attach(app, name: "composer-poll-accessibility-xxxl")
+    }
+
+    @MainActor private func verifyPollEditor(dark: Bool) {
+        let app = launch(mode: "new", dark: dark)
+        defer { app.terminate() }
+        let suffix = dark ? "dark" : "light"
+
+        let editor = app.textViews["compose.textInput"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.typeText("周末去哪儿玩？")
+
+        let pollToggle = app.buttons["compose.pollToggle"]
+        XCTAssertTrue(pollToggle.waitForExistence(timeout: 5))
+        pollToggle.tap()
+
+        let optionCount = app.staticTexts["compose.poll.optionCount"]
+        XCTAssertTrue(optionCount.waitForExistence(timeout: 5))
+        XCTAssertEqual(optionCount.label, "2/4")
+        XCTAssertFalse(app.buttons["compose.poll.removeOption.0"].exists)
+
+        let option0 = app.textFields["compose.poll.option.0"]
+        let option1 = app.textFields["compose.poll.option.1"]
+        XCTAssertTrue(option0.waitForExistence(timeout: 5))
+        XCTAssertTrue(option1.waitForExistence(timeout: 5))
+        option0.tap()
+        option0.typeText("海边看日出")
+        option1.tap()
+        option1.typeText("山里露营")
+
+        let addOption = app.buttons["compose.poll.addOption"]
+        XCTAssertTrue(addOption.waitForExistence(timeout: 5))
+        addOption.tap()
+
+        XCTAssertEqual(optionCount.label, "3/4")
+        let option2 = app.textFields["compose.poll.option.2"]
+        XCTAssertTrue(option2.waitForExistence(timeout: 5))
+        option2.typeText("在家喝咖啡")
+        attach(app, name: "composer-poll-focused-\(suffix)")
+
+        // Return on the last option dismisses the keyboard so the full poll card is visible.
+        option2.typeText("\n")
+
+        let remove2 = app.buttons["compose.poll.removeOption.2"]
+        XCTAssertTrue(remove2.waitForExistence(timeout: 5))
+        XCTAssertTrue(remove2.isHittable)
+
+        let duration = app.buttons["compose.poll.duration"]
+        let allowMultiple = app.buttons["compose.poll.allowMultiple"]
+        XCTAssertTrue(duration.waitForExistence(timeout: 5))
+        XCTAssertTrue(allowMultiple.waitForExistence(timeout: 5))
+        XCTAssertLessThan(
+            abs(duration.frame.midY - allowMultiple.frame.midY),
+            8,
+            "Duration and multiple-choice pills should sit on one compact row at standard text size"
+        )
+        XCTAssertFalse(duration.frame.intersects(allowMultiple.frame))
+
+        allowMultiple.tap()
+        XCTAssertTrue(allowMultiple.isSelected)
+        attach(app, name: "composer-poll-complete-\(suffix)")
+
+        remove2.tap()
+        XCTAssertEqual(optionCount.label, "2/4")
+        XCTAssertTrue(remove2.waitForNonExistence(timeout: 5))
+
+        let closePoll = app.buttons["compose.poll.close"]
+        XCTAssertTrue(closePoll.waitForExistence(timeout: 5))
+        closePoll.tap()
+        XCTAssertTrue(optionCount.waitForNonExistence(timeout: 5))
+    }
+
     @MainActor private func launch(mode: String, dark: Bool = false, largeText: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
