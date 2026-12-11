@@ -23,6 +23,7 @@ struct FavouritesView: View {
     @StateObject private var interactionService: PostInteractionService
     @StateObject private var actionSurface = PostActionSurfaceCenter()
     @StateObject private var postMenuActionCenter: PostMenuActionCenter
+    @StateObject private var swipeCoordinator = PostSwipeListCoordinator()
     @Environment(\.moroTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.cacheManager) private var cacheManager
@@ -109,14 +110,23 @@ struct FavouritesView: View {
 
                 ForEach(viewModel.statuses.indexed(), id: \.element.id) { index, status in
                     let isNearBottom = viewModel.statuses.count - index <= 3
-                    VStack(spacing: 0) {
+                    let rowActions = buildPostActions(for: status)
+                    PostSwipeRow(
+                        rowID: status.id,
+                        previousRowID: index > 0 ? viewModel.statuses[index - 1].id : nil,
+                        nextRowID: index + 1 < viewModel.statuses.count ? viewModel.statuses[index + 1].id : nil,
+                        status: status,
+                        actions: rowActions,
+                        coordinator: swipeCoordinator
+                    ) {
                         TimelinePostRow(
                             status: status,
                             threadContext: .none,
                             translationAPIClient: apiClient,
                             accountCache: cacheManager.accountCache,
-                            actions: buildPostActions(for: status)
+                            actions: rowActions
                         )
+                    } divider: {
                         MoroDivider()
                     }
                     .transition(.opacity)

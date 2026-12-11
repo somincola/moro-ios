@@ -24,6 +24,8 @@ struct ProfileContentStream: View, Equatable {
     let apiClient: MastodonAPI
     let postActions: (Status) -> PostActions
 
+    @StateObject private var swipeCoordinator = PostSwipeListCoordinator()
+
     var body: some View {
         let statuses = viewModel.displayedStatuses(for: tab)
         let contentID = viewModel.contentID(for: tab)
@@ -100,14 +102,22 @@ struct ProfileContentStream: View, Equatable {
             index, status in
             let prefetchWindowSize = 2
             let isNearBottom = statuses.count - index <= 3
+            let rowActions = postActions(status)
 
-            VStack(alignment: .leading, spacing: 0) {
+            PostSwipeRow(
+                rowID: status.id,
+                previousRowID: index > 0 ? statuses[index - 1].id : nil,
+                nextRowID: index + 1 < statuses.count ? statuses[index + 1].id : nil,
+                status: status,
+                actions: rowActions,
+                coordinator: swipeCoordinator
+            ) {
                 TimelinePostRow(
                     status: status,
                     threadContext: .none,
                     translationAPIClient: apiClient,
                     accountCache: cacheManager.accountCache,
-                    actions: postActions(status)
+                    actions: rowActions
                 )
                 .onChange(of: viewModel.selectedTab == tab, initial: true) { _, active in
                     if active {
@@ -115,7 +125,7 @@ struct ProfileContentStream: View, Equatable {
                                           isNearBottom: isNearBottom, contentID: contentID)
                     }
                 }
-
+            } divider: {
                 MoroDivider()
             }
         }

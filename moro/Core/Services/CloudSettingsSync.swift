@@ -69,6 +69,8 @@ struct SyncedPreferencesSnapshot: Codable, Equatable {
     var timelineOpenBehaviorRawValue: String
     var smartRefreshIntervalMinutes: Int
     var syncReadingPositionWithServer: Bool
+    var postSwipeLeftActionRawValue: String?
+    var postSwipeRightActionRawValue: String?
 
     // Confirm-before-action
     var askBeforePostingWithoutAltText: Bool
@@ -142,6 +144,14 @@ final class CloudSettingsSync: ObservableObject {
             .store(in: &cancellables)
 
         settings.objectWillChange
+            .filter { [weak self] _ in
+                guard let self else { return false }
+                return !self.isApplyingRemoteChange
+            }
+            .handleEvents(receiveOutput: { [weak self] _ in
+                guard let self, self.settings.iCloudSyncEnabled else { return }
+                self.recordLocalModifiedAt(self.nowProvider())
+            })
             .debounce(for: .milliseconds(600), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.pushLocalStateIfEnabled()
@@ -201,7 +211,10 @@ final class CloudSettingsSync: ObservableObject {
 
         let localModifiedAt = storedLocalModifiedAt()
         let isInitialSync = localModifiedAt == nil
-        if let localModifiedAt, remote.updatedAt <= localModifiedAt {
+        // Allow sub-millisecond tolerance so IEEE-754 precision differences between
+        // JSON-encoded timeIntervalSinceReferenceDate and UserDefaults timeIntervalSince1970
+        // cannot treat an already-applied snapshot as strictly newer.
+        if let localModifiedAt, remote.updatedAt.timeIntervalSince(localModifiedAt) <= 0.001 {
             return false
         }
 
@@ -234,6 +247,8 @@ final class CloudSettingsSync: ObservableObject {
             timelineOpenBehaviorRawValue: settings.timelineOpenBehavior.rawValue,
             smartRefreshIntervalMinutes: settings.smartRefreshIntervalMinutes,
             syncReadingPositionWithServer: settings.syncReadingPositionWithServer,
+            postSwipeLeftActionRawValue: settings.postSwipeLeftAction.rawValue,
+            postSwipeRightActionRawValue: settings.postSwipeRightAction.rawValue,
             askBeforePostingWithoutAltText: settings.askBeforePostingWithoutAltText,
             askBeforeUnfollowingAUser: settings.askBeforeUnfollowingAUser,
             askBeforeMutingAUser: settings.askBeforeMutingAUser,
@@ -280,6 +295,16 @@ final class CloudSettingsSync: ObservableObject {
         }
         settings.smartRefreshIntervalMinutes = remote.smartRefreshIntervalMinutes
         settings.syncReadingPositionWithServer = remote.syncReadingPositionWithServer
+        if let leftRaw = remote.postSwipeLeftActionRawValue,
+            let leftAction = PostSwipeAction(rawValue: leftRaw)
+        {
+            settings.postSwipeLeftAction = leftAction
+        }
+        if let rightRaw = remote.postSwipeRightActionRawValue,
+            let rightAction = PostSwipeAction(rawValue: rightRaw)
+        {
+            settings.postSwipeRightAction = rightAction
+        }
 
         settings.askBeforePostingWithoutAltText = remote.askBeforePostingWithoutAltText
         settings.askBeforeUnfollowingAUser = remote.askBeforeUnfollowingAUser

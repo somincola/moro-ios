@@ -26,7 +26,14 @@ struct MoroApp: App {
         StorageManagementStore.configureImageCache()
         MoroTips.configure()
         let processInfo = ProcessInfo.processInfo
-        if processInfo.environment["UITEST_ISOLATED_DEFAULTS"] != "1" {
+        let isIsolatedUITest: Bool
+        #if DEBUG
+        isIsolatedUITest = processInfo.environment["UITEST_ISOLATED_DEFAULTS"] == "1"
+            || processInfo.environment[UITestDefaultsIsolation.environmentKey] != nil
+        #else
+        isIsolatedUITest = false
+        #endif
+        if !isIsolatedUITest {
             CloudSettingsSync.shared.start()
         }
         let appState = AppState()
@@ -52,6 +59,8 @@ struct MoroApp: App {
                     publishingHarness.preferredColorScheme(colorScheme)
                 } else if shouldUseComposeAccountSwitchHarness {
                     composeAccountSwitchHarness.preferredColorScheme(colorScheme)
+                } else if shouldUsePostSwipeHarness {
+                    postSwipeHarness.preferredColorScheme(colorScheme)
                 } else if shouldUseSharedComposeHarness {
                     sharedComposeHarness.preferredColorScheme(colorScheme)
                 } else if shouldUsePushHarness {
@@ -525,6 +534,22 @@ struct MoroApp: App {
     @ViewBuilder private var composeCounterHarness: some View {
         #if DEBUG
         ComposeCounterHarnessView()
+        #endif
+    }
+
+    private var shouldUsePostSwipeHarness: Bool {
+        #if DEBUG
+        launchArguments.contains("UITEST_POST_SWIPE")
+            || launchEnvironment["UITEST_POST_SWIPE"] == "1"
+        #else
+        false
+        #endif
+    }
+
+    @ViewBuilder
+    private var postSwipeHarness: some View {
+        #if DEBUG
+        PostSwipeHarnessView()
         #endif
     }
 

@@ -48,6 +48,7 @@ struct TimelineHomeView: View {
     /// reference so they survive the pager's per-timeline UIHostingController boundary.
     @StateObject var scrollBridge = TimelineScrollBridge()
     @StateObject var pageSessionStore = TimelinePageSessionStore()
+    @StateObject var swipeCoordinatorStore = PostSwipeListCoordinatorStore()
 
     let apiClient: MastodonAPI
     /// Per-account cache/persistence key (`activeSessionID` or "no-active-session");

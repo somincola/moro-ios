@@ -12,6 +12,8 @@ struct PostActions {
     var menu: PostMenuActionCenter.Handlers?
     var onLike: (() -> Void)?
     var onBoost: (() -> Void)?
+    /// Direct boost/unboost callback used by swipe gestures to bypass pre-boost confirmation dialogs.
+    var onDirectBoost: (() -> Void)?
     var onQuote: (() -> Void)?
     var onBookmark: (() -> Void)?
     var onReply: (() -> Void)?

@@ -108,9 +108,13 @@ final class RootTabCoordinator: ObservableObject {
     /// The Me tab's account switcher is up; floating controls make room for it.
     @Published var isAccountSwitcherPresented = false
     /// Moro's leading navigation drawer overlay state.
-    @Published var isDrawerPresented = false
+    @Published var isDrawerPresented = false {
+        didSet { syncDrawerGate() }
+    }
     /// Live `0...1` progress while the user drags from the leading screen edge.
-    @Published var drawerInteractiveProgress: CGFloat? = nil
+    @Published var drawerInteractiveProgress: CGFloat? = nil {
+        didSet { syncDrawerGate() }
+    }
     @Published private(set) var tabReselection: TabReselection?
     /// The latest time a root tab came on screen: switched to, or the app came back to it.
     @Published private(set) var tabActivation: TabActivation?
@@ -152,6 +156,7 @@ final class RootTabCoordinator: ObservableObject {
         self.rootStateByTab = Dictionary(
             uniqueKeysWithValues: MainTab.allCases.map { ($0, true) }
         )
+        syncDrawerGate()
     }
 
     // Avoid the isolated-deinit back-deployment crash on iOS 26.2 and earlier.
@@ -172,7 +177,24 @@ final class RootTabCoordinator: ObservableObject {
     }
 
     var canOpenDrawerByEdgeSwipe: Bool {
-        selectedTab == .home
+        canOpenDrawerBySwipe(
+            isRTL: false,
+            leftSwipeAction: AppSettings.shared.postSwipeLeftAction,
+            rightSwipeAction: AppSettings.shared.postSwipeRightAction
+        )
+    }
+
+    /// Drawer swipe-open is allowed strictly at the Home tab root when the drawer-opening
+    /// horizontal post swipe direction is set to `.none`.
+    func canOpenDrawerBySwipe(
+        isRTL: Bool,
+        leftSwipeAction: PostSwipeAction? = nil,
+        rightSwipeAction: PostSwipeAction? = nil
+    ) -> Bool {
+        let resolvedLeft = leftSwipeAction ?? AppSettings.shared.postSwipeLeftAction
+        let resolvedRight = rightSwipeAction ?? AppSettings.shared.postSwipeRightAction
+        let drawerDirectionAction = isRTL ? resolvedLeft : resolvedRight
+        return selectedTab == .home
             && isAtRoot(.home)
             && !isDrawerPresented
             && presentedSheet == nil
@@ -180,6 +202,13 @@ final class RootTabCoordinator: ObservableObject {
             && !showAddAccountLogin
             && !isAccountSwitcherPresented
             && !usesSystemHomeBar
+            && drawerDirectionAction == .none
+    }
+
+    private func syncDrawerGate() {
+        PostSwipeDrawerGate.shared.setDrawerActive(
+            isDrawerPresented || drawerInteractiveProgress != nil
+        )
     }
 
     func openDrawer() {

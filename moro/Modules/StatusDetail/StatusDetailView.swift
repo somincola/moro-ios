@@ -27,6 +27,7 @@ struct StatusDetailView: View {
 
     let apiClient: MastodonAPI
     @StateObject private var postMenuActionCenter: PostMenuActionCenter
+    @StateObject private var swipeCoordinator = PostSwipeListCoordinator()
     private let threadCache: ThreadCache
     private let accountCache: AccountCache
     /// Shown in a column next to the timeline rather than as a pushed page: the title and
@@ -375,6 +376,11 @@ struct StatusDetailView: View {
                     ForEach(rows.indexed(), id: \.element.id) { index, row in
                         let isLast = index == rows.count - 1
                         let endsGroup = isLast || rows[index + 1].item.replyGroup != row.item.replyGroup
+                        let neighbors = ThreadSwipeNeighbors.neighborIDs(
+                            at: index,
+                            in: rows,
+                            collapsedIDs: readingState.collapsedIDs
+                        )
                         ThreadDiscussionRow(
                             row: row,
                             endsGroup: endsGroup,
@@ -382,9 +388,12 @@ struct StatusDetailView: View {
                             apiClient: apiClient,
                             accountCache: accountCache,
                             actions: postActions(for: row.item.status),
-                            onToggleBranch: { readingState.toggleBranch(row.id) }
+                            onToggleBranch: { readingState.toggleBranch(row.id) },
+                            isHighlighted: highlightedStatusID == row.id,
+                            swipeCoordinator: swipeCoordinator,
+                            previousRowID: neighbors.previousID,
+                            nextRowID: neighbors.nextID
                         )
-                        .background(highlightedStatusID == row.id ? theme.colors.surfaceSubtle : Color.clear)
                         .id(row.id)
                     }
                 }

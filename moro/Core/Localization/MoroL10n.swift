@@ -57,6 +57,14 @@ public enum MoroL10n {
         public static var syncWithServerTitle: String { text("readingPosition.sync.title") }
         public static var syncWithServerFooter: String { text("readingPosition.sync.footer") }
     }
+
+    public enum PostSwipe {
+        public static var settingsTitle: String { text("postSwipe.settingsTitle") }
+        public static var swipeRight: String { text("postSwipe.swipeRight") }
+        public static var swipeLeft: String { text("postSwipe.swipeLeft") }
+        public static var actionNone: String { text("postSwipe.action.none") }
+        public static var settingsFooter: String { text("postSwipe.settingsFooter") }
+    }
     private static let tableName = "Moro"
     private static let moduleBundle = Bundle.module
 

@@ -38,6 +38,11 @@ struct PostInteractionHandlers {
         }
     }
 
+    func handleDirectBoost(_ status: Status) {
+        guard status.allowsReblogAction else { return }
+        Task { await interactionService.toggleBoost(status, askFirst: false) }
+    }
+
     func handleBookmark(_ status: Status) {
         Task { await interactionService.toggleBookmark(status) }
     }
@@ -127,6 +132,7 @@ struct PostInteractionHandlers {
             menu: menuHandlers,
             onLike: { handleLike(status) },
             onBoost: { handleBoost(status) },
+            onDirectBoost: { handleDirectBoost(status) },
             onQuote: QuoteButtonInfo.forStatus(status, currentUserID: currentUserID).isEnabled
                 ? { actionSurface.startQuote(from: status) } : nil,
             onBookmark: { handleBookmark(status) },

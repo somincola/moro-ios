@@ -28,6 +28,7 @@ struct HashtagView: View {
     @StateObject private var viewModel: HashtagViewModel
     @StateObject private var interactionService: PostInteractionService
     @StateObject private var actionSurface = PostActionSurfaceCenter()
+    @StateObject private var swipeCoordinator = PostSwipeListCoordinator()
 
     let hashtag: String
     private let apiClient: MastodonAPI
@@ -54,12 +55,24 @@ struct HashtagView: View {
                     ForEach(viewModel.statuses.indexed(), id: \.element.id) { index, status in
                         let prefetchWindowSize = 6
                         let isNearBottom = viewModel.statuses.count - index <= 3
-                        TimelinePostRow(
+                        let rowActions = buildPostActions(for: status)
+                        PostSwipeRow(
+                            rowID: status.id,
+                            previousRowID: index > 0 ? viewModel.statuses[index - 1].id : nil,
+                            nextRowID: index + 1 < viewModel.statuses.count ? viewModel.statuses[index + 1].id : nil,
                             status: status,
-                            threadContext: .none,
-                            accountCache: cacheManager.accountCache,
-                            actions: buildPostActions(for: status)
-                        )
+                            actions: rowActions,
+                            coordinator: swipeCoordinator
+                        ) {
+                            TimelinePostRow(
+                                status: status,
+                                threadContext: .none,
+                                accountCache: cacheManager.accountCache,
+                                actions: rowActions
+                            )
+                        } divider: {
+                            MoroDivider()
+                        }
                         .onAppear {
                             Task {
                                 if index < prefetchWindowSize {
@@ -75,8 +88,6 @@ struct HashtagView: View {
                                 }
                             }
                         }
-
-                        MoroDivider()
                     }
 
                     PaginationFooter(

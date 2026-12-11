@@ -70,9 +70,21 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
         private lazy var drawerEdgePanRecognizer: UIScreenEdgePanGestureRecognizer = {
             let recognizer = UIScreenEdgePanGestureRecognizer(
                 target: self,
-                action: #selector(handleDrawerEdgePan(_:))
+                action: #selector(handleDrawerPan(_:))
             )
             recognizer.delegate = self
+            return recognizer
+        }()
+        private lazy var drawerOpenPanRecognizer: UIPanGestureRecognizer = {
+            let recognizer = UIPanGestureRecognizer(
+                target: self,
+                action: #selector(handleDrawerPan(_:))
+            )
+            recognizer.delegate = self
+            recognizer.cancelsTouchesInView = true
+            recognizer.delaysTouchesBegan = false
+            recognizer.delaysTouchesEnded = false
+            recognizer.maximumNumberOfTouches = 1
             return recognizer
         }()
 
@@ -152,15 +164,97 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
         private func installDrawerEdgeGesture() {
             drawerEdgePanRecognizer.edges = view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? .right : .left
             view.addGestureRecognizer(drawerEdgePanRecognizer)
+            view.addGestureRecognizer(drawerOpenPanRecognizer)
+        }
+
+        private var isLayoutRTL: Bool {
+            view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        }
+
+        private var supportsFullWidthDrawerPan: Bool {
+            UIDevice.current.userInterfaceIdiom == .phone
+                || traitCollection.horizontalSizeClass == .compact
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if gestureRecognizer === drawerOpenPanRecognizer {
+                guard supportsFullWidthDrawerPan,
+                    coordinator.canOpenDrawerBySwipe(isRTL: isLayoutRTL)
+                else { return false }
+                if let touchedView = touch.view, touchedView.isDescendant(of: mainTabController.tabBar) {
+                    return false
+                }
+                if Self.touchStartsInsideHorizontalScrollView(touch, stoppingAt: view) {
+                    return false
+                }
+                return true
+            }
+            return true
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard gestureRecognizer === drawerEdgePanRecognizer else { return true }
-            return coordinator.canOpenDrawerByEdgeSwipe
+            if gestureRecognizer === drawerEdgePanRecognizer {
+                return coordinator.canOpenDrawerBySwipe(isRTL: isLayoutRTL)
+            }
+            if gestureRecognizer === drawerOpenPanRecognizer {
+                guard supportsFullWidthDrawerPan,
+                    coordinator.canOpenDrawerBySwipe(isRTL: isLayoutRTL)
+                else { return false }
+                let translation = drawerOpenPanRecognizer.translation(in: view)
+                let velocity = drawerOpenPanRecognizer.velocity(in: view)
+                let directedTranslation = isLayoutRTL ? -translation.x : translation.x
+                let directedVelocity = isLayoutRTL ? -velocity.x : velocity.x
+                let usesTranslation = hypot(translation.x, translation.y) >= 4
+                let primaryDirected = usesTranslation ? directedTranslation : directedVelocity
+                let primaryAbsX = usesTranslation ? abs(translation.x) : abs(velocity.x)
+                let primaryAbsY = usesTranslation ? abs(translation.y) : abs(velocity.y)
+                return primaryDirected > 0
+                    && primaryAbsX > primaryAbsY * PostSwipeGestureMetrics.horizontalIntentRatio
+            }
+            return true
         }
 
-        @objc private func handleDrawerEdgePan(_ recognizer: UIScreenEdgePanGestureRecognizer) {
-            let isRTL = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            if gestureRecognizer === drawerOpenPanRecognizer {
+                return otherGestureRecognizer === drawerEdgePanRecognizer
+            }
+            return false
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            if gestureRecognizer === drawerOpenPanRecognizer {
+                return otherGestureRecognizer is UIPanGestureRecognizer
+                    && otherGestureRecognizer.view is UIScrollView
+            }
+            return false
+        }
+
+        private static func touchStartsInsideHorizontalScrollView(
+            _ touch: UITouch,
+            stoppingAt boundaryView: UIView?
+        ) -> Bool {
+            var current = touch.view
+            while let currentView = current, currentView !== boundaryView {
+                if let scrollView = currentView as? UIScrollView,
+                    scrollView.isScrollEnabled,
+                    !scrollView.alwaysBounceVertical,
+                    scrollView.contentSize.width > scrollView.bounds.width + 4
+                {
+                    return true
+                }
+                current = currentView.superview
+            }
+            return false
+        }
+
+        @objc private func handleDrawerPan(_ recognizer: UIPanGestureRecognizer) {
+            let isRTL = isLayoutRTL
             let leadingInset = isRTL ? view.safeAreaInsets.right : view.safeAreaInsets.left
             let drawerWidth = MoroNavigationDrawer.preferredWidth(
                 containerWidth: view.bounds.width,

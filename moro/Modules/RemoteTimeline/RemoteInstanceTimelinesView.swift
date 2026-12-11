@@ -248,6 +248,7 @@ struct RemoteInstanceTimelineView: View {
     @StateObject private var interactionService: PostInteractionService
     @StateObject private var actionSurface = PostActionSurfaceCenter()
     @StateObject private var postMenuActionCenter: PostMenuActionCenter
+    @StateObject private var swipeCoordinator = PostSwipeListCoordinator()
     @ObservedObject private var settings = AppSettings.shared
     @Environment(\.moroTheme) private var theme
     @Environment(\.cacheManager) private var cacheManager
@@ -381,20 +382,30 @@ struct RemoteInstanceTimelineView: View {
 
                 ForEach(viewModel.statuses.indexed(), id: \.element.id) { index, status in
                     let isNearBottom = viewModel.statuses.count - index <= 3
-                    TimelinePostRow(
+                    let rowActions = buildRemotePostActions(for: status)
+                    PostSwipeRow(
+                        rowID: status.id,
+                        previousRowID: index > 0 ? viewModel.statuses[index - 1].id : nil,
+                        nextRowID: index + 1 < viewModel.statuses.count ? viewModel.statuses[index + 1].id : nil,
                         status: status,
-                        threadContext: .none,
-                        translationAPIClient: apiClient,
-                        accountCache: cacheManager.accountCache,
-                        actions: buildRemotePostActions(for: status)
-                    )
+                        actions: rowActions,
+                        coordinator: swipeCoordinator
+                    ) {
+                        TimelinePostRow(
+                            status: status,
+                            threadContext: .none,
+                            translationAPIClient: apiClient,
+                            accountCache: cacheManager.accountCache,
+                            actions: rowActions
+                        )
+                    } divider: {
+                        MoroDivider()
+                    }
                     .onAppear {
                         if isNearBottom {
                             Task { await viewModel.loadMore() }
                         }
                     }
-
-                    MoroDivider()
                 }
 
                 PaginationFooter(

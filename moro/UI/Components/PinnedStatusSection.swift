@@ -19,6 +19,7 @@ struct PinnedStatusSection: View {
     var postActions: (Status) -> PostActions = { _ in .empty }
 
     @State private var showsAllPinnedStatuses: Bool
+    @StateObject private var swipeCoordinator = PostSwipeListCoordinator()
 
     init(
         viewModel: ProfileViewModel,
@@ -62,18 +63,28 @@ struct PinnedStatusSection: View {
 
             ForEach(Array(visiblePinnedStatuses.enumerated()), id: \.element.id) {
                 index, status in
-                TimelinePostRow(
+                let rowActions = postActions(status)
+                PostSwipeRow(
+                    rowID: status.id,
+                    previousRowID: index > 0 ? visiblePinnedStatuses[index - 1].id : nil,
+                    nextRowID: index + 1 < visiblePinnedStatuses.count ? visiblePinnedStatuses[index + 1].id : nil,
                     status: status,
-                    threadContext: .none,
-                    translationAPIClient: translationAPIClient,
-                    accountCache: accountCache,
-                    actions: postActions(status)
-                )
-                .transition(.opacity)
-
-                if index < visiblePinnedStatuses.count - 1 {
-                    MoroDivider()
+                    actions: rowActions,
+                    coordinator: swipeCoordinator
+                ) {
+                    TimelinePostRow(
+                        status: status,
+                        threadContext: .none,
+                        translationAPIClient: translationAPIClient,
+                        accountCache: accountCache,
+                        actions: rowActions
+                    )
+                } divider: {
+                    if index < visiblePinnedStatuses.count - 1 {
+                        MoroDivider()
+                    }
                 }
+                .transition(.opacity)
             }
 
             if hiddenStatusCount > 0 {
