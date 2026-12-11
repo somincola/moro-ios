@@ -101,6 +101,26 @@ struct AnimatedActionButton: View {
         }
     }
 
+    nonisolated enum TriggerBehavior: Equatable, Sendable {
+        case playEffectOverlay
+        case triggerSymbolEffect
+        case none
+    }
+
+    nonisolated static func triggerBehavior(
+        for effect: PostActionEffect,
+        isActivating: Bool
+    ) -> TriggerBehavior {
+        switch effect {
+        case .heartBloom:
+            return isActivating ? .playEffectOverlay : .triggerSymbolEffect
+        case .bookmarkDrop, .boostSpin:
+            return isActivating ? .triggerSymbolEffect : .none
+        case .symbolBounce:
+            return .triggerSymbolEffect
+        }
+    }
+
     @ViewBuilder
     private var actionIcon: some View {
         let icon = Image(systemName: isActive ? activeIcon : inactiveIcon)
@@ -111,8 +131,23 @@ struct AnimatedActionButton: View {
         switch animationSchedule.preset(for: role).effect {
         case .bookmarkDrop:
             icon.symbolEffect(.bounce.down, value: symbolTrigger)
+        case .boostSpin:
+            icon.symbolEffect(.rotate, options: .nonRepeating, value: symbolTrigger)
         case .symbolBounce, .heartBloom:
             icon.symbolEffect(.bounce, value: symbolTrigger)
+        }
+    }
+
+    private func triggerEffect(isActivating: Bool) {
+        guard !reduceMotion else { return }
+        let preset = animationSchedule.preset(for: role)
+        switch Self.triggerBehavior(for: preset.effect, isActivating: isActivating) {
+        case .playEffectOverlay:
+            playback = PostActionEffectPlayback(preset: preset)
+        case .triggerSymbolEffect:
+            symbolTrigger += 1
+        case .none:
+            break
         }
     }
 
@@ -120,18 +155,7 @@ struct AnimatedActionButton: View {
         guard !isDisabled else { return }
 
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        let preset = animationSchedule.preset(for: role)
-
-        if !reduceMotion {
-            switch preset.effect {
-            case .heartBloom where !isActive:
-                playback = PostActionEffectPlayback(preset: preset)
-            case .bookmarkDrop where isActive:
-                break
-            case .symbolBounce, .bookmarkDrop, .heartBloom:
-                symbolTrigger += 1
-            }
-        }
+        triggerEffect(isActivating: !isActive)
 
         action()
     }

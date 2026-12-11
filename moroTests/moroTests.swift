@@ -1153,11 +1153,23 @@ struct moroTests {
         switch PostActionAnimationSchedule.standard.preset(for: .bookmark).effect {
         case .bookmarkDrop:
             usesDropFeedback = true
-        case .symbolBounce, .heartBloom:
+        case .symbolBounce, .boostSpin, .heartBloom:
             usesDropFeedback = false
         }
 
         #expect(usesDropFeedback)
+    }
+
+    @Test func standardBoostAnimationUsesSpinFeedback() {
+        let usesSpinFeedback: Bool
+        switch PostActionAnimationSchedule.standard.preset(for: .boost).effect {
+        case .boostSpin:
+            usesSpinFeedback = true
+        case .symbolBounce, .bookmarkDrop, .heartBloom:
+            usesSpinFeedback = false
+        }
+
+        #expect(usesSpinFeedback)
     }
 
     @Test func heartBloomTimelineFinishesWithStableHeartAndNoDecoration() {
