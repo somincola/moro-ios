@@ -202,9 +202,7 @@ private struct ComposeMediaTileView: View {
                             }
                         }
                         .frame(width: geometry.size.width, height: geometry.size.height)
-                    } else if case .uploading = attachment.uploadState,
-                        let previewImage = attachment.previewImage
-                    {
+                    } else if let previewImage = attachment.previewImage {
                         Image(uiImage: previewImage)
                             .resizable()
                             .scaledToFill()
@@ -298,6 +296,10 @@ private struct ComposeMediaTileView: View {
                 }
             }
             
+        case .pendingUpload:
+            Rectangle()
+                .fill(Color.black.opacity(0.28))
+
         case .uploaded:
             EmptyView()
         }

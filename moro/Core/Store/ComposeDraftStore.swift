@@ -214,6 +214,9 @@ nonisolated extension ComposeDraftPayload {
 nonisolated struct ComposeDraft: Identifiable, Codable, Equatable {
     let id: String
     let accountID: String?
+    /// Stored session identifier to distinguish accounts on different instances that may share
+    /// the same numeric `accountID`. Optional so legacy drafts decode without migration.
+    var sessionID: String? = nil
     var category: ComposeDraftCategory
     let target: ComposeDraftTarget
     var payload: ComposeDraftPayload
@@ -856,19 +859,66 @@ final class ComposeDraftStore {
         for accountID: String?,
         matching target: ComposeDraftTarget? = nil
     ) -> [ComposeDraft] {
+        drafts(forSessionID: nil, accountID: accountID, matching: target)
+    }
+
+    func drafts(
+        forSessionID sessionID: String?,
+        accountID: String?,
+        matching target: ComposeDraftTarget? = nil
+    ) -> [ComposeDraft] {
         withLock {
-            loadDraftsLocked()
-                .filter { draft in
-                    draft.accountID == accountID
+            sortedDrafts(
+                loadDraftsLocked().filter { draft in
+                    Self.draftMatches(draft, sessionID: sessionID, accountID: accountID)
                         && (target == nil || draft.target.matchKey == target?.matchKey)
                 }
-                .sorted { lhs, rhs in
-                    if lhs.category != rhs.category {
-                        return lhs.category == .manual
-                    }
-                    return lhs.updatedAt > rhs.updatedAt
-                }
+            )
         }
+    }
+
+    func allDrafts(
+        matching target: ComposeDraftTarget? = nil
+    ) -> [ComposeDraft] {
+        withLock {
+            sortedDrafts(
+                loadDraftsLocked().filter { draft in
+                    target == nil || draft.target.matchKey == target?.matchKey
+                }
+            )
+        }
+    }
+
+    private func sortedDrafts(_ drafts: [ComposeDraft]) -> [ComposeDraft] {
+        drafts.sorted { lhs, rhs in
+            if lhs.category != rhs.category {
+                return lhs.category == .manual
+            }
+            return lhs.updatedAt > rhs.updatedAt
+        }
+    }
+
+    private static func draftMatches(
+        _ draft: ComposeDraft,
+        sessionID: String?,
+        accountID: String?
+    ) -> Bool {
+        if let sessionID, !sessionID.isEmpty {
+            if let draftSessionID = draft.sessionID, !draftSessionID.isEmpty {
+                return draftSessionID == sessionID
+            }
+            // Legacy draft saved before sessionID existed: fall back to accountID match.
+            return draft.accountID == accountID
+        }
+        return draft.accountID == accountID
+    }
+
+    private static func sameAccountOwner(_ lhs: ComposeDraft, _ rhs: ComposeDraft) -> Bool {
+        if let lhsSession = lhs.sessionID, !lhsSession.isEmpty,
+           let rhsSession = rhs.sessionID, !rhsSession.isEmpty {
+            return lhsSession == rhsSession
+        }
+        return lhs.accountID == rhs.accountID
     }
 
     func draft(id: String) -> ComposeDraft? {
@@ -887,7 +937,7 @@ final class ComposeDraftStore {
                       let index = drafts.firstIndex(where: {
                           $0.category == .auto
                               && $0.sharedImportItemIDs?.isEmpty != false
-                              && $0.accountID == draft.accountID
+                              && Self.sameAccountOwner($0, draft)
                               && $0.target.matchKey == draft.target.matchKey
                       }) {
                 // A failed retry or repeated autosave updates one recovery point per
@@ -1073,6 +1123,7 @@ final class ComposeDraftStore {
         var replacement = ComposeDraft(
             id: savedID ?? existing.id,
             accountID: draft.accountID,
+            sessionID: draft.sessionID ?? existing.sessionID,
             category: existing.category == .manual ? .manual : draft.category,
             target: draft.target,
             payload: draft.payload,

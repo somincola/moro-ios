@@ -107,8 +107,14 @@ final class EmojiService: ObservableObject {
         }
     }
     
-    /// Get or create a custom emoji view model for a domain
-    func dequeueCustomEmojiViewModel(for domain: String, apiClient: MastodonAPI? = nil) -> CustomEmojiViewModel? {
+    /// Get or create a custom emoji view model for a domain.
+    /// Pass `updateExistingClient: false` for temporary per-compose clients so switching to an
+    /// alternate account on the same instance never overwrites the global domain client.
+    func dequeueCustomEmojiViewModel(
+        for domain: String,
+        apiClient: MastodonAPI? = nil,
+        updateExistingClient: Bool = true
+    ) -> CustomEmojiViewModel? {
         let normalizedDomain = domain
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
@@ -116,7 +122,7 @@ final class EmojiService: ObservableObject {
 
         let client = apiClient ?? self.apiClient
         if let viewModel = customEmojiViewModelDict[normalizedDomain] {
-            if let client {
+            if updateExistingClient, let client {
                 viewModel.setAPIClient(client)
             }
             return viewModel

@@ -22,6 +22,7 @@ struct HashtagView: View {
     @Environment(\.moroTheme) private var theme
     @Environment(\.cacheManager) private var cacheManager
     @Environment(\.appRouter) private var router
+    @Environment(\.settingsContext) private var settingsContext
     @EnvironmentObject private var appState: AppState
     @StateObject private var topicFollow: TopicFollowModel
     @StateObject private var viewModel: HashtagViewModel
@@ -211,6 +212,10 @@ struct HashtagView: View {
                 context: wrapper.context,
                 apiClient: apiClient,
                 currentUserID: appState.currentAccount?.id,
+                accountSwitching: ComposeAccountSwitching.live(
+                    sessions: settingsContext.accountSessions,
+                    activeSessionID: settingsContext.activeSessionID
+                ),
                 initialDraft: wrapper.draft,
                 onDismiss: { actionSurface.composeContext = nil }
             ) { _ in

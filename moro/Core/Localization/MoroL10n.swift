@@ -428,9 +428,19 @@ public enum MoroL10n {
         public static var optionScheduleDate: String { text("compose.option.scheduleDate") }
         public static var optionLanguage: String { text("compose.option.language") }
         public static var successPosted: String { text("compose.success.posted") }
+        public static func successPostedAs(_ handle: String) -> String {
+            format("compose.success.postedAs", handle)
+        }
         public static var publishUnconfirmed: String { text("compose.publish.unconfirmed") }
         public static var validationMediaUploading: String { text("compose.validation.mediaUploading") }
         public static var validationMediaUploadFailed: String { text("compose.validation.mediaUploadFailed") }
+        public static var validationMediaPendingUpload: String { text("compose.validation.mediaPendingUpload") }
+        public static func validationMediaLimitExceeded(_ currentCount: Int, _ limit: Int) -> String {
+            format("compose.validation.mediaLimitExceeded", currentCount, limit)
+        }
+        public static func validationMediaLimitKeepFirst(_ limit: Int) -> String {
+            format("compose.validation.mediaLimitKeepFirst", limit)
+        }
         public static var validationPollNeedsMoreOptions: String {
             text("compose.validation.pollNeedsMoreOptions")
         }
@@ -468,6 +478,19 @@ public enum MoroL10n {
         public static func scheduleSuccess(_ dateText: String) -> String {
             format("compose.schedule.success", dateText)
         }
+
+        public static func scheduleSuccessAs(_ handle: String, _ dateText: String) -> String {
+            format("compose.schedule.successAs", handle, dateText)
+        }
+
+        public static func switchAccountAccessibility(_ name: String) -> String {
+            format("compose.accountPicker.accessibilitySwitch", name)
+        }
+        public static var accountSwitchFailed: String { text("compose.accountSwitch.failed") }
+        public static var accountSwitchRemoteMediaTitle: String { text("compose.accountSwitch.remoteMediaTitle") }
+        public static var accountSwitchRemoteMediaMessage: String { text("compose.accountSwitch.remoteMediaMessage") }
+        public static var accountSwitchRemoveAndSwitch: String { text("compose.accountSwitch.removeAndSwitch") }
+        public static var accountSwitchRemovedAccountDraft: String { text("compose.accountSwitch.removedAccountDraft") }
 
         // Placeholder
         public static var placeholderNewPost: String { text("compose.placeholder.newPost") }
@@ -585,6 +608,9 @@ public enum MoroL10n {
 
     public enum ComposeDrafts {
         public static var navigationTitle: String { text("compose.drafts.navigationTitle") }
+        public static var tabCurrentAccount: String { text("compose.drafts.tabCurrentAccount") }
+        public static var tabAllAccounts: String { text("compose.drafts.tabAllAccounts") }
+        public static var signedOutAccount: String { text("compose.drafts.signedOutAccount") }
         public static var emptyTitle: String { text("compose.drafts.empty.title") }
         public static var emptyMessage: String { text("compose.drafts.empty.message") }
         public static var badgeManual: String { text("compose.drafts.badge.manual") }

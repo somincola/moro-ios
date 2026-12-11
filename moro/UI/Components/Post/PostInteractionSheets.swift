@@ -9,6 +9,7 @@ struct PostInteractionSheets: ViewModifier {
     var onComposeDismiss: (() -> Void)?
     var onConfirmDelete: ((Status, Bool) -> Void)?
     @EnvironmentObject private var appState: AppState
+    @Environment(\.settingsContext) private var settingsContext
 
     func body(content: Content) -> some View {
         withComposer(content)
@@ -103,8 +104,17 @@ struct PostInteractionSheets: ViewModifier {
     }
 
     private func composer(_ wrapper: ComposeContextWrapper) -> some View {
-        ComposeView(context: wrapper.context, apiClient: apiClient, currentUserID: appState.currentAccount?.id,
-                    initialDraft: wrapper.draft, onDismiss: { actionSurface.composeContext = nil }) { status in
+        ComposeView(
+            context: wrapper.context,
+            apiClient: apiClient,
+            currentUserID: appState.currentAccount?.id,
+            accountSwitching: ComposeAccountSwitching.live(
+                sessions: settingsContext.accountSessions,
+                activeSessionID: settingsContext.activeSessionID
+            ),
+            initialDraft: wrapper.draft,
+            onDismiss: { actionSurface.composeContext = nil }
+        ) { status in
             FeedCoordinator.shared.publishUpdate(.post(status))
         }
         .environmentObject(appState)

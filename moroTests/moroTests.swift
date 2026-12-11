@@ -8650,6 +8650,7 @@ final class MockMastodonAPI: MastodonAPI {
     var searchCallTypes: [MastodonSearchType?] = []
     var searchCallLimits: [Int] = []
     var uploadMediaHandler: ((Data, String, String?) async throws -> Status.Attachment)?
+    var updateMediaHandler: ((String, String?, String?) async throws -> Status.Attachment)?
     var fetchStatusDetailCallIDs: [String] = []
     var fetchStatusContextCallIDs: [String] = []
     var fetchNotificationsHandler:
@@ -9379,7 +9380,8 @@ final class MockMastodonAPI: MastodonAPI {
     func updateMedia(id: String, description: String?, focus: String?) async throws
         -> Status.Attachment
     {
-        throw MockError.unimplemented
+        guard let updateMediaHandler else { throw MockError.unimplemented }
+        return try await updateMediaHandler(id, description, focus)
     }
     func fetchCustomEmojis() async throws -> [CustomEmoji] { throw MockError.unimplemented }
     func postStatus(

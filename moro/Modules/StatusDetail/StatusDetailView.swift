@@ -13,6 +13,7 @@ struct StatusDetailView: View {
     @Environment(\.moroTheme) private var theme
     @Environment(\.moroSceneDescriptor) private var sceneDescriptor
     @Environment(\.appRouter) private var router
+    @Environment(\.settingsContext) private var settingsContext
     @EnvironmentObject private var appState: AppState
     @StateObject private var actionSurface = PostActionSurfaceCenter()
     @State private var showingEditHistorySheet = false
@@ -175,6 +176,10 @@ struct StatusDetailView: View {
                 context: wrapper.context,
                 apiClient: apiClient,
                 currentUserID: appState.currentAccount?.id,
+                accountSwitching: ComposeAccountSwitching.live(
+                    sessions: settingsContext.accountSessions,
+                    activeSessionID: settingsContext.activeSessionID
+                ),
                 initialDraft: wrapper.draft,
                 onDismiss: { actionSurface.composeContext = nil }
             ) { publishedStatus in

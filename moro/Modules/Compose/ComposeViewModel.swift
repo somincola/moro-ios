@@ -8,6 +8,7 @@
 import Foundation
 import Combine
 import SwiftUI
+import os
 
 nonisolated enum ComposeMediaSelectionPolicy {
     /// Mastodon's limit, used until (or unless) the instance reports its own.
@@ -96,7 +97,14 @@ nonisolated enum ComposePollPolicy {
 @MainActor
 final class ComposeViewModel: ObservableObject {
     // Avoid synthesized isolated teardown on the iOS 26.0–26.2 concurrency runtime.
-    nonisolated deinit {}
+    nonisolated deinit {
+        if hasCreatedMediaStagingDirectory.withLock({ $0 }) {
+            let directory = mediaStagingDirectory
+            DispatchQueue.global(qos: .utility).async {
+                try? FileManager.default.removeItem(at: directory)
+            }
+        }
+    }
 
     // MARK: - Compose Context
     
@@ -170,10 +178,17 @@ final class ComposeViewModel: ObservableObject {
 
     /// Attachments per post on this instance (4 on standard Mastodon).
     @Published var maxMediaAttachments = ComposeMediaSelectionPolicy.maximumAttachmentCount
-    private var hasLoadedInstanceLimits = false
+    var hasLoadedInstanceLimits = false
 
     /// Largest video upload this instance accepts; bigger ones are re-encoded first.
     @Published var videoSizeLimit = ComposeMediaSelectionPolicy.defaultVideoSizeLimit
+
+    /// Latest non-blocking feedback from a background media re-upload after account switching.
+    @Published var accountSwitchMediaFeedback: MediaImportFailure? = nil
+
+    var isOverMediaLimit: Bool {
+        mediaAttachments.count > maxMediaAttachments
+    }
 
     var remainingMediaAttachmentSlots: Int {
         // A video is always the post's only attachment.
@@ -265,7 +280,9 @@ final class ComposeViewModel: ObservableObject {
         case editSourceUnavailable
         case emptyContent
         case publishing
+        case mediaLimitExceeded
         case mediaUploading
+        case mediaPendingUpload
         case mediaUploadFailed
         case sharedImportIncomplete
         case characterLimitExceeded
@@ -306,31 +323,107 @@ final class ComposeViewModel: ObservableObject {
         case withdrawn
     }
 
-    private enum MediaUploadResult {
+    enum MediaUploadResult {
         case uploaded
         case removed
         case failed
+        case stale
+    }
+
+    enum DraftRestoreResult: Equatable {
+        case restored
+        case restoredWithAccountSwitch(ComposePostingAccount)
+        case restoredFromSignedOutAccount(omittedMediaCount: Int)
+        case switchFailed
     }
 
     @Published var quotePolicy: QuotePolicy = .anyone
+    @Published var availablePostingAccounts: [ComposePostingAccount]
+    @Published var selectedPostingAccount: ComposePostingAccount?
+    @Published var activeAccountRevision: Int = 0
+    @Published var apiClient: MastodonAPI
     
     let context: ComposeContext
-    let apiClient: MastodonAPI
+    let globalSessionID: String?
+    let initialAPIClient: MastodonAPI
+    let accountSwitching: ComposeAccountSwitching
+    let mediaStagingDirectory: URL
+    let hasCreatedMediaStagingDirectory = OSAllocatedUnfairLock(initialState: false)
     private let feedCoordinator: FeedCoordinator
-    private let instanceMetadataStore: InstanceMetadataStore
+    let instanceMetadataStore: InstanceMetadataStore
     private let liveActivityController = ComposeLiveActivityController()
     private var cancellables = Set<AnyCancellable>()
-    private let currentUserID: String?
+    let currentUserID: String?
+    var hasManuallyEditedVisibility = false
+    var accountSwitchGeneration = UUID()
+    var mediaReuploadTask: Task<Void, Never>?
+    var mediaReuploadTaskID: UUID?
+    var accountRefreshTask: Task<Void, Never>?
     private static let minimumScheduleLeadTime: TimeInterval = 5 * 60
     private var publishReplyToID: String?
     private var publishQuotingID: String?
     private(set) var activeDraftID: String?
-    private var activeSharedImportItemIDs: Set<String> = []
+    private(set) var activeSharedImportItemIDs: Set<String> = []
     @Published private(set) var isImportingSharedMedia = false
     private var sharedImportDraftStore: ComposeDraftStore?
     private var sharedImportGeneration = UUID()
     private(set) var sharedImportFailureMessage: String?
-    var sharedImportAccountID: String? { currentUserID }
+    var sharedImportAccountID: String? { effectiveUserID }
+    var postingSessionID: String? { selectedPostingAccount?.sessionID ?? globalSessionID }
+    var effectiveUserID: String? { selectedPostingAccount?.account.id ?? currentUserID }
+
+    var isUsingAlternatePostingAccount: Bool {
+        guard let selectedSessionID = selectedPostingAccount?.sessionID,
+              let globalSessionID else { return false }
+        return selectedSessionID != globalSessionID
+    }
+
+    /// Whether the composer supports browsing and restoring drafts across all signed-in accounts.
+    var allowsCrossAccountDrafts: Bool {
+        guard case .newPost = context else { return false }
+        return availablePostingAccounts.count > 1
+    }
+
+    /// Whether the identity header reserves the interactive account-switcher avatar control
+    /// (kept constant while publishing so the header does not shift horizontally).
+    var hasAccountSwitcherControl: Bool {
+        guard case .newPost = context else { return false }
+        return publishReplyToID == nil
+            && publishQuotingID == nil
+            && availablePostingAccounts.count > 1
+    }
+
+    var canSwitchPostingAccount: Bool {
+        hasAccountSwitcherControl && !isPublishing && !hasPublished
+    }
+
+    func selectVisibility(_ newVisibility: MastodonVisibility) {
+        hasManuallyEditedVisibility = true
+        visibility = newVisibility
+    }
+
+    func selectLanguageCode(_ code: String) {
+        selectedLanguageCode = code
+    }
+
+    func cancelTransientAccountTasks() {
+        mediaReuploadTask?.cancel()
+        mediaReuploadTask = nil
+        mediaReuploadTaskID = nil
+        accountRefreshTask?.cancel()
+        accountRefreshTask = nil
+    }
+
+    func cleanupMediaStaging() {
+        cancelTransientAccountTasks()
+        if hasCreatedMediaStagingDirectory.withLock({ $0 }) {
+            let directory = mediaStagingDirectory
+            hasCreatedMediaStagingDirectory.withLock { $0 = false }
+            DispatchQueue.global(qos: .utility).async {
+                try? FileManager.default.removeItem(at: directory)
+            }
+        }
+    }
     func cancelSharedImports() { sharedImportGeneration = UUID() }
     func configureSharedImportRecovery(using draftStore: ComposeDraftStore) {
         sharedImportDraftStore = draftStore
@@ -415,23 +508,36 @@ final class ComposeViewModel: ObservableObject {
         refreshPendingSharedMedia()
         return true
     }
-    private var activeDraftCreatedAt: Date?
-    private var activeDraftCategory: ComposeDraftCategory?
+    var activeDraftCreatedAt: Date?
+    var activeDraftCategory: ComposeDraftCategory?
     private var editSource: StatusSource?
-    private var publishAttempt: ComposePublishAttempt?
+    var publishAttempt: ComposePublishAttempt?
     private var completedPublishResult: StatusPublishResult?
 
     init(
         context: ComposeContext,
         apiClient: MastodonAPI,
         currentUserID: String? = nil,
+        accountSwitching: ComposeAccountSwitching? = nil,
         feedCoordinator: FeedCoordinator? = nil,
         instanceMetadataStore: InstanceMetadataStore? = nil,
         accountCache: AccountCache? = nil,
         initialDraft: ComposeDraft? = nil
     ) {
+        let resolvedAccountSwitching = accountSwitching ?? .disabled
         self.context = context
+        self.initialAPIClient = apiClient
         self.apiClient = apiClient
+        self.accountSwitching = resolvedAccountSwitching
+        self.globalSessionID = resolvedAccountSwitching.globalSessionID
+        self.availablePostingAccounts = resolvedAccountSwitching.accounts
+        self.selectedPostingAccount = Self.resolveInitialPostingAccount(
+            accounts: resolvedAccountSwitching.accounts,
+            globalSessionID: resolvedAccountSwitching.globalSessionID,
+            currentUserID: currentUserID
+        )
+        self.mediaStagingDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("moro-compose-media-\(UUID().uuidString)", isDirectory: true)
         self.feedCoordinator = feedCoordinator ?? .shared
         let resolvedInstanceMetadataStore = instanceMetadataStore ?? .shared
         self.instanceMetadataStore = resolvedInstanceMetadataStore
@@ -500,6 +606,7 @@ final class ComposeViewModel: ObservableObject {
 
         if let initialDraft {
             applyDraft(initialDraft)
+            hasManuallyEditedVisibility = true
         }
         
         // Count the way Mastodon does (URLs = 23 chars, remote-mention domains excluded)
@@ -562,12 +669,15 @@ final class ComposeViewModel: ObservableObject {
     /// Reads the authenticated server's shared v2 metadata; keeps defaults when
     /// the server is unavailable or doesn't advertise positive limits.
     func loadInstanceLimits() async {
-        guard let instance = try? await instanceMetadataStore.load(apiClient: apiClient) else { return }
+        let client = apiClient
+        let generation = accountSwitchGeneration
+        guard let instance = try? await instanceMetadataStore.load(apiClient: client) else { return }
+        guard generation == accountSwitchGeneration else { return }
         hasLoadedInstanceLimits = true
         applyInstanceConfiguration(instance.configuration)
     }
 
-    private func applyInstanceConfiguration(_ configuration: InstanceConfiguration?) {
+    func applyInstanceConfiguration(_ configuration: InstanceConfiguration?) {
         let statuses = configuration?.statuses
         if let limit = statuses?.maxCharacters, limit > 0, maxCharacters != limit {
             maxCharacters = limit
@@ -644,13 +754,41 @@ final class ComposeViewModel: ObservableObject {
         ComposeFeatureAvailability.scheduledPublishing && isSchedulingEnabled
     }
 
+    var effectiveDefaultLanguageBehavior: PostLanguageDefaultBehavior {
+        if isUsingAlternatePostingAccount {
+            if let serverLang = selectedPostingAccount?.account.defaultPostingLanguage, !serverLang.isEmpty {
+                return .serverDefault(languageCode: serverLang)
+            }
+            let explicit = AppSettings.shared.defaultPostLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !explicit.isEmpty {
+                return .appDefault(defaultLanguageCode: explicit)
+            }
+            return .systemDefault
+        }
+        return AppSettings.shared.defaultPostLanguageBehavior
+    }
+
+    var effectiveDefaultLanguageCode: String {
+        if isUsingAlternatePostingAccount {
+            if let serverLang = selectedPostingAccount?.account.defaultPostingLanguage, !serverLang.isEmpty {
+                return serverLang
+            }
+            let explicit = AppSettings.shared.defaultPostLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !explicit.isEmpty {
+                return explicit
+            }
+            return MoroAppLanguage.current
+        }
+        return AppSettings.shared.effectiveDefaultPostLanguageCode
+    }
+
     var effectivePostLanguageCode: String? {
         let selectedCode = selectedLanguageCode.trimmingCharacters(in: .whitespacesAndNewlines)
         if !selectedCode.isEmpty {
             return selectedCode
         }
 
-        let defaultCode = AppSettings.shared.effectiveDefaultPostLanguageCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        let defaultCode = effectiveDefaultLanguageCode.trimmingCharacters(in: .whitespacesAndNewlines)
         return defaultCode.isEmpty ? nil : defaultCode
     }
 
@@ -668,7 +806,7 @@ final class ComposeViewModel: ObservableObject {
     
     /// Get default visibility from AppSettings.
     @MainActor
-    private func defaultVisibilityFromSettings() -> MastodonVisibility {
+    func defaultVisibilityFromSettings() -> MastodonVisibility {
         let settingsVisibility = AppSettings.shared.defaultPostVisibility
         switch settingsVisibility {
         case .public:
@@ -826,7 +964,11 @@ final class ComposeViewModel: ObservableObject {
         }
         let removedAttachment = mediaAttachments.remove(at: index)
         mediaUploadStates.removeValue(forKey: removedAttachment.id)
+        cleanupStagedFiles(for: removedAttachment)
         syncUploadLiveActivity()
+        if !isOverMediaLimit, hasPendingUploadMedia, mediaReuploadTask == nil {
+            startPendingMediaReupload()
+        }
         return true
     }
 
@@ -886,22 +1028,33 @@ final class ComposeViewModel: ObservableObject {
             return .failed(.videoMustBeAlone)
         }
         guard let reservationID = reserveMediaImports(types: [resolved.mediaKind]).first else { return .cancelled }
+        var stagedOriginalVideoURL: URL?
         do {
-            if resolved.mediaKind == "video", !hasLoadedInstanceLimits { await loadInstanceLimits() }
+            if resolved.mediaKind == "video" {
+                if !hasLoadedInstanceLimits { await loadInstanceLimits() }
+                stagedOriginalVideoURL = await stageOriginalVideoToDisk(from: url)
+            }
             let prepared = try await ComposeMediaProcessor.shared.prepareFile(
-                at: url,
+                at: stagedOriginalVideoURL ?? url,
                 mimeType: resolved.mimeType,
                 mediaType: resolved.mediaKind,
                 videoSizeLimit: videoSizeLimit
             )
-            return await importPreparedMedia(prepared, reservationID: reservationID)
+            return await importPreparedMedia(
+                prepared,
+                reservationID: reservationID,
+                originalVideoSourceURL: stagedOriginalVideoURL
+            )
         } catch is CancellationError {
+            if let stagedOriginalVideoURL { try? FileManager.default.removeItem(at: stagedOriginalVideoURL) }
             cancelPhotoImportReservation(id: reservationID)
             return .cancelled
         } catch ComposeMediaProcessor.ProcessingError.videoTooLarge {
+            if let stagedOriginalVideoURL { try? FileManager.default.removeItem(at: stagedOriginalVideoURL) }
             cancelPhotoImportReservation(id: reservationID)
             return .failed(.videoTooLarge)
         } catch {
+            if let stagedOriginalVideoURL { try? FileManager.default.removeItem(at: stagedOriginalVideoURL) }
             cancelPhotoImportReservation(id: reservationID)
             return .failed(.fileRead)
         }
@@ -910,39 +1063,95 @@ final class ComposeViewModel: ObservableObject {
     /// A video from the photo picker, already copied to a temporary file the caller owns.
     func importVideoFile(at url: URL, mimeType: String, reservationID: String) async -> MediaImportOutcome {
         guard mediaAttachments.contains(where: { $0.id == reservationID }) else { return .cancelled }
+        var stagedOriginalVideoURL: URL?
         do {
             if !hasLoadedInstanceLimits { await loadInstanceLimits() }
+            stagedOriginalVideoURL = await stageOriginalVideoToDisk(from: url)
             let prepared = try await ComposeMediaProcessor.shared.prepareVideoFile(
-                at: url, mimeType: mimeType, sizeLimit: videoSizeLimit)
-            return await importPreparedMedia(prepared, reservationID: reservationID)
+                at: stagedOriginalVideoURL ?? url, mimeType: mimeType, sizeLimit: videoSizeLimit)
+            return await importPreparedMedia(
+                prepared,
+                reservationID: reservationID,
+                originalVideoSourceURL: stagedOriginalVideoURL
+            )
         } catch is CancellationError {
+            if let stagedOriginalVideoURL { try? FileManager.default.removeItem(at: stagedOriginalVideoURL) }
             cancelPhotoImportReservation(id: reservationID)
             return .cancelled
         } catch ComposeMediaProcessor.ProcessingError.videoTooLarge {
+            if let stagedOriginalVideoURL { try? FileManager.default.removeItem(at: stagedOriginalVideoURL) }
             cancelPhotoImportReservation(id: reservationID)
             return .failed(.videoTooLarge)
         } catch {
+            if let stagedOriginalVideoURL { try? FileManager.default.removeItem(at: stagedOriginalVideoURL) }
             cancelPhotoImportReservation(id: reservationID)
             return .failed(.fileRead)
         }
     }
 
     func retryMediaUpload(attachmentID: String) async -> MediaImportOutcome {
-        guard let attachment = mediaAttachments.first(where: { $0.id == attachmentID }),
-              let sourceData = attachment.sourceUploadData,
-              let sourceMimeType = attachment.sourceMimeType else {
+        guard !isPublishing, !hasPublished, !isOverMediaLimit else {
+            return .cancelled
+        }
+        guard let attachment = mediaAttachments.first(where: { $0.id == attachmentID }) else {
             return .failed(.retryUnavailable)
+        }
+        guard case .failed = attachment.uploadState else {
+            return .cancelled
+        }
+
+        let generation = accountSwitchGeneration
+        let client = apiClient
+        let uploadData: Data
+        let uploadMimeType: String
+        if attachment.type == "video" {
+            updateMediaUploadState(id: attachment.id, state: .uploading(progress: 0.0))
+            guard let prepared = await prepareVideoPayloadForCurrentServer(
+                attachment: attachment,
+                attachmentID: attachment.id,
+                generation: generation
+            ) else {
+                guard generation == accountSwitchGeneration else { return .cancelled }
+                if case .failed(let error) = mediaUploadStates[attachment.id],
+                   let processingError = error as? ComposeMediaProcessor.ProcessingError,
+                   case .videoTooLarge = processingError {
+                    return .failed(.videoTooLarge)
+                }
+                return .failed(.retryUnavailable)
+            }
+            uploadData = prepared.data
+            uploadMimeType = prepared.mimeType
+        } else if let sourceData = attachment.sourceUploadData, let sourceMimeType = attachment.sourceMimeType {
+            uploadData = sourceData
+            uploadMimeType = sourceMimeType
+        } else if let localSourceURL = attachment.localSourceURL,
+                  let localMimeType = attachment.localSourceMimeType,
+                  let loaded = await loadDataFromDisk(localSourceURL) {
+            uploadData = loaded
+            uploadMimeType = localMimeType
+        } else {
+            return .failed(.retryUnavailable)
+        }
+
+        guard generation == accountSwitchGeneration,
+              !isPublishing,
+              !hasPublished,
+              !isOverMediaLimit,
+              mediaAttachments.contains(where: { $0.id == attachment.id }) else {
+            return .cancelled
         }
 
         updateMediaUploadState(id: attachment.id, state: .uploading(progress: 0.0))
         switch await uploadTemporaryAttachment(
             tempID: attachment.id,
-            data: sourceData,
-            mimeType: sourceMimeType
+            data: uploadData,
+            mimeType: uploadMimeType,
+            client: client,
+            generation: generation
         ) {
         case .uploaded:
             return .uploaded
-        case .removed:
+        case .removed, .stale:
             return .cancelled
         case .failed:
             return .failed(.upload)
@@ -1077,11 +1286,18 @@ final class ComposeViewModel: ObservableObject {
                 }
                 let fileURL = draftStore.sharedAttachmentFileURL(for: attachment)
                 do {
+                    let mediaKind = Self.mediaKind(forMimeType: attachment.mimeType)
+                    let stagedOriginalVideoURL = mediaKind == "video"
+                        ? await stageOriginalVideoToDisk(from: fileURL) : nil
                     let prepared = try await ComposeMediaProcessor.shared.prepareFile(
-                        at: fileURL, mimeType: attachment.mimeType,
-                        mediaType: Self.mediaKind(forMimeType: attachment.mimeType), videoSizeLimit: videoSizeLimit)
+                        at: stagedOriginalVideoURL ?? fileURL, mimeType: attachment.mimeType,
+                        mediaType: mediaKind, videoSizeLimit: videoSizeLimit)
                     try Task.checkCancellation()
-                    outcome = await importPreparedMedia(prepared, reservationID: reservationID)
+                    outcome = await importPreparedMedia(
+                        prepared,
+                        reservationID: reservationID,
+                        originalVideoSourceURL: stagedOriginalVideoURL
+                    )
                 } catch is CancellationError {
                     return successfulUploadCount > 0 ? .partial : .cancelled
                 } catch {
@@ -1140,30 +1356,62 @@ final class ComposeViewModel: ObservableObject {
 
     func importPreparedMedia(
         _ preparedMedia: ComposeMediaProcessor.PreparedMedia,
-        reservationID: String? = nil
+        reservationID: String? = nil,
+        originalVideoSourceURL: URL? = nil
     ) async -> MediaImportOutcome {
         guard !isPublishing, !hasPublished else {
+            if let originalVideoSourceURL { try? FileManager.default.removeItem(at: originalVideoSourceURL) }
             if let reservationID { cancelPhotoImportReservation(id: reservationID) }
             return .cancelled
         }
         let otherTypes = mediaAttachments.filter { $0.id != reservationID }.map(\.type)
         guard !ComposeMediaSelectionPolicy.breaksVideoRule(
             existingTypes: otherTypes, addingTypes: [preparedMedia.mediaType]) else {
+            if let originalVideoSourceURL { try? FileManager.default.removeItem(at: originalVideoSourceURL) }
             if let reservationID { cancelPhotoImportReservation(id: reservationID) }
             return .failed(.videoMustBeAlone)
+        }
+        let stagedLocalURL = await stageUploadDataToDisk(
+            preparedMedia.uploadData,
+            mimeType: preparedMedia.uploadMimeType
+        )
+        let cleanupOnAbort = {
+            if let stagedLocalURL { try? FileManager.default.removeItem(at: stagedLocalURL) }
+            if let originalVideoSourceURL, originalVideoSourceURL != stagedLocalURL {
+                try? FileManager.default.removeItem(at: originalVideoSourceURL)
+            }
+        }
+        guard !isPublishing, !hasPublished else {
+            cleanupOnAbort()
+            if let reservationID { cancelPhotoImportReservation(id: reservationID) }
+            return .cancelled
         }
         let tempID: String
         if let reservationID {
             guard populatePhotoImportReservation(
                 id: reservationID,
-                with: preparedMedia
+                with: preparedMedia,
+                localSourceURL: stagedLocalURL,
+                originalVideoURL: originalVideoSourceURL
             ) else {
+                cleanupOnAbort()
                 return .cancelled
             }
             tempID = reservationID
         } else {
-            guard canAddMedia else { return .cancelled }
-            tempID = appendTemporaryMediaAttachment(preparedMedia)
+            guard canAddMedia else {
+                cleanupOnAbort()
+                return .cancelled
+            }
+            tempID = appendTemporaryMediaAttachment(
+                preparedMedia,
+                localSourceURL: stagedLocalURL,
+                originalVideoURL: originalVideoSourceURL
+            )
+        }
+        if isOverMediaLimit {
+            updateMediaUploadState(id: tempID, state: .pendingUpload)
+            return .cancelled
         }
         updateMediaUploadState(id: tempID, state: .uploading(progress: 0.05))
         let uploadResult = await uploadTemporaryAttachment(
@@ -1174,7 +1422,7 @@ final class ComposeViewModel: ObservableObject {
         switch uploadResult {
         case .uploaded:
             return .uploaded
-        case .removed:
+        case .removed, .stale:
             return .cancelled
         case .failed:
             return .failed(.upload)
@@ -1183,7 +1431,9 @@ final class ComposeViewModel: ObservableObject {
 
     private func populatePhotoImportReservation(
         id: String,
-        with preparedMedia: ComposeMediaProcessor.PreparedMedia
+        with preparedMedia: ComposeMediaProcessor.PreparedMedia,
+        localSourceURL: URL?,
+        originalVideoURL: URL?
     ) -> Bool {
         guard let index = mediaAttachments.firstIndex(where: { $0.id == id }) else {
             mediaUploadStates.removeValue(forKey: id)
@@ -1194,14 +1444,21 @@ final class ComposeViewModel: ObservableObject {
         mediaAttachments[index].previewImage = preparedMedia.previewImage
         mediaAttachments[index].sourceUploadData = preparedMedia.uploadData
         mediaAttachments[index].sourceMimeType = preparedMedia.uploadMimeType
+        mediaAttachments[index].localSourceURL = localSourceURL
+        mediaAttachments[index].localSourceMimeType = preparedMedia.uploadMimeType
+        if let originalVideoURL {
+            mediaAttachments[index].originalVideoURL = originalVideoURL
+        }
         return true
     }
 
     private func appendTemporaryMediaAttachment(
-        _ preparedMedia: ComposeMediaProcessor.PreparedMedia
+        _ preparedMedia: ComposeMediaProcessor.PreparedMedia,
+        localSourceURL: URL?,
+        originalVideoURL: URL?
     ) -> String {
         let tempID = UUID().uuidString
-        let tempAttachment = MediaAttachment(
+        var tempAttachment = MediaAttachment(
             id: tempID,
             url: URL(string: "temp://\(tempID)")!,
             previewURL: nil,
@@ -1213,24 +1470,35 @@ final class ComposeViewModel: ObservableObject {
             sourceUploadData: preparedMedia.uploadData,
             sourceMimeType: preparedMedia.uploadMimeType
         )
+        tempAttachment.localSourceURL = localSourceURL
+        tempAttachment.localSourceMimeType = preparedMedia.uploadMimeType
+        tempAttachment.originalVideoURL = originalVideoURL
 
         mediaAttachments.append(tempAttachment)
         mediaUploadStates[tempID] = .uploading(progress: 0.0)
         return tempID
     }
 
-    private func uploadTemporaryAttachment(
+    func uploadTemporaryAttachment(
         tempID: String,
         data: Data,
-        mimeType: String
+        mimeType: String,
+        client: MastodonAPI? = nil,
+        generation: UUID? = nil
     ) async -> MediaUploadResult {
+        let uploadClient = client ?? apiClient
+        let uploadGeneration = generation ?? accountSwitchGeneration
         do {
             updateMediaUploadState(id: tempID, state: .uploading(progress: 0.1))
-            let attachment = try await apiClient.uploadMedia(
+            let attachment = try await uploadClient.uploadMedia(
                 data: data,
                 mimeType: mimeType,
                 description: nil
             )
+
+            guard uploadGeneration == accountSwitchGeneration else {
+                return .stale
+            }
 
             guard let index = mediaAttachments.firstIndex(where: { $0.id == tempID }) else {
                 // The user removed this attachment while its request was in flight.
@@ -1240,33 +1508,42 @@ final class ComposeViewModel: ObservableObject {
             }
 
             updateMediaUploadState(id: tempID, state: .uploading(progress: 0.9))
-            let existingDescription = mediaAttachments[index].description
-            let existingFocus = mediaAttachments[index].focus
-            let sharedItemID = mediaAttachments[index].sharedImportItemID
-            let sharedAttachmentID = mediaAttachments[index].sharedImportAttachmentID
-            mediaAttachments[index] = MediaAttachment(
+            let existing = mediaAttachments[index]
+            var uploaded = MediaAttachment(
                 id: attachment.id,
                 url: attachment.url,
                 previewURL: attachment.previewURL,
                 type: attachment.type,
-                description: existingDescription ?? attachment.description,
-                focus: existingFocus,
+                description: existing.description ?? attachment.description,
+                focus: existing.focus,
                 originalDescription: attachment.description,
                 originalFocus: nil,
                 uploadState: .uploaded,
                 // Keep the downsampled local preview: the server copy may still be processing
                 // or loading, and the tile must never flash blank after a successful upload.
-                previewImage: mediaAttachments[index].previewImage,
+                previewImage: existing.previewImage,
                 sourceUploadData: nil,
                 sourceMimeType: nil
             )
-            mediaAttachments[index].sharedImportItemID = sharedItemID
-            mediaAttachments[index].sharedImportAttachmentID = sharedAttachmentID
+            uploaded.sharedImportItemID = existing.sharedImportItemID
+            uploaded.sharedImportAttachmentID = existing.sharedImportAttachmentID
+            uploaded.localSourceURL = existing.localSourceURL
+            uploaded.localSourceMimeType = existing.localSourceMimeType
+            uploaded.originalVideoURL = existing.originalVideoURL
+            mediaAttachments[index] = uploaded
             mediaUploadStates[attachment.id] = .uploaded
             mediaUploadStates.removeValue(forKey: tempID)
             syncUploadLiveActivity()
             return .uploaded
         } catch {
+            if Task.isCancelled || error is CancellationError
+                || (error as? URLError)?.code == .cancelled
+            {
+                return .stale
+            }
+            guard uploadGeneration == accountSwitchGeneration else {
+                return .stale
+            }
             guard mediaAttachments.contains(where: { $0.id == tempID }) else {
                 mediaUploadStates.removeValue(forKey: tempID)
                 syncUploadLiveActivity()
@@ -1290,7 +1567,14 @@ final class ComposeViewModel: ObservableObject {
             throw ComposeError.alreadyPublishing
         }
 
-        guard !hasUploadingMedia else {
+        guard !isOverMediaLimit else {
+            throw ComposeError.mediaLimitExceeded(
+                currentCount: mediaAttachments.count,
+                limit: maxMediaAttachments
+            )
+        }
+
+        guard !hasUploadingMedia, !hasPendingUploadMedia else {
             throw ComposeError.mediaUploading
         }
 
@@ -1427,7 +1711,7 @@ final class ComposeViewModel: ObservableObject {
             if case .posted(let status) = result {
                 if case .edit = context {
                     feedCoordinator.publishUpdate(.post(status))
-                } else {
+                } else if !isUsingAlternatePostingAccount {
                     feedCoordinator.publishUpdate(.createdPost(status))
                 }
             }
@@ -1452,24 +1736,32 @@ final class ComposeViewModel: ObservableObject {
     }
 
     private var liveActivityAccountHandle: String {
-        MoroWidgetSharedStore.loadSnapshot()?.account.handle ?? ""
+        if let selectedPostingAccount {
+            return selectedPostingAccount.fullHandle
+        }
+        return MoroWidgetSharedStore.loadSnapshot()?.account.handle ?? ""
     }
 
     private var liveActivityAccent: MoroWidgetAccent {
         MoroWidgetSharedStore.loadAccent()
     }
 
-    private func syncUploadLiveActivity() {
+    func syncUploadLiveActivity() {
         var uploadingProgressSum = 0.0
         var uploadingCount = 0
         var uploadedCount = 0
         var failedCount = 0
 
+        let countsPendingAsActiveUpload = !isOverMediaLimit && mediaReuploadTask != nil
         for attachment in mediaAttachments {
             switch attachment.uploadState {
             case .uploading(let progress):
                 uploadingCount += 1
                 uploadingProgressSum += min(max(progress, 0.0), 1.0)
+            case .pendingUpload:
+                if countsPendingAsActiveUpload {
+                    uploadingCount += 1
+                }
             case .uploaded:
                 uploadedCount += 1
             case .failed:
@@ -1498,8 +1790,16 @@ final class ComposeViewModel: ObservableObject {
             return .publishing
         }
 
+        if isOverMediaLimit {
+            return .mediaLimitExceeded
+        }
+
         if hasUploadingMedia {
             return .mediaUploading
+        }
+
+        if hasPendingUploadMedia {
+            return .mediaPendingUpload
         }
 
         if hasFailedMedia {
@@ -1553,8 +1853,12 @@ final class ComposeViewModel: ObservableObject {
         case .emptyContent, .publishing, .characterLimitExceeded,
              .pollNeedsMoreOptions, .pollTooManyOptions, .pollOptionTooLong, .none:
             return nil
+        case .mediaLimitExceeded:
+            return MoroL10n.Compose.validationMediaLimitExceeded(mediaAttachments.count, maxMediaAttachments)
         case .mediaUploading:
             return MoroL10n.Compose.validationMediaUploading
+        case .mediaPendingUpload:
+            return MoroL10n.Compose.validationMediaPendingUpload
         case .mediaUploadFailed:
             return MoroL10n.Compose.validationMediaUploadFailed
         case .sharedImportIncomplete:
@@ -1583,6 +1887,15 @@ final class ComposeViewModel: ObservableObject {
         }
     }
 
+    var hasPendingUploadMedia: Bool {
+        mediaAttachments.contains {
+            if case .pendingUpload = $0.uploadState {
+                return true
+            }
+            return false
+        }
+    }
+
     var hasFailedMedia: Bool {
         mediaAttachments.contains {
             if case .failed = $0.uploadState {
@@ -1596,8 +1909,14 @@ final class ComposeViewModel: ObservableObject {
         if !isEditingSourceReady {
             return MoroL10n.Compose.editSourceFailed
         }
+        if isOverMediaLimit {
+            return MoroL10n.Compose.validationMediaLimitExceeded(mediaAttachments.count, maxMediaAttachments)
+        }
         if hasUploadingMedia {
             return MoroL10n.Compose.validationMediaUploading
+        }
+        if hasPendingUploadMedia {
+            return MoroL10n.Compose.validationMediaPendingUpload
         }
         for attachment in mediaAttachments where attachment.sharedImportItemID == nil {
             if case .failed = attachment.uploadState {
@@ -1707,7 +2026,8 @@ final class ComposeViewModel: ObservableObject {
 
         var draft = ComposeDraft(
             id: resolvedID,
-            accountID: currentUserID,
+            accountID: effectiveUserID,
+            sessionID: postingSessionID,
             category: resolvedCategory,
             target: target,
             payload: payload,
@@ -1717,6 +2037,15 @@ final class ComposeViewModel: ObservableObject {
         )
         draft.sharedImportItemIDs = activeSharedImportItemIDs.isEmpty ? nil : activeSharedImportItemIDs.sorted()
         return draft
+    }
+
+    /// Detaches the editor from any previously restored draft without clearing active shared
+    /// imports. Used when switching accounts so the original draft stays untouched under its
+    /// saving account.
+    func detachActiveDraftIdentity() {
+        activeDraftID = nil
+        activeDraftCreatedAt = nil
+        activeDraftCategory = nil
     }
 
     func clearActiveDraftReference() {
@@ -1744,6 +2073,7 @@ struct MediaAttachment: Identifiable {
     // Upload state
     enum UploadState {
         case uploading(progress: Double) // 0.0 to 1.0
+        case pendingUpload
         case uploaded
         case failed(error: Error?)
 
@@ -1760,8 +2090,17 @@ struct MediaAttachment: Identifiable {
     // Keep original upload payload for retry when upload fails.
     var sourceUploadData: Data? = nil
     var sourceMimeType: String? = nil
+    /// Composer-session temporary file copies so attachments can be re-uploaded when the
+    /// user switches posting accounts without keeping raw bytes resident in memory.
+    var localSourceURL: URL? = nil
+    var localSourceMimeType: String? = nil
+    var originalVideoURL: URL? = nil
     var sharedImportItemID: String? = nil
     var sharedImportAttachmentID: String? = nil
+
+    var hasLocalReuploadSource: Bool {
+        sourceUploadData != nil || localSourceURL != nil
+    }
 
     private static func normalizedMetadata(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1781,6 +2120,7 @@ enum ComposeError: LocalizedError {
     case editSourceUnavailable
     case emptyContent
     case alreadyPublishing
+    case mediaLimitExceeded(currentCount: Int, limit: Int)
     case mediaUploading
     case uploadFailed
     case sharedImportIncomplete
@@ -1798,6 +2138,8 @@ enum ComposeError: LocalizedError {
             return MoroL10n.Compose.errorEmptyContent
         case .alreadyPublishing:
             return MoroL10n.Compose.errorAlreadyPublishing
+        case .mediaLimitExceeded(let currentCount, let limit):
+            return MoroL10n.Compose.validationMediaLimitExceeded(currentCount, limit)
         case .mediaUploading:
             return MoroL10n.Compose.errorMediaUploading
         case .uploadFailed:

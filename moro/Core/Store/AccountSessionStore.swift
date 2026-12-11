@@ -116,12 +116,16 @@ final class AccountSessionStore {
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
-    convenience init(keychain: KeychainService = KeychainService()) {
+    convenience init(
+        keychain: KeychainService = KeychainService(),
+        syncBootstrapOnInit: Bool = true
+    ) {
         self.init(
             keychain: keychain,
             userDefaults: MoroSharedContainer.sharedUserDefaults(),
             legacyUserDefaults: .standard,
-            bootstrapStore: .shared
+            bootstrapStore: .shared,
+            syncBootstrapOnInit: syncBootstrapOnInit
         )
     }
 
@@ -131,7 +135,8 @@ final class AccountSessionStore {
         legacyUserDefaults: UserDefaults? = nil,
         bootstrapStore: SharedActiveAccountSessionBootstrapStore = .shared,
         notificationSnapshots: NotificationSnapshotStore? = nil,
-        notificationPolicySnapshots: NotificationPolicySnapshotStore? = nil
+        notificationPolicySnapshots: NotificationPolicySnapshotStore? = nil,
+        syncBootstrapOnInit: Bool = true
     ) {
         self.keychain = keychain
         self.userDefaults = userDefaults
@@ -140,7 +145,9 @@ final class AccountSessionStore {
         self.notificationSnapshots = notificationSnapshots ?? .shared
         self.notificationPolicySnapshots = notificationPolicySnapshots ?? .shared
         migrateLegacyDefaultsIfNeeded()
-        syncSharedBootstrapSnapshot()
+        if syncBootstrapOnInit {
+            syncSharedBootstrapSnapshot()
+        }
     }
 
     var activeSessionID: String? {
@@ -257,11 +264,19 @@ final class AccountSessionStore {
 
     func updateActiveAccount(_ account: Account) {
         guard let activeSessionID else { return }
+        updateAccount(account, forSessionID: activeSessionID)
+    }
+
+    /// Updates cached account metadata for a specific stored session without altering
+    /// which session is globally active.
+    func updateAccount(_ account: Account, forSessionID id: String) {
         var sessions = loadSessions()
-        guard let index = sessions.firstIndex(where: { $0.id == activeSessionID }) else { return }
+        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
         sessions[index].account = account
         saveSessions(sessions)
-        syncSharedBootstrapSnapshot()
+        if id == activeSessionID {
+            syncSharedBootstrapSnapshot()
+        }
     }
 
     func removeSession(id: String) throws {

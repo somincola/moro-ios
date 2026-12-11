@@ -28,6 +28,7 @@ struct TimelineHomeView: View {
     /// iPhone Duo: the split panel is open and its controls take over the system bar.
     @Environment(\.threadSplitPanelOwnsBar) var panelOwnsSystemBar
     @Environment(\.threadSplitSelection) var threadSplitSelection
+    @Environment(\.settingsContext) var settingsContext
     @EnvironmentObject var appState: AppState
     @StateObject var actionSurface = PostActionSurfaceCenter()
 
@@ -627,6 +628,10 @@ struct TimelineHomeView: View {
                 context: wrapper.context,
                 apiClient: apiClient,
                 currentUserID: appState.currentAccount?.id,
+                accountSwitching: ComposeAccountSwitching.live(
+                    sessions: settingsContext.accountSessions,
+                    activeSessionID: settingsContext.activeSessionID
+                ),
                 initialDraft: wrapper.draft,
                 onDismiss: { actionSurface.composeContext = nil }
             ) { _ in }

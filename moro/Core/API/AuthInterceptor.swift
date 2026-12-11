@@ -30,6 +30,10 @@ final class AuthInterceptor {
         AuthInterceptor(tokenProvider: TokenSnapshot(authToken: tokenProvider?.authToken))
     }
 
+    static func staticToken(_ token: String) -> AuthInterceptor {
+        AuthInterceptor(tokenProvider: TokenSnapshot(authToken: token))
+    }
+
     func apply(to request: inout URLRequest) {
         guard let token = tokenProvider?.authToken else { return }
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

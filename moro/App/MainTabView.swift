@@ -187,6 +187,10 @@ struct MainTabView: View {
                 context: wrapper.context,
                 apiClient: apiClient,
                 currentUserID: appState.currentAccount?.id,
+                accountSwitching: ComposeAccountSwitching.live(
+                    sessions: accountSessions,
+                    activeSessionID: activeSessionID
+                ),
                 initialDraft: wrapper.draft,
                 sharedImport: wrapper.sharedImport,
                 onDismiss: { coordinator.composeContext = nil }

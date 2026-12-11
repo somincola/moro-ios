@@ -50,6 +50,8 @@ struct MoroApp: App {
                     imagePreviewHarness.preferredColorScheme(colorScheme)
                 } else if shouldUsePublishingHarness {
                     publishingHarness.preferredColorScheme(colorScheme)
+                } else if shouldUseComposeAccountSwitchHarness {
+                    composeAccountSwitchHarness.preferredColorScheme(colorScheme)
                 } else if shouldUseSharedComposeHarness {
                     sharedComposeHarness.preferredColorScheme(colorScheme)
                 } else if shouldUsePushHarness {
@@ -207,6 +209,20 @@ struct MoroApp: App {
     @ViewBuilder private var publishingHarness: some View {
         #if DEBUG
         ComposePublishingHarnessView().moroTheme(MoroTheme(accent: .monochrome))
+        #endif
+    }
+
+    private var shouldUseComposeAccountSwitchHarness: Bool {
+        #if DEBUG
+        launchArguments.contains("UITEST_COMPOSE_ACCOUNT_SWITCH")
+        #else
+        false
+        #endif
+    }
+
+    @ViewBuilder private var composeAccountSwitchHarness: some View {
+        #if DEBUG
+        ComposeAccountSwitchingHarnessView().moroTheme(MoroTheme(accent: .monochrome))
         #endif
     }
 
