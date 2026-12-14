@@ -450,6 +450,240 @@ struct PostTextCollapseTests {
         #expect(viewModel.cachedResolvedAccount(for: remoteAccount)?.id == "local-777")
     }
 
+    // MARK: - Regression Tests (#01, #03, #05)
+
+    @Test func equalLengthEditBetweenSamplePointsInvalidatesCollapsedPreviewCache() {
+        let measurer = PostTextCollapseMeasurer()
+        let repeated = String(repeating: "这是活动的详细安排。", count: 50)
+        let htmlMonday = "<p>活动时间改到周一，欢迎大家参加。\(repeated)</p>"
+        let htmlTuesday = "<p>活动时间改到周二，欢迎大家参加。\(repeated)</p>"
+        #expect(htmlMonday.utf16.count == htmlTuesday.utf16.count)
+
+        let parsedMonday = ContentParser.parseToElementsWithFingerprint(html: htmlMonday, options: .statusBody)
+        let parsedTuesday = ContentParser.parseToElementsWithFingerprint(html: htmlTuesday, options: .statusBody)
+        #expect(parsedMonday.fingerprint != parsedTuesday.fingerprint)
+        #expect(
+            PostTextCollapseMeasurer.fastContentKey(rowID: "123", html: htmlMonday)
+                != PostTextCollapseMeasurer.fastContentKey(rowID: "123", html: htmlTuesday)
+        )
+
+        let first = measurer.measure(
+            elements: parsedMonday.elements,
+            contentKey: parsedMonday.fingerprint,
+            width: 300,
+            font: UIFont.systemFont(ofSize: 16),
+            lineSpacing: 4,
+            emojiSize: 20,
+            showMoreLabel: "显示更多"
+        )
+        let second = measurer.measure(
+            elements: parsedTuesday.elements,
+            contentKey: parsedTuesday.fingerprint,
+            width: 300,
+            font: UIFont.systemFont(ofSize: 16),
+            lineSpacing: 4,
+            emojiSize: 20,
+            showMoreLabel: "显示更多"
+        )
+
+        #expect(first.needsCollapse == true)
+        #expect(second.needsCollapse == true)
+        #expect(first.collapsedElements.plainTextValue.contains("周一"))
+        #expect(second.collapsedElements.plainTextValue.contains("周二"))
+        #expect(!second.collapsedElements.plainTextValue.contains("周一"))
+
+        // Link-only edit with identical visible text must also produce a distinct fingerprint.
+        let htmlLinkA = "<p>查看详情 <a href=\"https://a.example/1\">详情链接</a> \(repeated)</p>"
+        let htmlLinkB = "<p>查看详情 <a href=\"https://b.example/2\">详情链接</a> \(repeated)</p>"
+        let parsedLinkA = ContentParser.parseToElementsWithFingerprint(html: htmlLinkA, options: .statusBody)
+        let parsedLinkB = ContentParser.parseToElementsWithFingerprint(html: htmlLinkB, options: .statusBody)
+        #expect(parsedLinkA.fingerprint != parsedLinkB.fingerprint)
+        let measuredLinkA = measurer.measure(
+            elements: parsedLinkA.elements,
+            contentKey: parsedLinkA.fingerprint,
+            width: 300,
+            font: UIFont.systemFont(ofSize: 16),
+            lineSpacing: 4,
+            emojiSize: 20,
+            showMoreLabel: "显示更多"
+        )
+        let measuredLinkB = measurer.measure(
+            elements: parsedLinkB.elements,
+            contentKey: parsedLinkB.fingerprint,
+            width: 300,
+            font: UIFont.systemFont(ofSize: 16),
+            lineSpacing: 4,
+            emojiSize: 20,
+            showMoreLabel: "显示更多"
+        )
+        let firstURL = measuredLinkA.collapsedElements.compactMap { element -> URL? in
+            if case .link(_, let url) = element { return url }
+            return nil
+        }.first
+        let secondURL = measuredLinkB.collapsedElements.compactMap { element -> URL? in
+            if case .link(_, let url) = element { return url }
+            return nil
+        }.first
+        #expect(firstURL?.absoluteString == "https://a.example/1")
+        #expect(secondURL?.absoluteString == "https://b.example/2")
+    }
+
+    @Test func collapsingNeverPartiallyTruncatesHashtagsOrMentionsAndFallsBackCleanly() {
+        let measurer = PostTextCollapseMeasurer()
+        let tagURL = URL(string: "https://mastodon.social/tags/%E6%88%B7%E5%A4%96%E5%BE%92%E6%AD%A5%E6%97%85%E8%A1%8C")!
+        let englishTagURL = URL(string: "https://mastodon.social/tags/MastodonFederatedTimelineAdventure")!
+        let mentionURL = URL(string: "https://remote.example/@alexander_hamilton")!
+
+        // Sweep widths so the hashtag and mention cross the exact 5-line cut boundary.
+        let mixedElements: [ContentElement] = [
+            .text("第一行内容描述周末行程安排和路线规划。"),
+            .lineBreak,
+            .text("第二行补充装备清单与天气情况说明。"),
+            .lineBreak,
+            .text("第三行提醒大家带好饮用水和防风外套。"),
+            .lineBreak,
+            .text("第四行确认集合地点与大巴发车时间。"),
+            .lineBreak,
+            .text("出发打卡 "),
+            .hashtag(tag: "#户外徒步旅行", url: tagURL),
+            .text(" "),
+            .hashtag(tag: "#MastodonFederatedTimelineAdventure", url: englishTagURL),
+            .text(" 联系 "),
+            .mention(username: "@alexander_hamilton", url: mentionURL),
+            .lineBreak,
+            .text("第六行收尾内容触发折叠。")
+        ]
+
+        for width in stride(from: CGFloat(180), through: CGFloat(340), by: 16) {
+            let result = measurer.measure(
+                elements: mixedElements,
+                contentKey: "tag-boundary-\(Int(width))",
+                width: width,
+                font: UIFont.systemFont(ofSize: 16),
+                lineSpacing: 4,
+                emojiSize: 20,
+                showMoreLabel: "显示更多"
+            )
+            #expect(result.needsCollapse == true)
+            for element in result.collapsedElements {
+                if case .hashtag(let tag, let url) = element {
+                    if url == tagURL {
+                        #expect(tag == "#户外徒步旅行")
+                    } else if url == englishTagURL {
+                        #expect(tag == "#MastodonFederatedTimelineAdventure")
+                    }
+                }
+                if case .mention(let username, let url) = element, url == mentionURL {
+                    #expect(username == "@alexander_hamilton")
+                }
+            }
+        }
+
+        // When the very first element is an indivisible hashtag spanning > 5 lines, rolling back
+        // leaves no inline prefix; measurer must fall back to standalone below-body toggle with
+        // full original elements intact.
+        let giantTag = "#" + String(repeating: "UltraLongFederatedTag", count: 16)
+        let giantTagURL = URL(string: "https://mastodon.social/tags/giant")!
+        let leadingGiantResult = measurer.measure(
+            elements: [.hashtag(tag: giantTag, url: giantTagURL)],
+            contentKey: "leading-giant-tag",
+            width: 220,
+            font: UIFont.systemFont(ofSize: 20),
+            lineSpacing: 4,
+            emojiSize: 24,
+            showMoreLabel: "Show more"
+        )
+        #expect(leadingGiantResult.needsCollapse == true)
+        #expect(leadingGiantResult.placesToggleInline == false)
+        #expect(leadingGiantResult.collapsedLineLimit == 5)
+        #expect(leadingGiantResult.collapsedElements == [.hashtag(tag: giantTag, url: giantTagURL)])
+    }
+
+    @Test func accountLookupAndRemoteResolverStrictlyVerifyCrossInstanceIdentity() async {
+        func makeAccount(id: String, username: String, acct: String, url: String) -> Account {
+            Account(
+                id: id,
+                username: username,
+                acct: acct,
+                displayName: username.capitalized,
+                note: "",
+                avatar: "",
+                avatarStatic: "",
+                header: "",
+                headerStatic: "",
+                followersCount: 0,
+                followingCount: 0,
+                statusesCount: 0,
+                url: url
+            )
+        }
+
+        let aliceWrongDomain = makeAccount(
+            id: "wrong-1",
+            username: "alice",
+            acct: "alice@b.example",
+            url: "https://b.example/@alice"
+        )
+        let aliceCorrectDomain = makeAccount(
+            id: "right-2",
+            username: "alice",
+            acct: "alice@a.example",
+            url: "https://a.example/@alice"
+        )
+        let aliceLocalShort = makeAccount(
+            id: "local-3",
+            username: "alice",
+            acct: "alice",
+            url: "https://a.example/users/alice"
+        )
+
+        // 1. AccountLookupResolver: only wrong-domain candidate -> must return nil (never accounts.first).
+        let unmatchedAPI = MockMastodonAPI()
+        unmatchedAPI.searchHandler = { _, type, resolve, limit, _ in
+            #expect(type == .accounts)
+            #expect(resolve == true)
+            #expect(limit >= 5)
+            return SearchResults(accounts: [aliceWrongDomain], statuses: [], hashtags: [])
+        }
+        let targetQuery = AccountLookupQuery(rawInput: "@alice@a.example")
+        let unmatchedResult = await AccountLookupResolver.resolve(targetQuery, using: unmatchedAPI)
+        #expect(unmatchedResult == nil)
+
+        // 2. AccountLookupResolver: mismatched first, exact match second -> returns second.
+        let secondMatchAPI = MockMastodonAPI()
+        secondMatchAPI.searchHandler = { _, _, _, _, _ in
+            SearchResults(accounts: [aliceWrongDomain, aliceCorrectDomain], statuses: [], hashtags: [])
+        }
+        let matchedSecond = await AccountLookupResolver.resolve(targetQuery, using: secondMatchAPI)
+        #expect(matchedSecond?.id == "right-2")
+
+        // 3. Local short acct matches only when profile URL host matches target domain, and
+        //    /@alice matches /users/alice on the same host.
+        let atURLQuery = AccountLookupQuery(rawInput: "https://a.example/@alice")
+        let usersURLQuery = AccountLookupQuery(rawInput: "https://a.example/users/alice")
+        #expect(atURLQuery.matches(aliceLocalShort) == true)
+        #expect(usersURLQuery.matches(aliceCorrectDomain) == true)
+        #expect(atURLQuery.matches(aliceWrongDomain) == false)
+
+        // 4. RemoteInstanceTimelineViewModel: wrong-domain lookalike must return nil and NOT cache.
+        let remoteAlice = makeAccount(
+            id: "remote-alice",
+            username: "alice",
+            acct: "alice",
+            url: "https://a.example/@alice"
+        )
+        let remoteUnmatchedVM = RemoteInstanceTimelineViewModel(domain: "a.example", apiClient: unmatchedAPI)
+        let remoteUnmatched = await remoteUnmatchedVM.resolveAccount(remoteAlice)
+        #expect(remoteUnmatched == nil)
+        #expect(remoteUnmatchedVM.cachedResolvedAccount(for: remoteAlice) == nil)
+
+        // 5. RemoteInstanceTimelineViewModel: mismatched first, matched second -> returns & caches second.
+        let remoteMatchedVM = RemoteInstanceTimelineViewModel(domain: "a.example", apiClient: secondMatchAPI)
+        let remoteMatched = await remoteMatchedVM.resolveAccount(remoteAlice)
+        #expect(remoteMatched?.id == "right-2")
+        #expect(remoteMatchedVM.cachedResolvedAccount(for: remoteAlice)?.id == "right-2")
+    }
+
     @Test func fastContentKeyDetectsEditsAndBoundedTextKitHandlesVeryLongEssays() {
         let keyA = PostTextCollapseMeasurer.fastContentKey(rowID: "row-1", html: "<p>Hello Mastodon world</p>")
         let keySameLenEdit = PostTextCollapseMeasurer.fastContentKey(rowID: "row-1", html: "<p>Hello Mastodon EARTH</p>")

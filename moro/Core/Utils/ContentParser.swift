@@ -23,6 +23,14 @@ nonisolated enum LinkAction: Equatable {
     }
 }
 
+/// Parsed rich-text elements paired with `ContentParser`'s complete input fingerprint
+/// (covering HTML, mentions, tags, emojis, base URL, and parsing options) so downstream
+/// layout caches can share the exact key without re-hashing or sampling.
+nonisolated struct ParsedContentElements: Equatable {
+    let elements: [ContentElement]
+    let fingerprint: String
+}
+
 /// Content element types for rendering
 nonisolated enum ContentElement: Equatable {
     case text(String)
@@ -290,6 +298,24 @@ nonisolated struct ContentParser {
         contentBaseURL: URL? = nil,
         options: ContentParsingOptions = []
     ) -> [ContentElement] {
+        parseToElementsWithFingerprint(
+            html: html,
+            mentions: mentions,
+            tags: tags,
+            emojis: emojis,
+            contentBaseURL: contentBaseURL,
+            options: options
+        ).elements
+    }
+
+    static func parseToElementsWithFingerprint(
+        html: String,
+        mentions: [Status.Mention]? = nil,
+        tags: [Status.Tag]? = nil,
+        emojis: [Status.Emoji]? = nil,
+        contentBaseURL: URL? = nil,
+        options: ContentParsingOptions = []
+    ) -> ParsedContentElements {
         let cacheKey = cacheKey(
             html: html,
             mentions: mentions,
@@ -298,8 +324,9 @@ nonisolated struct ContentParser {
             contentBaseURL: contentBaseURL,
             options: options
         )
+        let fingerprint = cacheKey as String
         if let cached = parseCache.object(forKey: cacheKey) {
-            return cached.elements
+            return ParsedContentElements(elements: cached.elements, fingerprint: fingerprint)
         }
 
         // HTML extraction is document ordered. Only decoded text nodes enter the
@@ -326,7 +353,7 @@ nonisolated struct ContentParser {
             ? separatingMentionsFromFollowingText(hashtagSeparated)
             : hashtagSeparated
         parseCache.setObject(CachedElementsBox(normalized), forKey: cacheKey)
-        return normalized
+        return ParsedContentElements(elements: normalized, fingerprint: fingerprint)
     }
 
     /// Preserve the account presentation fallback for adjacent anchors whose source
@@ -680,7 +707,7 @@ nonisolated struct ContentParser {
             hasher.combine(0)
         }
 
-        return NSString(string: String(hasher.finalize()))
+        return NSString(string: "\(html.utf16.count):\(hasher.finalize())")
     }
     
     /// Clean up elements: merge adjacent texts, remove empty elements

@@ -222,22 +222,14 @@ final class PostTextCollapseMeasurer: @unchecked Sendable {
         cache.removeAllObjects()
     }
 
-    /// O(1) cache fingerprint for post HTML: combines `rowID`, UTF-16 length, and up to 8
-    /// evenly-spaced UTF-16 samples so SwiftUI body evaluations never re-hash multi-KB HTML strings.
+    /// Full-content cache fingerprint for post HTML: hashes the entire HTML string alongside
+    /// `rowID` and UTF-16 length so equal-length edits anywhere in the body never collide.
     static func fastContentKey(rowID: String, html: String) -> String {
-        let utf16 = html.utf16
-        let count = utf16.count
+        let count = html.utf16.count
         guard count > 0 else { return "\(rowID):0" }
-        var sampleHash: UInt64 = 14695981039346656037
-        let sampleCount = min(8, count)
-        let lastIndex = count - 1
-        for i in 0..<sampleCount {
-            let offset = sampleCount == 1 ? 0 : (i * lastIndex) / (sampleCount - 1)
-            let index = utf16.index(utf16.startIndex, offsetBy: offset)
-            sampleHash ^= UInt64(utf16[index])
-            sampleHash &*= 1099511628211
-        }
-        return "\(rowID):\(count):\(String(sampleHash, radix: 36))"
+        var hasher = Hasher()
+        hasher.combine(html)
+        return "\(rowID):\(count):\(hasher.finalize())"
     }
 
     /// Strips trailing line breaks and whitespace-only text runs so an inline trailing action
@@ -414,6 +406,19 @@ final class PostTextCollapseMeasurer: @unchecked Sendable {
             forceTruncate: false
         ) else {
             return .full(elements)
+        }
+
+        // If rolling back an indivisible leading hashtag/mention/emoji left no inline preview,
+        // keep the original elements with a strict line clamp and a standalone toggle below so
+        // the user still sees content, keeps full tap targets, and can expand.
+        if truncated.isEmpty {
+            return PostTextCollapseMeasurement(
+                needsCollapse: true,
+                collapsedElements: elements,
+                collapsedLineLimit: maxLines,
+                collapsedCodeBlockLineLimit: nil,
+                placesToggleInline: false
+            )
         }
 
         return PostTextCollapseMeasurement(
@@ -672,14 +677,24 @@ final class PostTextCollapseMeasurer: @unchecked Sendable {
             return .full(elements)
         }
 
-        // If every element was a single large code block that couldn't fit, keep a clamped code block.
-        if keptElements.isEmpty, case .code(let firstCode) = blocks.first {
-            let allowed = max(1, maxLines - 1)
+        // If trimming left no kept preview (e.g. a leading code block or giant indivisible
+        // hashtag/mention), fall back to a clamped standalone preview with a below-body toggle.
+        if keptElements.isEmpty {
+            if case .code(let firstCode) = blocks.first {
+                let allowed = max(1, maxLines - 1)
+                return PostTextCollapseMeasurement(
+                    needsCollapse: true,
+                    collapsedElements: [.codeBlock(clampCodeLines(firstCode, maxLines: allowed))],
+                    collapsedLineLimit: maxLines,
+                    collapsedCodeBlockLineLimit: allowed,
+                    placesToggleInline: false
+                )
+            }
             return PostTextCollapseMeasurement(
                 needsCollapse: true,
-                collapsedElements: [.codeBlock(clampCodeLines(firstCode, maxLines: allowed))],
+                collapsedElements: elements,
                 collapsedLineLimit: maxLines,
-                collapsedCodeBlockLineLimit: allowed,
+                collapsedCodeBlockLineLimit: nil,
                 placesToggleInline: false
             )
         }
@@ -1003,20 +1018,14 @@ final class PostTextCollapseMeasurer: @unchecked Sendable {
                     if let prefix = sliceString(display, maxUTF16: allowedUTF16) {
                         result.append(.link(text: prefix, url: url))
                     }
-                case .mention(let display, let url):
-                    if let prefix = sliceString(display, maxUTF16: allowedUTF16), prefix.count >= 2 {
-                        result.append(.mention(username: prefix, url: url))
-                    }
-                case .hashtag(let display, let url):
-                    if let prefix = sliceString(display, maxUTF16: allowedUTF16), prefix.count >= 2 {
-                        result.append(.hashtag(tag: prefix, url: url))
-                    }
                 case .inlineCode(let code):
                     if let prefix = sliceString(code, maxUTF16: allowedUTF16) {
                         result.append(.inlineCode(prefix))
                     }
-                case .emoji, .lineBreak, .codeBlock:
-                    // Never partially slice custom emojis or block elements.
+                case .mention, .hashtag, .emoji, .lineBreak, .codeBlock:
+                    // Never partially slice interactive mentions/hashtags (slicing alters their
+                    // tap target name), custom emojis, or block elements; roll back cleanly to
+                    // the start of the element instead.
                     break
                 }
                 break
