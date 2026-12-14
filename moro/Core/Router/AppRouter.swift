@@ -29,6 +29,9 @@ final class AppRouter: ObservableObject {
     /// Returns true when it handled the route; otherwise navigation proceeds as usual.
     var inPlaceRouteHandler: ((Route) -> Bool)?
 
+    private var lastResolvingNavigation: (route: Route, date: Date)?
+    private static let resolvingDuplicateWindow: TimeInterval = 0.8
+
     // Avoid the isolated-deinit back-deployment crash on iOS 26.2 and earlier.
     nonisolated deinit {}
 
@@ -37,12 +40,29 @@ final class AppRouter: ObservableObject {
     func navigate(to route: Route) {
         if case .mediaPreview(let url) = route, let video = RouteMediaPreviewView.videoAttachment(for: url),
            NativeVideoPlayer.present(attachment: video) { return }
+        if isRapidDuplicateResolvingRoute(route) { return }
         if let inPlaceRouteHandler, inPlaceRouteHandler(route) { return }
         if let navigator {
             navigator.navigate(to: route)
             return
         }
         path.append(route)
+    }
+
+    private func isRapidDuplicateResolvingRoute(_ route: Route) -> Bool {
+        switch route {
+        case .accountLookup, .statusLink:
+            let now = Date()
+            if let last = lastResolvingNavigation,
+               last.route == route,
+               now.timeIntervalSince(last.date) < Self.resolvingDuplicateWindow {
+                return true
+            }
+            lastResolvingNavigation = (route, now)
+            return false
+        default:
+            return false
+        }
     }
 
     /// Pop the current view from the navigation stack
@@ -406,6 +426,83 @@ extension View {
     }
 }
 
+/// Parses either an `acct` (`@user@domain` / `user@domain`) or a Mastodon profile URL
+/// (`https://domain/@user` / `https://domain/users/user`) into clean lookup and WebFinger search inputs.
+nonisolated struct AccountLookupQuery: Equatable, Sendable {
+    let rawInput: String
+    /// Normalized `user@domain` suitable for `GET /api/v1/accounts/lookup`, when extractable.
+    let lookupAcct: String?
+    /// Query string passed to `GET /api/v2/search?type=accounts&resolve=true`.
+    let searchQuery: String
+    /// Human-readable label displayed in the navigation bar and syncing overlay.
+    let displayLabel: String
+    let expectedURL: URL?
+
+    init(rawInput: String) {
+        let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.rawInput = trimmed
+
+        if let url = URL(string: trimmed),
+           let scheme = url.scheme?.lowercased(),
+           scheme == "http" || scheme == "https",
+           let host = url.host?.lowercased(),
+           !host.isEmpty {
+            self.expectedURL = url
+            let components = url.pathComponents.filter { $0 != "/" && !$0.isEmpty }
+            if components.count == 1, components[0].hasPrefix("@"), components[0].count > 1 {
+                let rawHandle = String(components[0].dropFirst())
+                let acct = rawHandle.contains("@") ? rawHandle : "\(rawHandle)@\(host)"
+                self.lookupAcct = acct
+                self.searchQuery = trimmed
+                self.displayLabel = "@\(acct)"
+            } else if components.count == 2, components[0].lowercased() == "users", !components[1].isEmpty {
+                let acct = "\(components[1])@\(host)"
+                self.lookupAcct = acct
+                self.searchQuery = trimmed
+                self.displayLabel = "@\(acct)"
+            } else {
+                self.lookupAcct = nil
+                self.searchQuery = trimmed
+                self.displayLabel = host
+            }
+            return
+        }
+
+        self.expectedURL = nil
+        let normalized = trimmed.hasPrefix("@") ? String(trimmed.dropFirst()) : trimmed
+        self.lookupAcct = normalized.isEmpty ? nil : normalized
+        self.searchQuery = normalized.isEmpty ? trimmed : "@\(normalized)"
+        self.displayLabel = normalized.isEmpty ? trimmed : "@\(normalized)"
+    }
+
+    func matches(_ account: Account) -> Bool {
+        if let lookupAcct {
+            let target = lookupAcct.lowercased()
+            let acct = account.acct.lowercased()
+            if acct == target { return true }
+            let parts = target.split(separator: "@")
+            if let username = parts.first.map(String.init),
+               parts.count == 2,
+               acct == username,
+               account.url.flatMap(URL.init(string:))?.host?.lowercased() == String(parts[1]) {
+                return true
+            }
+        }
+        if let expectedURL,
+           let accountURLString = account.url,
+           let accountURL = URL(string: accountURLString) {
+            let lhsHost = expectedURL.host?.lowercased()
+            let rhsHost = accountURL.host?.lowercased()
+            let lhsPath = expectedURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+            let rhsPath = accountURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+            if lhsHost == rhsHost && lhsPath == rhsPath {
+                return true
+            }
+        }
+        return false
+    }
+}
+
 @MainActor
 private struct AccountLookupRouteView: View {
     @Environment(\.appRouter) private var router
@@ -414,6 +511,10 @@ private struct AccountLookupRouteView: View {
 
     @State private var resolvedAccount: Account?
     @State private var lookupFailed = false
+
+    private var query: AccountLookupQuery {
+        AccountLookupQuery(rawInput: acct)
+    }
 
     var body: some View {
         Group {
@@ -425,22 +526,31 @@ private struct AccountLookupRouteView: View {
                     apiClient: apiClient
                 )
             } else if lookupFailed {
-                SearchView(apiClient: apiClient, initialQuery: displayAcct)
+                SearchView(apiClient: apiClient, initialQuery: query.displayLabel)
             } else {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                RemoteSyncPageLoadingView(
+                    title: MoroL10n.RemoteTimeline.syncingAccount,
+                    target: query.displayLabel,
+                    hint: MoroL10n.RemoteTimeline.syncingHint
+                )
             }
         }
-        .navigationTitle(displayAcct)
+        .navigationTitle(query.displayLabel)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: acct) {
             guard resolvedAccount == nil, !lookupFailed else { return }
-            var account = try? await apiClient.lookupAccount(acct: normalizedAcct)
+            let parsed = query
+            var account: Account?
+            if let lookupAcct = parsed.lookupAcct {
+                account = try? await apiClient.lookupAccount(acct: lookupAcct)
+            }
+            guard !Task.isCancelled else { return }
             if account == nil {
                 // `lookup` only knows accounts this server has already seen; a resolving
                 // search fetches a remote account over WebFinger on first contact.
-                account = await resolveViaSearch()
+                account = await resolveViaSearch(parsed)
             }
+            guard !Task.isCancelled else { return }
             guard let account else {
                 lookupFailed = true
                 return
@@ -455,28 +565,12 @@ private struct AccountLookupRouteView: View {
         }
     }
 
-    private var normalizedAcct: String {
-        acct.hasPrefix("@") ? String(acct.dropFirst()) : acct
-    }
-
-    private func resolveViaSearch() async -> Account? {
-        guard let results = try? await apiClient.search(
-            query: "@\(normalizedAcct)", type: .accounts, resolve: true, limit: 5, offset: nil
-        ) else { return nil }
-        let target = normalizedAcct.lowercased()
-        let username = target.split(separator: "@").first.map(String.init) ?? target
-        let domain = target.split(separator: "@").dropFirst().first.map(String.init)
-        return results.accounts.first { account in
-            let acct = account.acct.lowercased()
-            if acct == target { return true }
-            // Local accounts come back without a domain; match them by profile host.
-            guard acct == username, let domain else { return false }
-            return account.url.flatMap(URL.init(string:))?.host?.lowercased() == domain
-        }
-    }
-
-    private var displayAcct: String {
-        normalizedAcct.hasPrefix("@") ? normalizedAcct : "@\(normalizedAcct)"
+    private func resolveViaSearch(_ parsed: AccountLookupQuery) async -> Account? {
+        guard !parsed.searchQuery.isEmpty,
+              let results = try? await apiClient.search(
+                  query: parsed.searchQuery, type: .accounts, resolve: true, limit: 5, offset: nil
+              ) else { return nil }
+        return results.accounts.first { parsed.matches($0) } ?? results.accounts.first
     }
 }
 
@@ -491,13 +585,18 @@ private struct StatusLinkRouteView: View {
             if let resolvedRoute {
                 factory.view(for: resolvedRoute)
             } else {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                RemoteSyncPageLoadingView(
+                    title: MoroL10n.RemoteTimeline.syncingPost,
+                    target: url.host,
+                    hint: MoroL10n.RemoteTimeline.syncingHint
+                )
             }
         }
         .task(id: url) {
             guard resolvedRoute == nil else { return }
-            resolvedRoute = await URLHandler.shared.resolveStatusLink(url, apiClient: factory.apiClient)
+            let route = await URLHandler.shared.resolveStatusLink(url, apiClient: factory.apiClient)
+            guard !Task.isCancelled else { return }
+            resolvedRoute = route
         }
     }
 }
