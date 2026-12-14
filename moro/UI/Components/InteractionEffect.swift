@@ -224,9 +224,11 @@ private struct HeartBloomEffect: View {
     let inactiveIcon: String
     let activeColor: Color
 
+    @State private var isFinished = false
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: false)) { timeline in
-            let elapsed = timeline.date.timeIntervalSince(startedAt)
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: isFinished)) { timeline in
+            let elapsed = isFinished ? preset.effectiveDuration : timeline.date.timeIntervalSince(startedAt)
             let progress = elapsed / preset.effectiveDuration
             let frame = HeartBloomTimeline.frame(at: progress)
 
@@ -249,6 +251,13 @@ private struct HeartBloomEffect: View {
         .frame(width: 40, height: 40)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .task(id: startedAt) {
+            isFinished = false
+            let remaining = max(0, preset.effectiveDuration - Date().timeIntervalSince(startedAt)) + 0.05
+            try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            isFinished = true
+        }
     }
 }
 
@@ -472,9 +481,11 @@ struct SwipeArmedHeartBloom: View {
     let inactiveIcon: String
     let activeColor: Color
 
+    @State private var isFinished = false
+
     var body: some View {
-        TimelineView(.animation) { timeline in
-            let elapsed = timeline.date.timeIntervalSince(startedAt)
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: isFinished)) { timeline in
+            let elapsed = isFinished ? preset.effectiveDuration : timeline.date.timeIntervalSince(startedAt)
             let p = EffectCurve.clamp(elapsed / preset.effectiveDuration)
             let frame = HeartBloomTimeline.frame(at: p)
 
@@ -499,6 +510,13 @@ struct SwipeArmedHeartBloom: View {
         .frame(width: 72, height: 72)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .task(id: startedAt) {
+            isFinished = false
+            let remaining = max(0, preset.effectiveDuration - Date().timeIntervalSince(startedAt)) + 0.05
+            try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            isFinished = true
+        }
     }
 }
 
@@ -509,9 +527,11 @@ struct SwipeArmedBoostOrbit: View {
     let iconName: String
     let activeColor: Color
 
+    @State private var isFinished = false
+
     var body: some View {
-        TimelineView(.animation) { timeline in
-            let elapsed = timeline.date.timeIntervalSince(startedAt)
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: isFinished)) { timeline in
+            let elapsed = isFinished ? BoostOrbitTimeline.duration : timeline.date.timeIntervalSince(startedAt)
             let frame = BoostOrbitTimeline.frame(at: elapsed / BoostOrbitTimeline.duration)
 
             ZStack {
@@ -563,6 +583,13 @@ struct SwipeArmedBoostOrbit: View {
         .frame(width: 72, height: 72)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .task(id: startedAt) {
+            isFinished = false
+            let remaining = max(0, BoostOrbitTimeline.duration - Date().timeIntervalSince(startedAt)) + 0.05
+            try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            isFinished = true
+        }
     }
 }
 
@@ -573,9 +600,11 @@ struct SwipeArmedBookmarkDrop: View {
     let iconName: String
     let activeColor: Color
 
+    @State private var isFinished = false
+
     var body: some View {
-        TimelineView(.animation) { timeline in
-            let elapsed = timeline.date.timeIntervalSince(startedAt)
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: isFinished)) { timeline in
+            let elapsed = isFinished ? BookmarkDropTimeline.duration : timeline.date.timeIntervalSince(startedAt)
             let frame = BookmarkDropTimeline.frame(at: elapsed / BookmarkDropTimeline.duration)
 
             ZStack {
@@ -604,5 +633,12 @@ struct SwipeArmedBookmarkDrop: View {
         .frame(width: 72, height: 72)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .task(id: startedAt) {
+            isFinished = false
+            let remaining = max(0, BookmarkDropTimeline.duration - Date().timeIntervalSince(startedAt)) + 0.05
+            try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            isFinished = true
+        }
     }
 }

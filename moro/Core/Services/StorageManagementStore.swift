@@ -21,8 +21,27 @@ final class StorageManagementStore: ObservableObject {
     static func configureImageCache() {
         SDImageCache.shared.config.maxDiskSize = 256 * 1_024 * 1_024
         SDImageCache.shared.config.maxDiskAge = 7 * 86_400
+        SDImageCache.shared.config.maxMemoryCost = memoryCacheCostLimit(
+            physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory
+        )
+        SDImageCache.shared.config.maxMemoryCount = 240
         SDImageCache.shared.deleteOldFiles { }
         ImageCache.removeLegacyDiskCache()
+    }
+
+    /// Computes a bounded decoded-bitmap RAM cap for `SDImageCache` based on device memory.
+    /// SDWebImage defaults `maxMemoryCost` to `0` (unlimited), which lets long media-heavy
+    /// scroll sessions retain hundreds of megabytes until iOS sends a memory warning or Jetsam kills the app.
+    nonisolated static func memoryCacheCostLimit(physicalMemoryBytes: UInt64) -> UInt {
+        let gib: UInt64 = 1_024 * 1_024 * 1_024
+        switch physicalMemoryBytes {
+        case ..<(3 * gib):
+            return 64 * 1_024 * 1_024
+        case ..<(5 * gib):
+            return 96 * 1_024 * 1_024
+        default:
+            return 128 * 1_024 * 1_024
+        }
     }
 
     func refresh() async {

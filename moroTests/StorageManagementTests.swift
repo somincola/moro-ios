@@ -1,4 +1,5 @@
 import Foundation
+import SDWebImage
 import Testing
 import UIKit
 @testable import moro
@@ -64,5 +65,17 @@ struct StorageManagementTests {
             #expect(await cold.getStatuses(for: account, filter: .home) == nil)
             #expect(await cold.getLastSeenStatuses(for: account, filter: .home) == ["1"])
         }
+    }
+
+    @Test func configureImageCacheSetsBoundedMemoryBudgetByDeviceRAM() {
+        let gib: UInt64 = 1_024 * 1_024 * 1_024
+        #expect(StorageManagementStore.memoryCacheCostLimit(physicalMemoryBytes: 2 * gib) == 64 * 1_024 * 1_024)
+        #expect(StorageManagementStore.memoryCacheCostLimit(physicalMemoryBytes: 4 * gib) == 96 * 1_024 * 1_024)
+        #expect(StorageManagementStore.memoryCacheCostLimit(physicalMemoryBytes: 8 * gib) == 128 * 1_024 * 1_024)
+
+        StorageManagementStore.configureImageCache()
+        #expect(SDImageCache.shared.config.maxMemoryCost > 0)
+        #expect(SDImageCache.shared.config.maxMemoryCost <= 128 * 1_024 * 1_024)
+        #expect(SDImageCache.shared.config.maxMemoryCount == 240)
     }
 }

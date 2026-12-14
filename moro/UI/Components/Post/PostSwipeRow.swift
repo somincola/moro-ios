@@ -201,39 +201,57 @@ struct PostSwipeRow<Content: View, DividerContent: View>: View {
 
     @ViewBuilder
     private var foregroundCard: some View {
-        let cornerShape = UnevenRoundedRectangle(
-            topLeadingRadius: activeTopCornerRadius,
-            bottomLeadingRadius: activeBottomCornerRadius,
-            bottomTrailingRadius: activeBottomCornerRadius,
-            topTrailingRadius: activeTopCornerRadius,
-            style: .continuous
+        let clipShape = PostSwipeCardClipShape(
+            topRadius: activeTopCornerRadius,
+            bottomRadius: activeBottomCornerRadius
         )
-        let ambientShadowOpacity: Double = (colorScheme == .dark ? 0.50 : 0.09) * Double(morphProgress)
-        let dropShadowOpacity: Double = (colorScheme == .dark ? 0.35 : 0.08) * Double(morphProgress)
 
         content()
             .allowsHitTesting(!isDragging)
             .background(rowNeedsTroughBackdrop ? theme.colors.surfaceBase : Color.clear)
-            .clipShape(cornerShape)
+            .clipShape(clipShape)
             .overlay {
                 if isCardVisuallyActive {
-                    cornerShape
-                        .strokeBorder(cardBorderColor, lineWidth: 0.5)
-                        .allowsHitTesting(false)
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: activeTopCornerRadius,
+                        bottomLeadingRadius: activeBottomCornerRadius,
+                        bottomTrailingRadius: activeBottomCornerRadius,
+                        topTrailingRadius: activeTopCornerRadius,
+                        style: .continuous
+                    )
+                    .strokeBorder(cardBorderColor, lineWidth: 0.5)
+                    .allowsHitTesting(false)
                 }
             }
-            .shadow(
-                color: isCardVisuallyActive ? Color.black.opacity(ambientShadowOpacity) : .clear,
-                radius: isCardVisuallyActive ? 10 * morphProgress : 0,
-                x: 0,
-                y: 0
-            )
-            .shadow(
-                color: isCardVisuallyActive ? Color.black.opacity(dropShadowOpacity) : .clear,
-                radius: isCardVisuallyActive ? 5 * morphProgress : 0,
-                x: 0,
-                y: isCardVisuallyActive ? 2.5 * morphProgress : 0
-            )
+            .background {
+                if isCardVisuallyActive {
+                    let ambientShadowOpacity: Double =
+                        (colorScheme == .dark ? 0.50 : 0.09) * Double(morphProgress)
+                    let dropShadowOpacity: Double =
+                        (colorScheme == .dark ? 0.35 : 0.08) * Double(morphProgress)
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: activeTopCornerRadius,
+                        bottomLeadingRadius: activeBottomCornerRadius,
+                        bottomTrailingRadius: activeBottomCornerRadius,
+                        topTrailingRadius: activeTopCornerRadius,
+                        style: .continuous
+                    )
+                    .fill(theme.colors.surfaceBase)
+                    .shadow(
+                        color: Color.black.opacity(ambientShadowOpacity),
+                        radius: 10 * morphProgress,
+                        x: 0,
+                        y: 0
+                    )
+                    .shadow(
+                        color: Color.black.opacity(dropShadowOpacity),
+                        radius: 5 * morphProgress,
+                        x: 0,
+                        y: 2.5 * morphProgress
+                    )
+                    .allowsHitTesting(false)
+                }
+            }
             .offset(x: visualOffset)
     }
 
@@ -812,6 +830,35 @@ private struct ArmedHaloRing: View {
                     ringProgress = 1
                 }
             }
+    }
+}
+
+/// Fast card clip shape that emits a simple bounding rect while idle (avoiding continuous-corner
+/// bezier tessellation on every resting post row) and animates into continuous rounded corners
+/// during swipe elevation and adjacent-row corner morphing without altering `content()` identity.
+private struct PostSwipeCardClipShape: Shape {
+    var topRadius: CGFloat
+    var bottomRadius: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(topRadius, bottomRadius) }
+        set {
+            topRadius = newValue.first
+            bottomRadius = newValue.second
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        guard topRadius > 0.25 || bottomRadius > 0.25 else {
+            return Path(rect)
+        }
+        return UnevenRoundedRectangle(
+            topLeadingRadius: topRadius,
+            bottomLeadingRadius: bottomRadius,
+            bottomTrailingRadius: bottomRadius,
+            topTrailingRadius: topRadius,
+            style: .continuous
+        ).path(in: rect)
     }
 }
 

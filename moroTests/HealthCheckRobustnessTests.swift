@@ -202,6 +202,32 @@ struct StreamWatcherRecoveryTests {
         watcher.ensureConnected(skipBackoff: true)
         #expect(watcher.connectionState == .disconnected)
     }
+
+    @Test func backgroundSuspensionDisconnectsAndBlocksReconnectUntilForegroundResume() {
+        let watcher = StreamWatcher(
+            maxReconnectAttempts: 1,
+            baseReconnectDelay: 5.0,
+            observesNetworkRecovery: false
+        )
+        defer { watcher.stopWatching() }
+
+        watcher.configure(baseURL: URL(string: "https://127.0.0.1")!, accessToken: "token")
+        watcher.watch(streams: [.user])
+        #expect(watcher.connectionState == .connecting)
+
+        watcher.suspendForBackground()
+        #expect(watcher.isSuspendedForBackground == true)
+        #expect(watcher.connectionState == .disconnected)
+
+        // While suspended in the background, network recovery / ensureConnected must stay idle.
+        watcher.ensureConnected(skipBackoff: true)
+        #expect(watcher.connectionState == .disconnected)
+
+        // Foregrounding clears suspension and immediately re-opens the preserved streams.
+        watcher.resumeFromBackground()
+        #expect(watcher.isSuspendedForBackground == false)
+        #expect(watcher.connectionState == .connecting)
+    }
 }
 
 @MainActor
