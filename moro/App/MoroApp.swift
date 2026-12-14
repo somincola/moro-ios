@@ -61,6 +61,8 @@ struct MoroApp: App {
                     composeAccountSwitchHarness.preferredColorScheme(colorScheme)
                 } else if shouldUsePostSwipeHarness {
                     postSwipeHarness.preferredColorScheme(colorScheme)
+                } else if shouldUsePostTextCollapseHarness {
+                    postTextCollapseHarness.preferredColorScheme(colorScheme)
                 } else if shouldUseSharedComposeHarness {
                     sharedComposeHarness.preferredColorScheme(colorScheme)
                 } else if shouldUsePushHarness {
@@ -550,6 +552,22 @@ struct MoroApp: App {
     private var postSwipeHarness: some View {
         #if DEBUG
         PostSwipeHarnessView()
+        #endif
+    }
+
+    private var shouldUsePostTextCollapseHarness: Bool {
+        #if DEBUG
+        launchArguments.contains("UITEST_POST_TEXT_COLLAPSE")
+            || launchEnvironment["UITEST_POST_TEXT_COLLAPSE"] == "1"
+        #else
+        false
+        #endif
+    }
+
+    @ViewBuilder
+    private var postTextCollapseHarness: some View {
+        #if DEBUG
+        PostTextCollapseHarnessView()
         #endif
     }
 

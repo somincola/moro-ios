@@ -24,6 +24,7 @@ struct FavouritesView: View {
     @StateObject private var actionSurface = PostActionSurfaceCenter()
     @StateObject private var postMenuActionCenter: PostMenuActionCenter
     @StateObject private var swipeCoordinator = PostSwipeListCoordinator()
+    @StateObject private var textCollapseCoordinator = PostTextCollapseCoordinator()
     @Environment(\.moroTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.cacheManager) private var cacheManager
@@ -94,8 +95,9 @@ struct FavouritesView: View {
 
     @ViewBuilder
     private var contentList: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
                 if let transientErrorMessage = viewModel.transientErrorMessage {
                     MoroInlineNoticeBanner(
                         message: transientErrorMessage,
@@ -129,6 +131,7 @@ struct FavouritesView: View {
                     } divider: {
                         MoroDivider()
                     }
+                    .id(status.id)
                     .transition(.opacity)
                     .onAppear {
                         if isNearBottom {
@@ -148,9 +151,23 @@ struct FavouritesView: View {
             .animation(reduceMotion ? nil : AnimationTokens.easing.easeOutMD, value: viewModel.transientErrorMessage)
             .moroReadableColumn()
         }
+        .postTextCollapseContainer(
+            coordinator: textCollapseCoordinator,
+            bottomOverlayPadding: 12,
+            onScrollToRow: { rowID in
+                if reduceMotion {
+                    proxy.scrollTo(rowID, anchor: .top)
+                } else {
+                    withAnimation(.easeInOut(duration: 0.44)) {
+                        proxy.scrollTo(rowID, anchor: .top)
+                    }
+                }
+            }
+        )
         .background(theme.colors.surfaceBase)
         .refreshable {
             await viewModel.refresh()
+        }
         }
     }
 

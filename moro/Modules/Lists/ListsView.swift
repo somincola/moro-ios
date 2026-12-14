@@ -1024,7 +1024,9 @@ struct ListTimelineView: View {
     @StateObject private var actionSurface = PostActionSurfaceCenter()
     @StateObject private var postMenuActionCenter: PostMenuActionCenter
     @StateObject private var swipeCoordinator = PostSwipeListCoordinator()
+    @StateObject private var textCollapseCoordinator = PostTextCollapseCoordinator()
     @Environment(\.moroTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.cacheManager) private var cacheManager
     @Environment(\.appRouter) private var router
     @EnvironmentObject private var appState: AppState
@@ -1115,8 +1117,9 @@ struct ListTimelineView: View {
 
     @ViewBuilder
     private var timelineList: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
                 if case .failed = viewModel.refreshState {
                     TimelineCachedContentNotice { Task { await viewModel.refresh() } }
                 }
@@ -1142,6 +1145,7 @@ struct ListTimelineView: View {
                     } divider: {
                         MoroDivider()
                     }
+                    .id(status.id)
                     .onAppear {
                         if isNearBottom {
                             Task { await viewModel.loadMore() }
@@ -1157,8 +1161,22 @@ struct ListTimelineView: View {
             }
             .moroReadableColumn()
         }
+        .postTextCollapseContainer(
+            coordinator: textCollapseCoordinator,
+            bottomOverlayPadding: 12,
+            onScrollToRow: { rowID in
+                if reduceMotion {
+                    proxy.scrollTo(rowID, anchor: .top)
+                } else {
+                    withAnimation(.easeInOut(duration: 0.44)) {
+                        proxy.scrollTo(rowID, anchor: .top)
+                    }
+                }
+            }
+        )
         .refreshable {
             await viewModel.refresh()
+        }
         }
     }
 

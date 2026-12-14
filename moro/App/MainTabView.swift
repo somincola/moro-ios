@@ -296,6 +296,10 @@ struct MainTabView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             syncHomeScreenQuickActions()
+            if newPhase == .background {
+                StreamWatcher.shared.suspendForBackground()
+                return
+            }
             guard newPhase == .active else { return }
             coordinator.noteAppBecameActive()
             consumePendingQuickActionIfNeeded()
@@ -303,8 +307,8 @@ struct MainTabView: View {
             consumePendingSpotlightTargetIfNeeded()
             consumePendingSharedDraftIfNeeded()
             ensureInboxStreamSubscription()
-            // The socket may have died or given up while suspended; don't wait out a backoff.
-            StreamWatcher.shared.ensureConnected(skipBackoff: true)
+            // Reopen the socket immediately on foreground without waiting out a backoff.
+            StreamWatcher.shared.resumeFromBackground()
             Task {
                 async let instanceMetadataRefresh: Void = refreshInstanceMetadataIfNeeded()
                 async let notificationRefresh: Void = notificationUnreadStore.reconcileActiveCount()
@@ -765,7 +769,8 @@ private struct HomeTabRootView: View {
             isActive: coordinator.selectedTab == .home && coordinator.isAtRoot(.home)
                 && coordinator.presentedSheet == nil && coordinator.composeContext == nil
                 && !coordinator.showAddAccountLogin && !coordinator.isDrawerPresented,
-            bottomContentInset: coordinator.tabBarHeight + composeButtonClearance
+            bottomContentInset: coordinator.tabBarHeight + composeButtonClearance,
+            floatingTabBarHeight: coordinator.tabBarHeight
         )
         .environment(\.tabReselection, coordinator.tabReselection)
     }

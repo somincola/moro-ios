@@ -128,6 +128,7 @@ struct ProfileContentStream: View, Equatable {
             } divider: {
                 MoroDivider()
             }
+            .id(status.id)
         }
     }
 

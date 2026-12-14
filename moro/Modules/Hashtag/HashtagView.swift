@@ -23,12 +23,14 @@ struct HashtagView: View {
     @Environment(\.cacheManager) private var cacheManager
     @Environment(\.appRouter) private var router
     @Environment(\.settingsContext) private var settingsContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var appState: AppState
     @StateObject private var topicFollow: TopicFollowModel
     @StateObject private var viewModel: HashtagViewModel
     @StateObject private var interactionService: PostInteractionService
     @StateObject private var actionSurface = PostActionSurfaceCenter()
     @StateObject private var swipeCoordinator = PostSwipeListCoordinator()
+    @StateObject private var textCollapseCoordinator = PostTextCollapseCoordinator()
 
     let hashtag: String
     private let apiClient: MastodonAPI
@@ -50,8 +52,9 @@ struct HashtagView: View {
 
     var body: some View {
         ContentStateContainer(state: contentState) {
-            ScrollView {
-                LazyVStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
                     ForEach(viewModel.statuses.indexed(), id: \.element.id) { index, status in
                         let prefetchWindowSize = 6
                         let isNearBottom = viewModel.statuses.count - index <= 3
@@ -73,6 +76,7 @@ struct HashtagView: View {
                         } divider: {
                             MoroDivider()
                         }
+                        .id(status.id)
                         .onAppear {
                             Task {
                                 if index < prefetchWindowSize {
@@ -97,6 +101,20 @@ struct HashtagView: View {
                     )
                 }
                 .moroReadableColumn()
+            }
+            .postTextCollapseContainer(
+                coordinator: textCollapseCoordinator,
+                bottomOverlayPadding: 12,
+                onScrollToRow: { rowID in
+                    if reduceMotion {
+                        proxy.scrollTo(rowID, anchor: .top)
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.44)) {
+                            proxy.scrollTo(rowID, anchor: .top)
+                        }
+                    }
+                }
+            )
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {

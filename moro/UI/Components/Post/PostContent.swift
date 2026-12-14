@@ -31,6 +31,7 @@ struct PostContent: View {
     var contentLineSpacing: CGFloat = 4 // Line spacing for the body text (timeline density)
     var quoteStyle: QuoteStyle = .flat // Style for quote display
     var isQuoted: Bool = false // Whether this is a quoted/referenced post (for gray styling)
+    var isAvatarHidden: Bool = false
 
     @StateObject private var concealViewModel: ContentConcealViewModel
     @State private var isQuoteNoticeExpanded = false
@@ -55,7 +56,8 @@ struct PostContent: View {
         isFocused: Bool = false,
         contentLineSpacing: CGFloat = 4,
         quoteStyle: QuoteStyle = .flat,
-        isQuoted: Bool = false
+        isQuoted: Bool = false,
+        isAvatarHidden: Bool = false
     ) {
         self.status = status
         self.filterStatus = filterStatus
@@ -72,6 +74,7 @@ struct PostContent: View {
         self.contentLineSpacing = contentLineSpacing
         self.quoteStyle = quoteStyle
         self.isQuoted = isQuoted
+        self.isAvatarHidden = isAvatarHidden
 
         let filterSource = filterStatus ?? status
         _concealViewModel = StateObject(
@@ -92,33 +95,38 @@ struct PostContent: View {
     var body: some View {
         let textColor = isQuoted ? theme.colors.textSecondary : theme.colors.textPrimary
         let bodyFont = theme.postUIFont(sizeAdjustment: isFocused ? 2 : 0)
-        let lineSpacing = contentLineSpacing * bodyFont.pointSize / 16
+        let lineSpacing = theme.postLineSpacing(base: contentLineSpacing, font: bodyFont)
+        let collapseRowID = filterStatus?.id ?? status.id
+        let hasContentWarning = !(status.spoilerText?.isEmpty ?? true)
+        let isEligibleForCollapse = PostTextCollapsePolicy.isEligible(
+            isFocused: isFocused,
+            isQuoted: isQuoted,
+            hasContentWarning: hasContentWarning
+        )
         ContentConcealView(
             viewModel: concealViewModel,
             translatedSpoilerText: translationViewModel.displayedSpoilerText
         ) {
             VStack(alignment: .leading, spacing: theme.spacing.s) {
-                // Text content with clickable links (mentions, hashtags, URLs, emojis).
+                // Text content with clickable links (mentions, hashtags, URLs, emojis)
+                // and automatic 5-line collapse for eligible timeline/comment posts.
                 // When translated, replaces the original body text in-place.
-                LinkedTextView(
+                CollapsiblePostBodyView(
+                    rowID: collapseRowID,
                     html: translationViewModel.displayedContent(for: status),
                     mentions: status.mentions,
                     tags: status.tags,
                     emojis: status.emojis,
-                    parsingOptions: .statusBody,
                     emojiSize: InlineEmojiRendering.size(for: bodyFont),
-                    // Post text is not selectable; "Copy text" in the ⋯ menu copies it.
-                    isSelectable: false,
                     lineSpacing: lineSpacing,
-                    fontOverride: Font(bodyFont),
-                    uiFontOverride: bodyFont,
-                    textColorOverride: textColor,
+                    bodyFont: bodyFont,
+                    textColor: textColor,
+                    isEligibleForCollapse: isEligibleForCollapse,
+                    isAvatarHidden: isAvatarHidden,
                     onMentionTap: onMentionTap,
                     onHashtagTap: onHashtagTap,
                     onLinkTap: onLinkTap
                 )
-                .environment(\.animatesPostEmoji, true)
-                .fixedSize(horizontal: false, vertical: true)
 
                 PostTranslationSection(
                     status: status,

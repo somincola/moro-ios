@@ -14,6 +14,7 @@ struct StatusDetailView: View {
     @Environment(\.moroSceneDescriptor) private var sceneDescriptor
     @Environment(\.appRouter) private var router
     @Environment(\.settingsContext) private var settingsContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var appState: AppState
     @StateObject private var actionSurface = PostActionSurfaceCenter()
     @State private var showingEditHistorySheet = false
@@ -28,6 +29,7 @@ struct StatusDetailView: View {
     let apiClient: MastodonAPI
     @StateObject private var postMenuActionCenter: PostMenuActionCenter
     @StateObject private var swipeCoordinator = PostSwipeListCoordinator()
+    @StateObject private var textCollapseCoordinator = PostTextCollapseCoordinator()
     private let threadCache: ThreadCache
     private let accountCache: AccountCache
     /// Shown in a column next to the timeline rather than as a pushed page: the title and
@@ -402,6 +404,19 @@ struct StatusDetailView: View {
             .moroReadableColumn()
         }
         .scrollPosition(id: $visibleStatusID, anchor: .top)
+        .postTextCollapseContainer(
+            coordinator: textCollapseCoordinator,
+            bottomOverlayPadding: 10,
+            onScrollToRow: { rowID in
+                if reduceMotion {
+                    visibleStatusID = rowID
+                } else {
+                    withAnimation(.easeInOut(duration: 0.44)) {
+                        visibleStatusID = rowID
+                    }
+                }
+            }
+        )
         .modifier(PostEmojiScrollPlayback())
         // Pull for new replies. The loaded thread stays on screen while it reloads, so a
         // failure keeps it and says so instead of falling back to the inline retry row.
@@ -422,10 +437,12 @@ struct StatusDetailView: View {
 
     /// Subtle vertical thread stem connecting ancestor posts into the focused post.
     private func ancestorThreadLine(drawsAbove: Bool, drawsBelow: Bool) -> some View {
-        GeometryReader { proxy in
-            let x = theme.spacing.contentHorizontalInset + 22
+        let readingMetrics = theme.postReadingMetrics
+        return GeometryReader { proxy in
+            let avatarSize = readingMetrics.timelineAvatarSize
+            let x = theme.spacing.contentHorizontalInset + avatarSize / 2
             let avatarTop = theme.spacing.timelineVertical
-            let avatarBottom = avatarTop + 44
+            let avatarBottom = avatarTop + avatarSize
             let strokeColor = theme.colors.textTertiary.opacity(0.32)
 
             Path { path in

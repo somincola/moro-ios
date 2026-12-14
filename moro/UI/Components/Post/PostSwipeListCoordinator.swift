@@ -21,12 +21,14 @@ final class PostSwipeDrawerGate {
     static let shared = PostSwipeDrawerGate()
 
     let drawerDidActivate = PassthroughSubject<Void, Never>()
+    let isActiveSubject = CurrentValueSubject<Bool, Never>(false)
 
     private(set) var isDrawerActive: Bool = false
 
     func setDrawerActive(_ active: Bool) {
         guard isDrawerActive != active else { return }
         isDrawerActive = active
+        isActiveSubject.send(active)
         if active {
             drawerDidActivate.send()
         }
