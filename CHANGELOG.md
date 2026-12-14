@@ -10,6 +10,20 @@ Source history in this repository begins with the 1.0.2 commercial baseline. Ver
 
 [Latest release / 最新版本](https://github.com/somincola/moro-ios/releases/latest) · [All releases / 全部 Releases](https://github.com/somincola/moro-ios/releases) · [App Store](https://apps.apple.com/app/id6776115614)
 
+## 1.10.0
+
+App Store build / 构建号：**62**。
+
+[Release](https://github.com/somincola/moro-ios/releases/tag/v1.10.0) · [Source / 源码](https://github.com/somincola/moro-ios/tree/v1.10.0)
+
+### 中文
+
+发帖切号、滑动手势、长文折叠与七档字号。
+
+### English
+
+Per-post account switch, swipe gestures, long-post collapse, and 7 text sizes.
+
 ## 1.9.4
 
 App Store build / 构建号：**61**。
