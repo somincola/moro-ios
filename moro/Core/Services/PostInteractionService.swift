@@ -16,14 +16,20 @@ final class PostInteractionService: ObservableObject {
     // Avoid synthesized isolated teardown on the iOS 26.0–26.2 concurrency runtime.
     nonisolated deinit {}
 
-    /// Current action being performed (for preventing duplicate actions)
-    @Published var isPerformingAction: (action: PostAction, statusID: String)?
-    
+    private struct InFlightEntry {
+        let action: PostAction
+        let token: UUID
+    }
+
+    /// Per-canonical-status-ID in-flight operations. Different posts execute concurrently while
+    /// repeated taps/swipes on the same canonical post (or its reblog wrapper) stay serialized.
+    private var inFlightActions: [String: InFlightEntry] = [:]
+
     /// Active alert to show
     @Published var activeAlert: InteractionAlert?
     
     /// Types of post actions
-    enum PostAction {
+    enum PostAction: Equatable {
         case favourite
         case unfavourite
         case boost
@@ -52,167 +58,304 @@ final class PostInteractionService: ObservableObject {
         self.apiClient = apiClient
         self.feedCoordinator = feedCoordinator ?? FeedCoordinator.shared
     }
+
+    /// Returns whether the canonical post (`status.displayStatus.id`) currently has an in-flight
+    /// like/boost/bookmark mutation.
+    func isPerformingAction(for statusID: String) -> Bool {
+        inFlightActions[statusID] != nil
+    }
+
+    func inFlightAction(for statusID: String) -> PostAction? {
+        inFlightActions[statusID]?.action
+    }
     
-    // MARK: - Public API
-    
-    /// Handle favourite/unfavourite action
-    func toggleFavourite(_ status: Status) async {
-        guard isPerformingAction == nil else { return }
-        
+    // MARK: - Synchronous Dispatch API (Immediate Acceptance Check)
+
+    /// Synchronously claims the per-post lock, publishes the optimistic update, and schedules
+    /// the network call. Returns `false` if this canonical post already has a mutation in flight.
+    @discardableResult
+    func beginToggleFavourite(_ status: Status) -> Bool {
+        guard let claim = claimToggleFavourite(status) else { return false }
+        Task { @MainActor [weak self] in
+            await self?.executeToggleFavourite(claim)
+        }
+        return true
+    }
+
+    /// Synchronously validates and starts boost/unboost. Confirmation dialogs do not hold the
+    /// per-post lock until the user confirms.
+    @discardableResult
+    func beginToggleBoost(_ status: Status, askFirst: Bool? = nil) -> Bool {
         let targetStatus = status.displayStatus
         let targetStatusID = targetStatus.id
-        let isCurrentlyFavourited = targetStatus.favourited
-        let expectedCount = isCurrentlyFavourited
-            ? max(0, targetStatus.favouritesCount - 1)
-            : targetStatus.favouritesCount + 1
-        
-        // Optimistic update
-        let optimisticStatus = status.updating(
-            favouritesCount: expectedCount,
-            favourited: !isCurrentlyFavourited
-        )
-        
-        // Set performing action
-        isPerformingAction = (isCurrentlyFavourited ? .unfavourite : .favourite, targetStatusID)
-        
-        // Publish optimistic update
-        feedCoordinator.publishUpdate(.post(optimisticStatus))
-        
-        // Perform API call
-        do {
-            let result = try await (isCurrentlyFavourited
-                ? apiClient.unfavouriteStatus(id: targetStatusID)
-                : apiClient.favouriteStatus(id: targetStatusID))
-            
-            // Publish real update
-            feedCoordinator.publishUpdate(
-                .post(
-                    normalizedFavouriteResult(
-                        result,
-                        originalCount: targetStatus.favouritesCount,
-                        expectedCount: expectedCount,
-                        shouldBeFavourited: !isCurrentlyFavourited
-                    )
-                )
-            )
-        } catch {
-            // Rollback on error
-            feedCoordinator.publishUpdate(.post(status))
-            AppFeedbackCenter.shared.showError(MoroL10n.StatusAction.failureToastLike)
-            AppLogger.error("Failed to toggle favourite: \(error)")
+        guard inFlightActions[targetStatusID] == nil else { return false }
+
+        let shouldAskFirst = askFirst ?? AppSettings.shared.askBeforeBoostingAPost
+        if shouldAskFirst && !targetStatus.reblogged {
+            presentBoostConfirmation(for: status)
+            return true
         }
-        
-        // Clear performing action
-        isPerformingAction = nil
+
+        guard let claim = claimToggleBoost(status) else { return false }
+        Task { @MainActor [weak self] in
+            await self?.executeToggleBoost(claim)
+        }
+        return true
+    }
+
+    /// Synchronously claims the per-post lock, publishes the optimistic bookmark update, and
+    /// schedules the network call.
+    @discardableResult
+    func beginToggleBookmark(_ status: Status) -> Bool {
+        guard let claim = claimToggleBookmark(status) else { return false }
+        Task { @MainActor [weak self] in
+            await self?.executeToggleBookmark(claim)
+        }
+        return true
+    }
+
+    // MARK: - Async Public API
+    
+    /// Handle favourite/unfavourite action
+    @discardableResult
+    func toggleFavourite(_ status: Status) async -> Bool {
+        guard let claim = claimToggleFavourite(status) else { return false }
+        await executeToggleFavourite(claim)
+        return true
     }
     
     /// Handle boost/unboost action
-    func toggleBoost(_ status: Status, askFirst: Bool? = nil) async {
-        guard isPerformingAction == nil else { return }
-        
+    @discardableResult
+    func toggleBoost(_ status: Status, askFirst: Bool? = nil) async -> Bool {
         let targetStatus = status.displayStatus
         let targetStatusID = targetStatus.id
-        let isCurrentlyBoosted = targetStatus.reblogged
-        let expectedCount = isCurrentlyBoosted
-            ? max(0, targetStatus.reblogsCount - 1)
-            : targetStatus.reblogsCount + 1
+        guard inFlightActions[targetStatusID] == nil else { return false }
         
         // Determine if we should ask first:
         // 1. If askFirst is explicitly provided, use it
         // 2. Otherwise, check AppSettings
         let shouldAskFirst = askFirst ?? AppSettings.shared.askBeforeBoostingAPost
         
-        // If asking first and not currently boosted, show confirmation
-        if shouldAskFirst && !isCurrentlyBoosted {
-            activeAlert = .confirmBoost { [weak self] confirmed in
-                guard confirmed else { return }
-                Task { @MainActor in
-                    await self?.toggleBoost(status, askFirst: false)
-                }
-            }
-            return
+        // If asking first and not currently boosted, show confirmation without holding the lock
+        // until the user actually confirms.
+        if shouldAskFirst && !targetStatus.reblogged {
+            presentBoostConfirmation(for: status)
+            return true
         }
         
-        // Optimistic update
+        guard let claim = claimToggleBoost(status) else { return false }
+        await executeToggleBoost(claim)
+        return true
+    }
+    
+    /// Handle bookmark/unbookmark action
+    @discardableResult
+    func toggleBookmark(_ status: Status) async -> Bool {
+        guard let claim = claimToggleBookmark(status) else { return false }
+        await executeToggleBookmark(claim)
+        return true
+    }
+    
+    /// Clear any pending actions (e.g., on view appear)
+    func clearPendingActions() {
+        inFlightActions.removeAll()
+        activeAlert = nil
+    }
+
+    // MARK: - Claim & Execution Helpers
+
+    private struct FavouriteClaim {
+        let originalStatus: Status
+        let targetStatusID: String
+        let isCurrentlyFavourited: Bool
+        let originalCount: Int
+        let expectedCount: Int
+        let token: UUID
+    }
+
+    private struct BoostClaim {
+        let originalStatus: Status
+        let targetStatusID: String
+        let isCurrentlyBoosted: Bool
+        let originalCount: Int
+        let expectedCount: Int
+        let token: UUID
+    }
+
+    private struct BookmarkClaim {
+        let originalStatus: Status
+        let targetStatusID: String
+        let isCurrentlyBookmarked: Bool
+        let token: UUID
+    }
+
+    private func claimToggleFavourite(_ status: Status) -> FavouriteClaim? {
+        let targetStatus = status.displayStatus
+        let targetStatusID = targetStatus.id
+        guard inFlightActions[targetStatusID] == nil else { return nil }
+
+        let isCurrentlyFavourited = targetStatus.favourited
+        let expectedCount = isCurrentlyFavourited
+            ? max(0, targetStatus.favouritesCount - 1)
+            : targetStatus.favouritesCount + 1
+        let token = UUID()
+        inFlightActions[targetStatusID] = InFlightEntry(
+            action: isCurrentlyFavourited ? .unfavourite : .favourite,
+            token: token
+        )
+
+        let optimisticStatus = status.updating(
+            favouritesCount: expectedCount,
+            favourited: !isCurrentlyFavourited
+        )
+        feedCoordinator.publishUpdate(.post(optimisticStatus))
+
+        return FavouriteClaim(
+            originalStatus: status,
+            targetStatusID: targetStatusID,
+            isCurrentlyFavourited: isCurrentlyFavourited,
+            originalCount: targetStatus.favouritesCount,
+            expectedCount: expectedCount,
+            token: token
+        )
+    }
+
+    private func executeToggleFavourite(_ claim: FavouriteClaim) async {
+        defer { releaseInFlight(statusID: claim.targetStatusID, token: claim.token) }
+
+        do {
+            let result = try await (claim.isCurrentlyFavourited
+                ? apiClient.unfavouriteStatus(id: claim.targetStatusID)
+                : apiClient.favouriteStatus(id: claim.targetStatusID))
+
+            feedCoordinator.publishUpdate(
+                .post(
+                    normalizedFavouriteResult(
+                        result,
+                        originalCount: claim.originalCount,
+                        expectedCount: claim.expectedCount,
+                        shouldBeFavourited: !claim.isCurrentlyFavourited
+                    )
+                )
+            )
+        } catch {
+            feedCoordinator.publishUpdate(.post(claim.originalStatus))
+            AppFeedbackCenter.shared.showError(MoroL10n.StatusAction.failureToastLike)
+            AppLogger.error("Failed to toggle favourite: \(error)")
+        }
+    }
+
+    private func presentBoostConfirmation(for status: Status) {
+        activeAlert = .confirmBoost { [weak self] confirmed in
+            guard confirmed else { return }
+            Task { @MainActor in
+                await self?.toggleBoost(status, askFirst: false)
+            }
+        }
+    }
+
+    private func claimToggleBoost(_ status: Status) -> BoostClaim? {
+        let targetStatus = status.displayStatus
+        let targetStatusID = targetStatus.id
+        guard inFlightActions[targetStatusID] == nil else { return nil }
+
+        let isCurrentlyBoosted = targetStatus.reblogged
+        let expectedCount = isCurrentlyBoosted
+            ? max(0, targetStatus.reblogsCount - 1)
+            : targetStatus.reblogsCount + 1
+        let token = UUID()
+        inFlightActions[targetStatusID] = InFlightEntry(
+            action: isCurrentlyBoosted ? .unboost : .boost,
+            token: token
+        )
+
         let optimisticStatus = status.updating(
             reblogsCount: expectedCount,
             reblogged: !isCurrentlyBoosted
         )
-        
-        // Set performing action
-        isPerformingAction = (isCurrentlyBoosted ? .unboost : .boost, targetStatusID)
-        
-        // Publish optimistic update
         feedCoordinator.publishUpdate(.post(optimisticStatus))
-        
-        // Perform API call
+
+        return BoostClaim(
+            originalStatus: status,
+            targetStatusID: targetStatusID,
+            isCurrentlyBoosted: isCurrentlyBoosted,
+            originalCount: targetStatus.reblogsCount,
+            expectedCount: expectedCount,
+            token: token
+        )
+    }
+
+    private func executeToggleBoost(_ claim: BoostClaim) async {
+        defer { releaseInFlight(statusID: claim.targetStatusID, token: claim.token) }
+
         do {
-            let result = try await (isCurrentlyBoosted
-                ? apiClient.unreblogStatus(id: targetStatusID)
-                : apiClient.reblogStatus(id: targetStatusID))
-            
+            let result = try await (claim.isCurrentlyBoosted
+                ? apiClient.unreblogStatus(id: claim.targetStatusID)
+                : apiClient.reblogStatus(id: claim.targetStatusID))
+
             let canonicalResult = result.displayStatus
             feedCoordinator.publishUpdate(
                 .post(
                     normalizedBoostResult(
                         canonicalResult,
-                        originalCount: targetStatus.reblogsCount,
-                        expectedCount: expectedCount,
-                        shouldBeReblogged: !isCurrentlyBoosted
+                        originalCount: claim.originalCount,
+                        expectedCount: claim.expectedCount,
+                        shouldBeReblogged: !claim.isCurrentlyBoosted
                     )
                 )
             )
         } catch {
-            // Rollback on error
-            feedCoordinator.publishUpdate(.post(status))
+            feedCoordinator.publishUpdate(.post(claim.originalStatus))
             AppFeedbackCenter.shared.showError(MoroL10n.StatusAction.failureToastRepost)
             AppLogger.error("Failed to toggle boost: \(error)")
         }
-        
-        // Clear performing action
-        isPerformingAction = nil
     }
-    
-    /// Handle bookmark/unbookmark action
-    func toggleBookmark(_ status: Status) async {
-        guard isPerformingAction == nil else { return }
-        
+
+    private func claimToggleBookmark(_ status: Status) -> BookmarkClaim? {
         let targetStatus = status.displayStatus
         let targetStatusID = targetStatus.id
+        guard inFlightActions[targetStatusID] == nil else { return nil }
+
         let isCurrentlyBookmarked = targetStatus.bookmarked
-        
-        // Optimistic update
+        let token = UUID()
+        inFlightActions[targetStatusID] = InFlightEntry(
+            action: isCurrentlyBookmarked ? .unbookmark : .bookmark,
+            token: token
+        )
+
         let optimisticStatus = status.updating(bookmarked: !isCurrentlyBookmarked)
-        
-        // Set performing action
-        isPerformingAction = (isCurrentlyBookmarked ? .unbookmark : .bookmark, targetStatusID)
-        
-        // Publish optimistic update
         feedCoordinator.publishUpdate(.post(optimisticStatus))
-        
-        // Perform API call
+
+        return BookmarkClaim(
+            originalStatus: status,
+            targetStatusID: targetStatusID,
+            isCurrentlyBookmarked: isCurrentlyBookmarked,
+            token: token
+        )
+    }
+
+    private func executeToggleBookmark(_ claim: BookmarkClaim) async {
+        defer { releaseInFlight(statusID: claim.targetStatusID, token: claim.token) }
+
         do {
-            let result = try await (isCurrentlyBookmarked
-                ? apiClient.unbookmarkStatus(id: targetStatusID)
-                : apiClient.bookmarkStatus(id: targetStatusID))
-            
-            // Publish real update
-            feedCoordinator.publishUpdate(.post(result.displayStatus.updating(bookmarked: !isCurrentlyBookmarked)))
+            let result = try await (claim.isCurrentlyBookmarked
+                ? apiClient.unbookmarkStatus(id: claim.targetStatusID)
+                : apiClient.bookmarkStatus(id: claim.targetStatusID))
+
+            feedCoordinator.publishUpdate(
+                .post(result.displayStatus.updating(bookmarked: !claim.isCurrentlyBookmarked))
+            )
         } catch {
-            // Rollback on error
-            feedCoordinator.publishUpdate(.post(status))
+            feedCoordinator.publishUpdate(.post(claim.originalStatus))
             AppFeedbackCenter.shared.showError(MoroL10n.StatusAction.failureToastBookmark)
             AppLogger.error("Failed to toggle bookmark: \(error)")
         }
-        
-        // Clear performing action
-        isPerformingAction = nil
     }
-    
-    /// Clear any pending actions (e.g., on view appear)
-    func clearPendingActions() {
-        isPerformingAction = nil
-        activeAlert = nil
+
+    private func releaseInFlight(statusID: String, token: UUID) {
+        if inFlightActions[statusID]?.token == token {
+            inFlightActions.removeValue(forKey: statusID)
+        }
     }
 
     private func normalizedFavouriteResult(

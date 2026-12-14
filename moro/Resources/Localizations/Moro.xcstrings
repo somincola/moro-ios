@@ -107234,6 +107234,65 @@
         }
       }
     },
+    "postSwipe.boostDirectHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wischen teilt Beiträge sofort, auch wenn „Vor dem Teilen von Beiträgen fragen“ aktiviert ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swiping to boost posts immediately, even when “Ask before boosting posts” is on."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deslizar impulsa las publicaciones de inmediato, incluso con «Preguntar antes de impulsar publicaciones» activado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le balayage booste immédiatement les messages, même lorsque « Demander avant de booster des messages » est activé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scorrere condivide subito i post, anche quando «Chiedi prima di condividere i post» è attivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「ブーストする前に確認」がオンでも、スワイプするとすぐにブーストされます。"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deslizar partilha as publicações de imediato, mesmo com «Perguntar antes de partilhar publicações» ativado."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滑动将直接转发，即使已开启「转发时询问」。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滑動將直接轉發，即使已開啟「轉發時詢問」。"
+          }
+        }
+      }
+    },
     "postSwipe.settingsFooter" : {
       "extractionState" : "manual",
       "localizations" : {

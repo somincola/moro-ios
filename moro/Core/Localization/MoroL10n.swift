@@ -64,6 +64,7 @@ public enum MoroL10n {
         public static var swipeLeft: String { text("postSwipe.swipeLeft") }
         public static var actionNone: String { text("postSwipe.action.none") }
         public static var settingsFooter: String { text("postSwipe.settingsFooter") }
+        public static var boostDirectHint: String { text("postSwipe.boostDirectHint") }
     }
     private static let tableName = "Moro"
     private static let moduleBundle = Bundle.module

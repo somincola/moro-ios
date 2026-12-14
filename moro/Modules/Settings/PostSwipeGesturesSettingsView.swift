@@ -46,7 +46,13 @@ struct PostSwipeGesturesSettingsView: View {
                     editingDirection = .left
                 }
             } footer: {
-                Text(MoroL10n.PostSwipe.settingsFooter)
+                let usesBoost = settings.postSwipeRightAction == .boost
+                    || settings.postSwipeLeftAction == .boost
+                Text(
+                    usesBoost
+                        ? "\(MoroL10n.PostSwipe.settingsFooter)\n\n\(MoroL10n.PostSwipe.boostDirectHint)"
+                        : MoroL10n.PostSwipe.settingsFooter
+                )
             }
         }
         .moroSettingsListChrome()

@@ -26,7 +26,7 @@ struct PostInteractionHandlers {
     }
 
     func handleLike(_ status: Status) {
-        Task { await interactionService.toggleFavourite(status) }
+        _ = interactionService.beginToggleFavourite(status)
     }
 
     func handleBoost(_ status: Status) {
@@ -34,17 +34,17 @@ struct PostInteractionHandlers {
             for: status,
             currentUserID: currentUserID
         ) {
-            Task { await interactionService.toggleBoost(status) }
+            _ = interactionService.beginToggleBoost(status)
         }
     }
 
     func handleDirectBoost(_ status: Status) {
         guard status.allowsReblogAction else { return }
-        Task { await interactionService.toggleBoost(status, askFirst: false) }
+        _ = interactionService.beginToggleBoost(status, askFirst: false)
     }
 
     func handleBookmark(_ status: Status) {
-        Task { await interactionService.toggleBookmark(status) }
+        _ = interactionService.beginToggleBookmark(status)
     }
 
     func handleReply(_ status: Status) {
@@ -145,6 +145,9 @@ struct PostInteractionHandlers {
             onDeleteAndRedraft: { actionSurface.requestDeleteAndRedraft(status) },
             onDelete: { handleDelete(status) },
             onTap: navHandlers.onTapDetail,
+            isStatusInteractionInFlight: {
+                interactionService.isPerformingAction(for: status.displayStatus.id)
+            },
             isOwnPost: PostMoreMenuPolicy.isOwnPost(
                 status, currentUserID: currentUserID
             ),
