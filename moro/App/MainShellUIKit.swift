@@ -744,6 +744,7 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
                     self?.routeView(route, router) ?? AnyView(EmptyView())
                 },
                 theme: appliedTheme,
+                drawerGate: coordinator.drawerGate,
                 showsNavigationBarAtRoot: showsNavigationBarAtRoot(for: tab),
                 onRootStateChanged: { [weak self] isAtRoot in
                     guard let self else { return }
@@ -824,20 +825,24 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
 
         private var contentRootView: AnyView
         private var appliedTheme: MoroTheme
+        private let drawerGate: PostSwipeDrawerGate
 
         init(
             rootView: AnyView,
             sceneDescriptor: MoroSceneDescriptor,
-            theme: MoroTheme
+            theme: MoroTheme,
+            drawerGate: PostSwipeDrawerGate
         ) {
             self.contentRootView = rootView
             self.sceneDescriptor = sceneDescriptor
             self.appliedTheme = theme
+            self.drawerGate = drawerGate
             super.init(
                 rootView: Self.hostedRootView(
                     rootView,
                     sceneDescriptor: sceneDescriptor,
-                    theme: theme
+                    theme: theme,
+                    drawerGate: drawerGate
                 )
             )
         }
@@ -854,7 +859,12 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
 
         func updateContent(_ content: AnyView) {
             contentRootView = content
-            rootView = Self.hostedRootView(content, sceneDescriptor: sceneDescriptor, theme: appliedTheme)
+            rootView = Self.hostedRootView(
+                content,
+                sceneDescriptor: sceneDescriptor,
+                theme: appliedTheme,
+                drawerGate: drawerGate
+            )
         }
 
         func apply(theme: MoroTheme) {
@@ -870,7 +880,8 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
                 rootView = Self.hostedRootView(
                     contentRootView,
                     sceneDescriptor: sceneDescriptor,
-                    theme: theme
+                    theme: theme,
+                    drawerGate: drawerGate
                 )
             }
             view.backgroundColor = UIColor(sceneDescriptor.canvas.backgroundColor(in: theme))
@@ -879,13 +890,15 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
         private static func hostedRootView(
             _ rootView: AnyView,
             sceneDescriptor: MoroSceneDescriptor,
-            theme: MoroTheme
+            theme: MoroTheme,
+            drawerGate: PostSwipeDrawerGate
         ) -> AnyView {
             AnyView(
                 MoroSceneHost(descriptor: sceneDescriptor) {
                     rootView
                 }
                 .moroTheme(theme)
+                .environment(\.postSwipeDrawerGate, drawerGate)
             )
         }
     }
@@ -903,6 +916,7 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
         private var showsNavigationBarAtRoot: Bool
         private let rootSceneDescriptor: MoroSceneDescriptor
         private var appliedTheme: MoroTheme
+        private let drawerGate: PostSwipeDrawerGate
 
         init(
             tab: MainTab,
@@ -910,6 +924,7 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
             rootView: AnyView,
             routeView: @escaping (Route, AppRouter) -> AnyView,
             theme: MoroTheme,
+            drawerGate: PostSwipeDrawerGate,
             showsNavigationBarAtRoot: Bool,
             onRootStateChanged: @escaping (Bool) -> Void,
             onSceneChanged: @escaping (MoroSceneDescriptor) -> Void
@@ -917,6 +932,7 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
             self.router = router
             self.routeView = routeView
             self.appliedTheme = theme
+            self.drawerGate = drawerGate
             self.onRootStateChanged = onRootStateChanged
             self.onSceneChanged = onSceneChanged
             self.showsNavigationBarAtRoot = showsNavigationBarAtRoot
@@ -925,7 +941,8 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
                 rootViewController: MainShellHostingController(
                     rootView: rootView,
                     sceneDescriptor: tab.rootSceneDescriptor,
-                    theme: theme
+                    theme: theme,
+                    drawerGate: drawerGate
                 )
             )
             self.router.navigator = self
@@ -946,7 +963,8 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
                     MainShellHostingController(
                         rootView: rootView,
                         sceneDescriptor: rootSceneDescriptor,
-                        theme: appliedTheme
+                        theme: appliedTheme,
+                        drawerGate: drawerGate
                     )
                 ],
                 animated: false
@@ -976,7 +994,8 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
             let controller = MainShellHostingController(
                 rootView: routeView(route, router),
                 sceneDescriptor: route.sceneDescriptor,
-                theme: appliedTheme
+                theme: appliedTheme,
+                drawerGate: drawerGate
             )
             pushViewController(controller, animated: true)
         }
@@ -995,7 +1014,8 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
             let controller = MainShellHostingController(
                 rootView: routeView(route, router),
                 sceneDescriptor: route.sceneDescriptor,
-                theme: appliedTheme
+                theme: appliedTheme,
+                drawerGate: drawerGate
             )
             guard viewControllers.count > 1 else {
                 pushViewController(controller, animated: false)
@@ -1019,12 +1039,14 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
                 ?? MainShellHostingController(
                     rootView: AnyView(EmptyView()),
                     sceneDescriptor: rootSceneDescriptor,
-                    theme: appliedTheme
+                    theme: appliedTheme,
+                    drawerGate: drawerGate
                 )
             let controller = MainShellHostingController(
                 rootView: routeView(route, router),
                 sceneDescriptor: route.sceneDescriptor,
-                theme: appliedTheme
+                theme: appliedTheme,
+                drawerGate: drawerGate
             )
             setViewControllers([root, controller], animated: true)
         }

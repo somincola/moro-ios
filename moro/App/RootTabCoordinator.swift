@@ -205,8 +205,12 @@ final class RootTabCoordinator: ObservableObject {
             && drawerDirectionAction == .none
     }
 
+    /// Per-window drawer activity gate owned by this coordinator so multi-window scenes on iPad
+    /// keep their post-swipe and floating collapse-pill state strictly isolated.
+    let drawerGate = PostSwipeDrawerGate()
+
     private func syncDrawerGate() {
-        PostSwipeDrawerGate.shared.setDrawerActive(
+        drawerGate.setDrawerActive(
             isDrawerPresented || drawerInteractiveProgress != nil
         )
     }

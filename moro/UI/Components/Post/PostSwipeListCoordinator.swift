@@ -10,15 +10,13 @@
 import Combine
 import SwiftUI
 
-/// Process-wide drawer activity gate checked synchronously by post swipe recognizers.
-/// Prevents underlying post rows from recognizing swipes while the navigation drawer is
-/// open or interactively dragging, without triggering SwiftUI view-tree rebuilds.
+/// Per-window drawer activity gate checked synchronously by post swipe recognizers and floating
+/// collapse pills. Each `RootTabCoordinator` owns its own instance so opening a drawer or creating
+/// a new window on iPad never affects swipe/collapse behavior in other open windows.
 @MainActor
 final class PostSwipeDrawerGate {
     // Avoid synthesized isolated teardown on the iOS 26.0–26.2 concurrency runtime.
     nonisolated deinit {}
-
-    static let shared = PostSwipeDrawerGate()
 
     let drawerDidActivate = PassthroughSubject<Void, Never>()
     let isActiveSubject = CurrentValueSubject<Bool, Never>(false)
@@ -32,6 +30,17 @@ final class PostSwipeDrawerGate {
         if active {
             drawerDidActivate.send()
         }
+    }
+}
+
+private struct PostSwipeDrawerGateKey: EnvironmentKey {
+    static let defaultValue: PostSwipeDrawerGate? = nil
+}
+
+extension EnvironmentValues {
+    var postSwipeDrawerGate: PostSwipeDrawerGate? {
+        get { self[PostSwipeDrawerGateKey.self] }
+        set { self[PostSwipeDrawerGateKey.self] = newValue }
     }
 }
 

@@ -277,6 +277,7 @@ struct MainTabView: View {
             consumePendingSpotlightTargetIfNeeded()
         }
         .focusedSceneValue(\.moroWindowActions, windowActions)
+        .environment(\.postSwipeDrawerGate, coordinator.drawerGate)
         .task(id: activeSessionID) {
             async let instanceMetadataLoad: Void = refreshInstanceMetadataIfNeeded()
             ensureInboxStreamSubscription()
@@ -296,10 +297,6 @@ struct MainTabView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             syncHomeScreenQuickActions()
-            if newPhase == .background {
-                StreamWatcher.shared.suspendForBackground()
-                return
-            }
             guard newPhase == .active else { return }
             coordinator.noteAppBecameActive()
             consumePendingQuickActionIfNeeded()
@@ -307,8 +304,9 @@ struct MainTabView: View {
             consumePendingSpotlightTargetIfNeeded()
             consumePendingSharedDraftIfNeeded()
             ensureInboxStreamSubscription()
-            // Reopen the socket immediately on foreground without waiting out a backoff.
-            StreamWatcher.shared.resumeFromBackground()
+            // The socket may have died or given up while suspended; app-wide background/foreground
+            // suspension is managed by StreamWatcher itself so multi-window iPad scenes stay isolated.
+            StreamWatcher.shared.ensureConnected(skipBackoff: true)
             Task {
                 async let instanceMetadataRefresh: Void = refreshInstanceMetadataIfNeeded()
                 async let notificationRefresh: Void = notificationUnreadStore.reconcileActiveCount()
@@ -773,6 +771,7 @@ private struct HomeTabRootView: View {
             floatingTabBarHeight: coordinator.tabBarHeight
         )
         .environment(\.tabReselection, coordinator.tabReselection)
+        .environment(\.postSwipeDrawerGate, coordinator.drawerGate)
     }
 
     private var composeButtonClearance: CGFloat {

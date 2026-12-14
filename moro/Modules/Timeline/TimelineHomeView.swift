@@ -29,6 +29,7 @@ struct TimelineHomeView: View {
     /// iPhone Duo: the split panel is open and its controls take over the system bar.
     @Environment(\.threadSplitPanelOwnsBar) var panelOwnsSystemBar
     @Environment(\.threadSplitSelection) var threadSplitSelection
+    @Environment(\.postSwipeDrawerGate) var postSwipeDrawerGate
     @Environment(\.settingsContext) var settingsContext
     @EnvironmentObject var appState: AppState
     @StateObject var actionSurface = PostActionSurfaceCenter()
@@ -808,6 +809,7 @@ struct TimelineHomeView: View {
                             timelineScrollView(viewModel: homeViewModel, timelineType: .home)
                         }
                         .environment(\.threadSplitSelection, threadSplitSelection)
+                        .environment(\.postSwipeDrawerGate, postSwipeDrawerGate)
                     )
                 ),
                 .init(
@@ -818,6 +820,7 @@ struct TimelineHomeView: View {
                             timelineScrollView(viewModel: localViewModel, timelineType: .local)
                         }
                         .environment(\.threadSplitSelection, threadSplitSelection)
+                        .environment(\.postSwipeDrawerGate, postSwipeDrawerGate)
                     )
                 ),
                 .init(
@@ -831,6 +834,7 @@ struct TimelineHomeView: View {
                             )
                         }
                         .environment(\.threadSplitSelection, threadSplitSelection)
+                        .environment(\.postSwipeDrawerGate, postSwipeDrawerGate)
                     )
                 ),
             ]
@@ -848,6 +852,7 @@ struct TimelineHomeView: View {
                             timelineScrollView(viewModel: pageViewModel, timelineType: type)
                         }
                         .environment(\.threadSplitSelection, threadSplitSelection)
+                        .environment(\.postSwipeDrawerGate, postSwipeDrawerGate)
                     )
                 )
             }

@@ -432,7 +432,6 @@ struct PostSwipeGestureTests {
 
     @Test func drawerArbitrationOnlyAllowsHomeRootWhenRightSwipeIsNone() {
         let coordinator = RootTabCoordinator(selectedTab: .home)
-        defer { PostSwipeDrawerGate.shared.setDrawerActive(false) }
 
         // Home root + right swipe = .none -> drawer swipe allowed.
         #expect(coordinator.canOpenDrawerBySwipe(isRTL: false, leftSwipeAction: .like, rightSwipeAction: PostSwipeAction.none) == true)
@@ -450,13 +449,13 @@ struct PostSwipeGestureTests {
         #expect(coordinator.canOpenDrawerBySwipe(isRTL: false, leftSwipeAction: .like, rightSwipeAction: PostSwipeAction.none) == false)
         coordinator.selectTab(.home)
 
-        // Opening drawer activates PostSwipeDrawerGate; closing restores it.
+        // Opening drawer activates this window's own drawerGate; closing restores it.
         coordinator.openDrawer()
-        #expect(PostSwipeDrawerGate.shared.isDrawerActive == true)
+        #expect(coordinator.drawerGate.isDrawerActive == true)
         #expect(coordinator.canOpenDrawerBySwipe(isRTL: false, leftSwipeAction: .like, rightSwipeAction: PostSwipeAction.none) == false)
 
         coordinator.closeDrawer()
-        #expect(PostSwipeDrawerGate.shared.isDrawerActive == false)
+        #expect(coordinator.drawerGate.isDrawerActive == false)
         #expect(coordinator.canOpenDrawerBySwipe(isRTL: false, leftSwipeAction: .like, rightSwipeAction: PostSwipeAction.none) == true)
     }
 
@@ -528,12 +527,166 @@ struct PostSwipeGestureTests {
         #expect(coordinator.visualRowID == nil)
     }
 
-    @Test func rootTabCoordinatorInitResetsStaleDrawerGate() {
-        PostSwipeDrawerGate.shared.setDrawerActive(true)
-        #expect(PostSwipeDrawerGate.shared.isDrawerActive == true)
+    @Test func drawerGateRemainsIsolatedAcrossIndependentWindowCoordinators() {
+        let windowA = RootTabCoordinator(selectedTab: .home)
+        let windowB = RootTabCoordinator(selectedTab: .home)
 
-        _ = RootTabCoordinator(selectedTab: .home)
-        #expect(PostSwipeDrawerGate.shared.isDrawerActive == false)
+        windowA.openDrawer()
+        #expect(windowA.drawerGate.isDrawerActive == true)
+        #expect(windowB.drawerGate.isDrawerActive == false)
+
+        // Creating a third window must never reset Window A's open drawer gate.
+        let windowC = RootTabCoordinator(selectedTab: .home)
+        #expect(windowA.drawerGate.isDrawerActive == true)
+        #expect(windowB.drawerGate.isDrawerActive == false)
+        #expect(windowC.drawerGate.isDrawerActive == false)
+
+        windowA.closeDrawer()
+        #expect(windowA.drawerGate.isDrawerActive == false)
+    }
+
+    @Test func postInteractionServiceAllowsConcurrentDistinctPostsWhileSerializingSameCanonicalPost() async {
+        let mockAPI = MockMastodonAPI()
+        let coordinator = FeedCoordinator()
+        var publishedUpdates: [Status] = []
+        let cancellable = coordinator.updates.sink { update in
+            if case .post(let status) = update {
+                publishedUpdates.append(status)
+            }
+        }
+        defer { cancellable.cancel() }
+
+        let statusA = makeStatus(id: "post-A", favourited: false)
+        let statusB = makeStatus(id: "post-B", favourited: false)
+        let boostWrapperOfA = Status(
+            id: "wrapper-A",
+            content: "",
+            createdAt: statusA.createdAt,
+            account: statusA.account,
+            mediaAttachments: [],
+            favouritesCount: 0,
+            reblogsCount: 0,
+            repliesCount: 0,
+            bookmarked: false,
+            favourited: false,
+            reblogged: false,
+            reblog: Indirect(statusA)
+        )
+
+        var pendingA: CheckedContinuation<Status, Error>?
+        var pendingB: CheckedContinuation<Status, Error>?
+        var calledIDs: [String] = []
+        var aAttempts = 0
+
+        mockAPI.favouriteStatusHandler = { id in
+            calledIDs.append(id)
+            if id == "post-A" {
+                aAttempts += 1
+                if aAttempts == 1 {
+                    return try await withCheckedThrowingContinuation { cont in
+                        pendingA = cont
+                    }
+                }
+                return statusA.updating(favouritesCount: 1, favourited: true)
+            }
+            if id == "post-B" {
+                return try await withCheckedThrowingContinuation { cont in
+                    pendingB = cont
+                }
+            }
+            throw MockMastodonAPI.MockError.forcedFailure
+        }
+
+        let service = PostInteractionService(apiClient: mockAPI, feedCoordinator: coordinator)
+
+        // 1. Start A and hold its network call open.
+        let taskA = Task { await service.toggleFavourite(statusA) }
+        while pendingA == nil { await Task.yield() }
+        #expect(service.isPerformingAction(for: "post-A") == true)
+
+        // 2. Same canonical post (via boost wrapper sharing displayStatus.id == "post-A") is rejected.
+        let duplicateWrapperAccepted = await service.toggleFavourite(boostWrapperOfA)
+        #expect(duplicateWrapperAccepted == false)
+        #expect(calledIDs == ["post-A"])
+
+        // 3. Distinct post B fires concurrently while A is still pending!
+        let taskB = Task { await service.toggleFavourite(statusB) }
+        while pendingB == nil { await Task.yield() }
+        #expect(service.isPerformingAction(for: "post-B") == true)
+        #expect(calledIDs == ["post-A", "post-B"])
+
+        // 4. B finishes successfully BEFORE A, then A fails and rolls back ONLY A.
+        pendingB?.resume(returning: statusB.updating(favouritesCount: 1, favourited: true))
+        let bAccepted = await taskB.value
+        #expect(bAccepted == true)
+        #expect(service.isPerformingAction(for: "post-B") == false)
+
+        pendingA?.resume(throwing: MockMastodonAPI.MockError.forcedFailure)
+        let aAccepted = await taskA.value
+        #expect(aAccepted == true)
+        #expect(service.isPerformingAction(for: "post-A") == false)
+
+        let lastA = publishedUpdates.last { $0.displayStatus.id == "post-A" }
+        let lastB = publishedUpdates.last { $0.displayStatus.id == "post-B" }
+        #expect(lastA?.displayStatus.favourited == false)
+        #expect(lastB?.displayStatus.favourited == true)
+
+        // 5. After A's failure rollback, retrying A succeeds immediately.
+        let retryAccepted = await service.toggleFavourite(statusA)
+        #expect(retryAccepted == true)
+        #expect(publishedUpdates.last { $0.displayStatus.id == "post-A" }?.displayStatus.favourited == true)
+    }
+
+    @Test func boostConfirmationDoesNotLockStatusBeforeConfirmAndLateTaskCannotClearNewerLock() async {
+        let mockAPI = MockMastodonAPI()
+        let coordinator = FeedCoordinator()
+        let status = makeStatus(id: "boost-lock-1", visibility: "public", reblogged: false)
+
+        var firstContinuation: CheckedContinuation<Status, Error>?
+        var secondContinuation: CheckedContinuation<Status, Error>?
+        var callCount = 0
+
+        mockAPI.reblogStatusHandler = { _ in
+            callCount += 1
+            if callCount == 1 {
+                return try await withCheckedThrowingContinuation { cont in
+                    firstContinuation = cont
+                }
+            }
+            return try await withCheckedThrowingContinuation { cont in
+                secondContinuation = cont
+            }
+        }
+
+        let service = PostInteractionService(apiClient: mockAPI, feedCoordinator: coordinator)
+
+        // Confirmation dialog must NOT occupy the per-status lock before user confirms.
+        let presented = await service.toggleBoost(status, askFirst: true)
+        #expect(presented == true)
+        #expect(service.activeAlert != nil)
+        #expect(service.isPerformingAction(for: "boost-lock-1") == false)
+        service.activeAlert = nil
+
+        // Start request #1, call clearPendingActions(), then start request #2 on the same post.
+        // Finishing request #1 later must NOT release request #2's token-protected lock.
+        let firstTask = Task { await service.toggleBoost(status, askFirst: false) }
+        while firstContinuation == nil { await Task.yield() }
+        #expect(service.isPerformingAction(for: "boost-lock-1") == true)
+
+        service.clearPendingActions()
+        #expect(service.isPerformingAction(for: "boost-lock-1") == false)
+
+        let secondTask = Task { await service.toggleBoost(status, askFirst: false) }
+        while secondContinuation == nil { await Task.yield() }
+        #expect(service.isPerformingAction(for: "boost-lock-1") == true)
+
+        firstContinuation?.resume(returning: status.updating(reblogsCount: 1, reblogged: true))
+        _ = await firstTask.value
+        #expect(service.isPerformingAction(for: "boost-lock-1") == true)
+
+        secondContinuation?.resume(returning: status.updating(reblogsCount: 1, reblogged: true))
+        _ = await secondTask.value
+        #expect(service.isPerformingAction(for: "boost-lock-1") == false)
     }
 
     // MARK: - Thread Comment Neighbor Boundaries

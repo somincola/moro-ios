@@ -60,8 +60,8 @@ struct CollapsiblePostBodyView: View {
     @State private var isExpanded = false
     @State private var expansionSubject = CurrentValueSubject<Bool, Never>(false)
 
-    private var parsedElements: [ContentElement] {
-        ContentParser.parseToElements(
+    private var parsedContent: ParsedContentElements {
+        ContentParser.parseToElementsWithFingerprint(
             html: html,
             mentions: mentions,
             tags: tags,
@@ -105,7 +105,8 @@ struct CollapsiblePostBodyView: View {
     }
 
     var body: some View {
-        let elements = parsedElements
+        let parsed = parsedContent
+        let elements = parsed.elements
         let canCollapse = isEligibleForCollapse && !elements.isEmpty
 
         if !canCollapse {
@@ -118,10 +119,9 @@ struct CollapsiblePostBodyView: View {
             )
         } else {
             let showMoreLabel = MoroL10n.Post.showMore
-            let contentKey = PostTextCollapseMeasurer.fastContentKey(rowID: rowID, html: html)
             let measurement = PostTextCollapseMeasurer.shared.measure(
                 elements: elements,
-                contentKey: contentKey,
+                contentKey: parsed.fingerprint,
                 width: estimatedTextWidth,
                 font: bodyFont,
                 lineSpacing: lineSpacing,
@@ -406,9 +406,10 @@ private struct PostFloatingCollapsePill: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.postSwipeDrawerGate) private var drawerGate
 
     @State private var targetRowID: String? = nil
-    @State private var isDrawerActive = PostSwipeDrawerGate.shared.isDrawerActive
+    @State private var isDrawerActive = false
 
     private var visibleTargetID: String? {
         guard isActive, !isDrawerActive else { return nil }
@@ -438,11 +439,17 @@ private struct PostFloatingCollapsePill: View {
             reduceMotion ? nil : .smooth(duration: 0.20),
             value: visibleTargetID
         )
+        .onAppear {
+            isDrawerActive = drawerGate?.isDrawerActive ?? false
+        }
         .onReceive(coordinator.floatingTargetSubject) { nextTarget in
             guard targetRowID != nextTarget else { return }
             targetRowID = nextTarget
         }
-        .onReceive(PostSwipeDrawerGate.shared.isActiveSubject) { active in
+        .onReceive(
+            drawerGate?.isActiveSubject.eraseToAnyPublisher()
+                ?? Empty<Bool, Never>().eraseToAnyPublisher()
+        ) { active in
             guard isDrawerActive != active else { return }
             isDrawerActive = active
         }

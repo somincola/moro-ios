@@ -35,6 +35,7 @@ struct PostSwipeRow<Content: View, DividerContent: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.postActionAnimationSchedule) private var animationSchedule
+    @Environment(\.postSwipeDrawerGate) private var drawerGate
 
     @State private var engine = PostSwipeGestureEngine()
     @State private var visualOffset: CGFloat = 0
@@ -144,6 +145,7 @@ struct PostSwipeRow<Content: View, DividerContent: View>: View {
             PostSwipePanGesture(
                 rowID: rowID,
                 coordinator: coordinator,
+                drawerGate: drawerGate,
                 isRTL: isPhysicalRTL,
                 isEnabled: isSwipeEnabled,
                 reservesLeadingEdgeForSystemPop: reservesLeadingEdgeForSystemPop,
@@ -177,7 +179,10 @@ struct PostSwipeRow<Content: View, DividerContent: View>: View {
             guard cancelledID == rowID else { return }
             resetImmediately()
         }
-        .onReceive(PostSwipeDrawerGate.shared.drawerDidActivate) { _ in
+        .onReceive(
+            drawerGate?.drawerDidActivate.eraseToAnyPublisher()
+                ?? Empty<Void, Never>().eraseToAnyPublisher()
+        ) { _ in
             guard isDragging || isElevated else { return }
             handleGestureCancelled()
         }
@@ -330,10 +335,15 @@ struct PostSwipeRow<Content: View, DividerContent: View>: View {
     private func handleGestureEnded() {
         guard isDragging else { return }
         let outcome = engine.end()
-        let actionCallback = outcome.shouldExecute ? resolvedActiveAction?.execute : nil
+        let isToggleMutation = outcome.action == .like || outcome.action == .boost || outcome.action == .bookmark
+        let isSameStatusBusy = outcome.shouldExecute
+            && isToggleMutation
+            && (actions.isStatusInteractionInFlight?() ?? false)
+        let shouldCommit = outcome.shouldExecute && !isSameStatusBusy
+        let actionCallback = shouldCommit ? resolvedActiveAction?.execute : nil
         isDragging = false
 
-        if outcome.shouldExecute {
+        if shouldCommit {
             // CopyText emits a native `.success` notification haptic in PostMenuActionCenter;
             // skip the generic soft impact to avoid a muddy double buzz.
             if outcome.action != .copyText {
@@ -348,7 +358,7 @@ struct PostSwipeRow<Content: View, DividerContent: View>: View {
         withAnimation(animation) {
             visualOffset = 0
             morphProgress = 0
-            if !outcome.shouldExecute {
+            if !shouldCommit {
                 isArmed = false
             }
         }
@@ -891,6 +901,7 @@ private final class PostSwipeUIPanGestureRecognizer: UIPanGestureRecognizer {
 private struct PostSwipePanGesture: UIGestureRecognizerRepresentable {
     let rowID: String
     let coordinator: PostSwipeListCoordinator
+    let drawerGate: PostSwipeDrawerGate?
     let isRTL: Bool
     let isEnabled: Bool
     let reservesLeadingEdgeForSystemPop: Bool
@@ -905,6 +916,7 @@ private struct PostSwipePanGesture: UIGestureRecognizerRepresentable {
         Coordinator(
             rowID: rowID,
             listCoordinator: coordinator,
+            drawerGate: drawerGate,
             isRTL: isRTL,
             isEnabled: isEnabled,
             reservesLeadingEdgeForSystemPop: reservesLeadingEdgeForSystemPop,
@@ -927,6 +939,7 @@ private struct PostSwipePanGesture: UIGestureRecognizerRepresentable {
         let coord = context.coordinator
         coord.rowID = rowID
         coord.listCoordinator = coordinator
+        coord.drawerGate = drawerGate
         coord.isRTL = isRTL
         coord.isEnabled = isEnabled
         coord.reservesLeadingEdgeForSystemPop = reservesLeadingEdgeForSystemPop
@@ -963,6 +976,7 @@ private struct PostSwipePanGesture: UIGestureRecognizerRepresentable {
 
         var rowID: String
         var listCoordinator: PostSwipeListCoordinator
+        var drawerGate: PostSwipeDrawerGate?
         var isRTL: Bool
         var isEnabled: Bool
         var reservesLeadingEdgeForSystemPop: Bool
@@ -975,6 +989,7 @@ private struct PostSwipePanGesture: UIGestureRecognizerRepresentable {
         init(
             rowID: String,
             listCoordinator: PostSwipeListCoordinator,
+            drawerGate: PostSwipeDrawerGate?,
             isRTL: Bool,
             isEnabled: Bool,
             reservesLeadingEdgeForSystemPop: Bool,
@@ -983,6 +998,7 @@ private struct PostSwipePanGesture: UIGestureRecognizerRepresentable {
         ) {
             self.rowID = rowID
             self.listCoordinator = listCoordinator
+            self.drawerGate = drawerGate
             self.isRTL = isRTL
             self.isEnabled = isEnabled
             self.reservesLeadingEdgeForSystemPop = reservesLeadingEdgeForSystemPop
@@ -1002,7 +1018,7 @@ private struct PostSwipePanGesture: UIGestureRecognizerRepresentable {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             touchStartInWindow = nil
             touchWindowWidth = nil
-            guard isEnabled, !PostSwipeDrawerGate.shared.isDrawerActive else {
+            guard isEnabled, !(drawerGate?.isDrawerActive ?? false) else {
                 return false
             }
             guard leftActionProvider().isEnabled || rightActionProvider().isEnabled else {
@@ -1021,7 +1037,7 @@ private struct PostSwipePanGesture: UIGestureRecognizerRepresentable {
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard isEnabled,
-                !PostSwipeDrawerGate.shared.isDrawerActive,
+                !(drawerGate?.isDrawerActive ?? false),
                 listCoordinator.canBeginSwipe(for: rowID),
                 let pan = gestureRecognizer as? UIPanGestureRecognizer,
                 let view = pan.view
