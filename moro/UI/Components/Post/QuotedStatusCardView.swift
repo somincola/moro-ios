@@ -108,21 +108,39 @@ struct QuotedStatusCardView: View {
             } else if let spoilerText {
                 spoilerNoticeView(spoilerText)
             } else if !attachments.isEmpty {
-                HStack(alignment: .top, spacing: Metrics.mediaTextSpacing) {
-                    quotedMediaThumbnailButton(
-                        attachments: attachments,
-                        size: Metrics.mediaThumbnailSize
-                    )
+                if bodyFont.pointSize >= 22 || dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: Metrics.contentSpacing) {
+                        if !elements.isEmpty {
+                            quotedBodyText(
+                                elements: elements,
+                                bodyFont: bodyFont,
+                                emojiSize: emojiSize
+                            )
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
 
-                    if !elements.isEmpty {
-                        quotedBodyText(
-                            elements: elements,
-                            bodyFont: bodyFont,
-                            emojiSize: emojiSize
+                        quotedMediaThumbnailButton(
+                            attachments: attachments,
+                            size: Metrics.mediaThumbnailSize
                         )
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        Spacer(minLength: 0)
+                    }
+                } else {
+                    HStack(alignment: .top, spacing: Metrics.mediaTextSpacing) {
+                        quotedMediaThumbnailButton(
+                            attachments: attachments,
+                            size: Metrics.mediaThumbnailSize
+                        )
+
+                        if !elements.isEmpty {
+                            quotedBodyText(
+                                elements: elements,
+                                bodyFont: bodyFont,
+                                emojiSize: emojiSize
+                            )
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            Spacer(minLength: 0)
+                        }
                     }
                 }
             } else if !elements.isEmpty {
@@ -133,7 +151,7 @@ struct QuotedStatusCardView: View {
                 )
             } else if quotedDisplayStatus.poll == nil {
                 Text(MoroL10n.Post.noTextContent)
-                    .font(theme.typography.caption)
+                    .font(theme.postReadingMetrics.quoteMetaFont)
                     .foregroundStyle(theme.colors.textTertiary)
             }
 
@@ -179,6 +197,7 @@ struct QuotedStatusCardView: View {
     private var authorHeaderRow: some View {
         let account = quotedDisplayStatus.account
         let handle = account.acct.isEmpty ? account.username : account.acct
+        let metrics = theme.postReadingMetrics
 
         return HStack(alignment: .center, spacing: 6) {
             MoroAvatar(
@@ -186,7 +205,7 @@ struct QuotedStatusCardView: View {
                 staticImageURL: account.avatarURL,
                 initials: account.displayNameInitials,
                 seed: account.placeholderSeed,
-                size: Metrics.avatarSize,
+                size: metrics.quoteAvatarSize,
                 allowsAnimation: false
             )
 
@@ -196,19 +215,21 @@ struct QuotedStatusCardView: View {
                 textColor: theme.colors.textPrimary,
                 lineLimit: 1,
                 fitsInlineWidth: true,
-                truncationMode: .tail
+                truncationMode: .tail,
+                fontOverride: metrics.quoteDisplayNameFont,
+                uiFontOverride: metrics.quoteDisplayNameUIFont
             )
             .layoutPriority(2)
 
             Text("@\(handle)")
-                .font(theme.typography.caption)
+                .font(metrics.quoteMetaFont)
                 .foregroundStyle(theme.colors.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .layoutPriority(1)
 
             Text("· \(DateFormatting.relativeString(for: quotedDisplayStatus.createdAt))")
-                .font(theme.typography.caption)
+                .font(metrics.quoteMetaFont)
                 .foregroundStyle(theme.colors.textTertiary)
                 .lineLimit(1)
                 .fixedSize()
@@ -232,7 +253,7 @@ struct QuotedStatusCardView: View {
             textColor: theme.colors.textPrimary,
             linkColor: theme.colors.contentLink,
             codeBackgroundColor: theme.colors.surfaceSubtle,
-            codeFontSize: max(12, bodyFont.pointSize - 1),
+            codeFontSize: max(10.5, min(bodyFont.pointSize, bodyFont.pointSize - 1)),
             underlinesLinks: false,
             linksAreInteractive: false
         )
@@ -242,7 +263,7 @@ struct QuotedStatusCardView: View {
         InlineEmojiText(runs: runs, emojiSize: emojiSize)
             .font(Font(bodyFont))
             .foregroundStyle(theme.colors.textPrimary)
-            .lineSpacing(2.5)
+            .lineSpacing(theme.postLineSpacing(base: 2.5, font: bodyFont))
             .lineLimit(limit)
             .truncationMode(.tail)
             .multilineTextAlignment(.leading)
@@ -252,15 +273,16 @@ struct QuotedStatusCardView: View {
     }
 
     private func spoilerNoticeView(_ text: String) -> some View {
-        HStack(alignment: .top, spacing: 6) {
+        let metrics = theme.postReadingMetrics
+        return HStack(alignment: .top, spacing: 6) {
             Image(systemName: "exclamationmark.triangle")
-                .moroScaledFont(size: 12, weight: .medium)
+                .font(metrics.contextIconFont)
                 .foregroundStyle(theme.colors.textSecondary)
                 .padding(.top, 2)
                 .accessibilityHidden(true)
 
             Text(text)
-                .font(theme.typography.caption)
+                .font(metrics.quoteMetaFont)
                 .foregroundStyle(theme.colors.textSecondary)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
@@ -392,6 +414,7 @@ struct QuotedStatusCardView: View {
     // MARK: - Poll Hint
 
     private func pollHintRow(_ poll: Status.Poll) -> some View {
+        let metrics = theme.postReadingMetrics
         let optionCount = poll.options.count
         let title = optionCount > 0
             ? MoroL10n.Post.quotePollOptions(optionCount)
@@ -399,9 +422,9 @@ struct QuotedStatusCardView: View {
 
         return HStack(spacing: 4) {
             Image(systemName: "chart.bar.xaxis")
-                .moroScaledFont(size: 11, weight: .medium)
+                .font(metrics.contextIconFont)
             Text(title)
-                .font(theme.typography.caption)
+                .font(metrics.quoteMetaFont)
                 .lineLimit(1)
         }
         .foregroundStyle(theme.colors.textSecondary)

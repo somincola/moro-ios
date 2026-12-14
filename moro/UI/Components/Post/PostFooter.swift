@@ -27,7 +27,7 @@ struct PostFooter: View {
             // Full timestamp (for detail view)
             if showFullTimestamp {
                 Text(fullDateString(from: status.createdAt))
-                    .font(theme.typography.caption)
+                    .font(theme.postReadingMetrics.metadataFont)
                     .foregroundStyle(theme.colors.textSecondary)
             }
 
@@ -75,7 +75,7 @@ struct PostFooter: View {
 
             Spacer()
         }
-        .font(theme.typography.body)
+        .font(theme.postReadingMetrics.handleFont)
         .foregroundStyle(theme.colors.textSecondary)
     }
 

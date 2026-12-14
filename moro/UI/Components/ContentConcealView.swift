@@ -207,12 +207,11 @@ struct ContentConcealView<Content: View>: View {
             : MoroL10n.SensitiveMedia.showFilteredPost
         let titleView = HStack(spacing: 6) {
             Image(systemName: "eye.slash")
-                .moroScaledFont(size: ContentConcealMetrics.filterIconSize, weight: .medium)
+                .font(theme.postReadingMetrics.metadataMediumFont)
                 .foregroundStyle(theme.colors.textSecondary)
                 .accessibilityHidden(true)
             Text(viewModel.filterWarningText ?? MoroL10n.SensitiveMedia.filtered)
-                .font(theme.typography.caption)
-                .fontWeight(.medium)
+                .font(theme.postReadingMetrics.metadataMediumFont)
                 .foregroundStyle(theme.colors.textSecondary)
                 .multilineTextAlignment(.leading)
         }
@@ -358,14 +357,15 @@ struct ContentConcealView<Content: View>: View {
         isRotated: Bool = false,
         isProminent: Bool
     ) -> some View {
-        HStack(spacing: ContentConcealMetrics.capsuleInlineSpacing) {
+        let readingMetrics = theme.postReadingMetrics
+        return HStack(spacing: ContentConcealMetrics.capsuleInlineSpacing) {
             Text(title)
-                .moroScaledFont(size: ContentConcealMetrics.capsuleTextSize, weight: .semibold)
+                .font(readingMetrics.metadataSemiboldFont)
                 .lineLimit(1)
                 .fixedSize()
             if let chevron {
                 Image(systemName: chevron)
-                    .moroScaledFont(size: ContentConcealMetrics.chevronSize, weight: .semibold)
+                    .font(readingMetrics.contextIconFont)
                     .rotationEffect(.degrees(isRotated ? 180 : 0))
             }
         }

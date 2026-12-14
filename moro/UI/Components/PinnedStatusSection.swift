@@ -84,6 +84,7 @@ struct PinnedStatusSection: View {
                         MoroDivider()
                     }
                 }
+                .id(status.id)
                 .transition(.opacity)
             }
 
@@ -133,7 +134,7 @@ struct PinnedStatusSection: View {
 
     private var revealButton: some View {
         VStack(spacing: 0) {
-            MoroDivider(leadingInset: theme.spacing.timelineDividerInset)
+            MoroDivider(leadingInset: theme.postReadingMetrics.timelineDividerInset)
 
             Button {
                 withAnimation(reduceMotion ? nil : AnimationTokens.easing.easeOutMD) {

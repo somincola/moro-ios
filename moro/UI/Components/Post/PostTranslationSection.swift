@@ -304,7 +304,7 @@ struct PostTranslationSection: View {
 
             if let errorMessage = viewModel.errorMessage, !errorMessage.isEmpty {
                 Text(errorMessage)
-                    .font(theme.typography.caption)
+                    .font(theme.postReadingMetrics.metadataFont)
                     .foregroundStyle(theme.colors.textSecondary)
             } else if viewModel.translatedResult == nil,
                 let availabilityReason = viewModel.availabilityReason,
@@ -312,7 +312,7 @@ struct PostTranslationSection: View {
                 availabilityReason == MoroL10n.Translation.unavailableOnInstance
             {
                 Text(availabilityReason)
-                    .font(theme.typography.caption)
+                    .font(theme.postReadingMetrics.metadataFont)
                     .foregroundStyle(theme.colors.textTertiary)
             }
         }
@@ -351,7 +351,7 @@ struct PostTranslationSection: View {
                     .controlSize(.small)
                     .tint(theme.colors.textMuted)
                 Text(MoroL10n.Translation.actionTranslate)
-                    .moroScaledFont(size: 14, weight: .semibold)
+                    .font(theme.postReadingMetrics.secondaryActionFont)
                     .foregroundStyle(theme.colors.textSecondary)
             }
             .padding(.vertical, 6)
@@ -391,7 +391,7 @@ struct PostTranslationSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 showOriginalButton
                 Text(summary)
-                    .font(theme.typography.caption)
+                    .font(theme.postReadingMetrics.metadataFont)
                     .foregroundStyle(theme.colors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -401,11 +401,11 @@ struct PostTranslationSection: View {
                     showOriginalButton
                         .fixedSize()
                     Text("·")
-                        .font(theme.typography.caption)
+                        .font(theme.postReadingMetrics.metadataFont)
                         .foregroundStyle(theme.colors.textTertiary)
                         .accessibilityHidden(true)
                     Text(summary)
-                        .font(theme.typography.caption)
+                        .font(theme.postReadingMetrics.metadataFont)
                         .foregroundStyle(theme.colors.textTertiary)
                         .lineLimit(1)
                         .fixedSize()
@@ -414,7 +414,7 @@ struct PostTranslationSection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     showOriginalButton
                     Text(summary)
-                        .font(theme.typography.caption)
+                        .font(theme.postReadingMetrics.metadataFont)
                         .foregroundStyle(theme.colors.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -428,12 +428,13 @@ struct PostTranslationSection: View {
         foreground: Color,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let actionFont = theme.postReadingMetrics.secondaryActionFont
+        return Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: icon)
-                    .moroScaledFont(size: 14, weight: .semibold)
+                    .font(actionFont)
                 Text(title)
-                    .moroScaledFont(size: 14, weight: .semibold)
+                    .font(actionFont)
             }
             .foregroundStyle(foreground)
             .padding(.vertical, 6)

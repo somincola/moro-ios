@@ -248,10 +248,13 @@ public enum MoroL10n {
         public static var title: String { text("display.title") }
         public static var fontSize: String { text("display.fontSize") }
         public static var fontSizeHint: String { text("display.fontSize.hint") }
+        public static var fontExtraSmall: String { text("display.fontSize.extraSmall") }
         public static var fontSmall: String { text("display.fontSize.small") }
         public static var fontStandard: String { text("display.fontSize.standard") }
         public static var fontLarge: String { text("display.fontSize.large") }
         public static var fontExtraLarge: String { text("display.fontSize.extraLarge") }
+        public static var fontHuge: String { text("display.fontSize.huge") }
+        public static var fontMaximum: String { text("display.fontSize.maximum") }
         public static var themeColor: String { text("display.themeColor") }
         public static var themeColorHint: String { text("display.themeColor.hint") }
         public static var customColor: String { text("display.color.custom") }
@@ -997,6 +1000,8 @@ public enum MoroL10n {
         public static var quoteUnavailableTitle: String { text("post.quoteUnavailable.title") }
         public static var quoteUnavailableMessage: String { text("post.quoteUnavailable.message") }
         public static var noTextContent: String { text("post.noTextContent") }
+        public static var showMore: String { text("post.textCollapse.showMore") }
+        public static var showLess: String { text("post.textCollapse.showLess") }
         public static func openQuotedPost(_ name: String) -> String {
             format("post.openQuotedPost", name)
         }
@@ -2367,6 +2372,9 @@ public enum MoroL10n {
         public static var timelineEmptyTitle: String { text("remoteTimeline.timelineEmptyTitle") }
         public static var timelineEmptyMessage: String { text("remoteTimeline.timelineEmptyMessage") }
         public static var resolveFailed: String { text("remoteTimeline.resolveFailed") }
+        public static var syncingAccount: String { text("remoteTimeline.syncingAccount") }
+        public static var syncingPost: String { text("remoteTimeline.syncingPost") }
+        public static var syncingHint: String { text("remoteTimeline.syncingHint") }
         public static var trendingFallbackNotice: String { text("remoteTimeline.trendingFallbackNotice") }
 
         public static func added(_ domain: String) -> String { format("remoteTimeline.added", domain) }

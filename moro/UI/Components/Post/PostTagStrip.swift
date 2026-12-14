@@ -41,8 +41,7 @@ struct PostTagStrip: View {
                             }
                         } label: {
                             Text("#\(tag.name)")
-                                .font(theme.typography.caption)
-                                .fontWeight(.medium)
+                                .font(theme.postReadingMetrics.metadataMediumFont)
                                 .foregroundStyle(theme.colors.textPrimary)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)

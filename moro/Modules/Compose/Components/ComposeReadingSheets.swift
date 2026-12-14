@@ -45,16 +45,32 @@ struct ComposePreviewSheet: View {
 
     var body: some View {
         let bodyFont = theme.postUIFont()
+        let readingMetrics = theme.postReadingMetrics
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: theme.spacing.m) {
                     if let account {
-                        HStack(spacing: theme.spacing.s) {
-                            MoroAvatar(imageURL: account.avatarURL, initials: account.displayNameInitials, seed: account.placeholderSeed, size: 40)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(account.displayName).font(theme.typography.subtitle)
-                                Text("@\(account.acct)").font(theme.typography.caption)
+                        HStack(spacing: readingMetrics.previewHeaderSpacing) {
+                            MoroAvatar(
+                                imageURL: account.avatarURL,
+                                initials: account.displayNameInitials,
+                                seed: account.placeholderSeed,
+                                size: readingMetrics.previewAvatarSize
+                            )
+                            VStack(alignment: .leading, spacing: readingMetrics.bylineLineSpacing) {
+                                AccountDisplayNameView(
+                                    account: account,
+                                    typography: .bodyStrong,
+                                    textColor: theme.colors.textPrimary,
+                                    lineLimit: 1,
+                                    isPostByline: true,
+                                    fontOverride: readingMetrics.displayNameFont,
+                                    uiFontOverride: readingMetrics.displayNameUIFont
+                                )
+                                Text("@\(account.acct)")
+                                    .font(readingMetrics.handleFont)
                                     .foregroundStyle(theme.colors.textSecondary)
+                                    .moroIdentityHandleLine()
                             }
                         }
                     }
@@ -69,7 +85,7 @@ struct ComposePreviewSheet: View {
                         emojiSize: InlineEmojiRendering.size(for: bodyFont),
                         fontOverride: Font(bodyFont),
                         uiFontOverride: bodyFont,
-                        lineSpacing: 4 * bodyFont.pointSize / 16,
+                        lineSpacing: theme.postLineSpacing(base: 4, font: bodyFont),
                         onLinkTap: { action in
                             switch action {
                             case .link(let url), .mention(_, let url), .hashtag(_, let url): openURL(url)

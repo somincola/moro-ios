@@ -102,7 +102,7 @@ struct ThreadDiscussionRow: View {
                 MoroDivider(
                     leadingInset: showsBranchControl
                         ? theme.spacing.contentHorizontalInset
-                        : theme.spacing.timelineDividerInset,
+                        : theme.postReadingMetrics.timelineDividerInset,
                     trailingInset: theme.spacing.contentHorizontalInset
                 )
             }
@@ -142,7 +142,7 @@ struct ThreadDiscussionRow: View {
                     )
                 } else if !endsGroup {
                     MoroDivider(
-                        leadingInset: theme.spacing.timelineDividerInset,
+                        leadingInset: theme.postReadingMetrics.timelineDividerInset,
                         trailingInset: theme.spacing.contentHorizontalInset
                     )
                 }

@@ -203,8 +203,7 @@ struct LinkPreviewCardView: View {
             // Title
             if !card.title.isEmpty {
                 Text(card.title)
-                    .font(theme.typography.body)
-                    .fontWeight(.semibold)
+                    .font(theme.postReadingMetrics.displayNameFont)
                     .foregroundStyle(theme.colors.textPrimary)
                     .multilineTextAlignment(.leading)
                     .lineLimit(3)  // Limit title to 3 lines
@@ -214,14 +213,14 @@ struct LinkPreviewCardView: View {
             // Description (only for large and noPreviewVisual layouts)
             if case .large = cardLayout, !card.description.isEmpty {
                 Text(card.description)
-                    .font(theme.typography.caption)
+                    .font(theme.postReadingMetrics.metadataFont)
                     .foregroundStyle(theme.colors.textSecondary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             } else if case .noPreviewVisual = cardLayout, !card.description.isEmpty {
                 Text(card.description)
-                    .font(theme.typography.caption)
+                    .font(theme.postReadingMetrics.metadataFont)
                     .foregroundStyle(theme.colors.textSecondary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
@@ -244,8 +243,7 @@ struct LinkPreviewCardView: View {
             // Title only (no description in compact layout)
             if !card.title.isEmpty {
                 Text(card.title)
-                    .font(theme.typography.subtitle)
-                    .fontWeight(.semibold)
+                    .font(theme.postReadingMetrics.displayNameFont)
                     .foregroundStyle(theme.colors.textPrimary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
@@ -261,19 +259,20 @@ struct LinkPreviewCardView: View {
 
     @ViewBuilder
     private var publisherAttributionMolecule: some View {
+        let readingMetrics = theme.postReadingMetrics
         if let providerName = card.providerName, !providerName.isEmpty {
             HStack(spacing: Metrics.providerInlineSpacing) {
                 Text(providerName)
-                    .moroScaledFont(size: Metrics.providerFontSize, weight: .medium)
+                    .font(readingMetrics.metadataMediumFont)
                     .foregroundStyle(theme.colors.textSecondary)
                     .lineLimit(1)
 
                 if let formattedDate = card.formattedPublishedDate {
                     Text("·")
-                        .moroScaledFont(size: Metrics.providerFontSize)
+                        .font(readingMetrics.metadataFont)
                         .foregroundStyle(theme.colors.textSecondary)
                     Text(formattedDate)
-                        .moroScaledFont(size: Metrics.providerFontSize)
+                        .font(readingMetrics.metadataFont)
                         .foregroundStyle(theme.colors.textSecondary)
                         .lineLimit(1)
                 }
@@ -293,6 +292,7 @@ struct LinkPreviewCardView: View {
 
     @ViewBuilder
     private var authorMolecule: some View {
+        let readingMetrics = theme.postReadingMetrics
         HStack(spacing: Metrics.authorRowSpacing) {
             if let author = card.authors?.first, let account = author.account {
                 // Author has a Mastodon account
@@ -301,14 +301,16 @@ struct LinkPreviewCardView: View {
                         imageURL: account.avatarAnimatedURL,
                         staticImageURL: account.avatarURL,
                         initials: account.displayNameInitials, seed: account.placeholderSeed,
-                        size: Metrics.authorAvatarSize
+                        size: readingMetrics.quoteAvatarSize
                     )
 
                     AccountDisplayNameView(
                         account: account,
                         typography: .caption,
                         textColor: theme.colors.textPrimary,
-                        lineLimit: 1
+                        lineLimit: 1,
+                        fontOverride: readingMetrics.metadataFont,
+                        uiFontOverride: readingMetrics.metadataUIFont
                     )
                 }
                 .padding(.horizontal, Metrics.authorChipHorizontalPadding)
@@ -323,19 +325,19 @@ struct LinkPreviewCardView: View {
             {
                 // Author name only (no account)
                 Text(MoroL10n.LinkPreview.byAuthor(authorName))
-                    .font(theme.typography.caption)
+                    .font(readingMetrics.metadataFont)
                     .foregroundStyle(theme.colors.textSecondary)
                     .lineLimit(1)
             } else if let authorName = card.authorName, !authorName.isEmpty {
                 // Fallback to deprecated authorName field
                 Text(MoroL10n.LinkPreview.byAuthor(authorName))
-                    .font(theme.typography.caption)
+                    .font(readingMetrics.metadataFont)
                     .foregroundStyle(theme.colors.textSecondary)
                     .lineLimit(1)
             } else if let host = card.url.host {
                 // Fallback to URL host
                 Text(host)
-                    .font(theme.typography.caption)
+                    .font(readingMetrics.metadataFont)
                     .foregroundStyle(theme.colors.textSecondary)
                     .lineLimit(1)
             }

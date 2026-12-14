@@ -107,7 +107,7 @@ private struct PostSwipeTimelineHarnessView: View {
                                     actions: rowActions
                                 )
                             } divider: {
-                                MoroDivider(leadingInset: theme.spacing.timelineDividerInset, height: 0.5)
+                                MoroDivider(leadingInset: theme.postReadingMetrics.timelineDividerInset, height: 0.5)
                             }
                             .accessibilityIdentifier("swipeHarness.row.\(status.id)")
                         }

@@ -1828,6 +1828,7 @@ private struct ComposeTextViewRepresentable: UIViewRepresentable {
             fontSize = theme.postFontSize
             dynamicType = theme.dynamicTypeSize
             textView.font = theme.postUIFont()
+            textView.invalidateIntrinsicContentSize()
             highlightedRevision = nil
         }
 
