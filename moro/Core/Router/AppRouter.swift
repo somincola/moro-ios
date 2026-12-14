@@ -426,8 +426,9 @@ extension View {
     }
 }
 
-/// Parses either an `acct` (`@user@domain` / `user@domain`) or a Mastodon profile URL
-/// (`https://domain/@user` / `https://domain/users/user`) into clean lookup and WebFinger search inputs.
+/// Parses either an `acct` (`@user@domain` / `user@domain`), a Mastodon profile URL
+/// (`https://domain/@user` / `https://domain/users/user`), or a remote `Account` snapshot
+/// into clean lookup, WebFinger search, and strict identity-verification inputs.
 nonisolated struct AccountLookupQuery: Equatable, Sendable {
     let rawInput: String
     /// Normalized `user@domain` suitable for `GET /api/v1/accounts/lookup`, when extractable.
@@ -442,29 +443,14 @@ nonisolated struct AccountLookupQuery: Equatable, Sendable {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         self.rawInput = trimmed
 
-        if let url = URL(string: trimmed),
-           let scheme = url.scheme?.lowercased(),
-           scheme == "http" || scheme == "https",
+        if let url = Self.validHTTPURL(from: trimmed),
            let host = url.host?.lowercased(),
            !host.isEmpty {
             self.expectedURL = url
-            let components = url.pathComponents.filter { $0 != "/" && !$0.isEmpty }
-            if components.count == 1, components[0].hasPrefix("@"), components[0].count > 1 {
-                let rawHandle = String(components[0].dropFirst())
-                let acct = rawHandle.contains("@") ? rawHandle : "\(rawHandle)@\(host)"
-                self.lookupAcct = acct
-                self.searchQuery = trimmed
-                self.displayLabel = "@\(acct)"
-            } else if components.count == 2, components[0].lowercased() == "users", !components[1].isEmpty {
-                let acct = "\(components[1])@\(host)"
-                self.lookupAcct = acct
-                self.searchQuery = trimmed
-                self.displayLabel = "@\(acct)"
-            } else {
-                self.lookupAcct = nil
-                self.searchQuery = trimmed
-                self.displayLabel = host
-            }
+            let acct = Self.extractAcct(from: url)
+            self.lookupAcct = acct
+            self.searchQuery = trimmed
+            self.displayLabel = acct.map { "@\($0)" } ?? host
             return
         }
 
@@ -475,31 +461,149 @@ nonisolated struct AccountLookupQuery: Equatable, Sendable {
         self.displayLabel = normalized.isEmpty ? trimmed : "@\(normalized)"
     }
 
+    /// Builds a strict matcher for a remote-instance account snapshot, preserving both its
+    /// full federated `acct` (combining local short usernames with `remoteDomain`) and its
+    /// original profile URL so custom-domain WebFinger hosts still verify cleanly.
+    init(remoteAccount: Account, remoteDomain: String) {
+        let trimmedAcct = remoteAccount.acct
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "@"))
+        let trimmedUsername = remoteAccount.username
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "@"))
+        let trimmedDomain = remoteDomain
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let parsedURL = remoteAccount.url.flatMap(Self.validHTTPURL(from:))
+
+        let resolvedAcct: String?
+        if trimmedAcct.contains("@") {
+            resolvedAcct = trimmedAcct
+        } else if !trimmedUsername.isEmpty, !trimmedDomain.isEmpty {
+            resolvedAcct = "\(trimmedUsername)@\(trimmedDomain)"
+        } else if !trimmedAcct.isEmpty, !trimmedDomain.isEmpty {
+            resolvedAcct = "\(trimmedAcct)@\(trimmedDomain)"
+        } else if let parsedURL {
+            resolvedAcct = Self.extractAcct(from: parsedURL)
+        } else {
+            resolvedAcct = nil
+        }
+
+        self.expectedURL = parsedURL
+        self.lookupAcct = resolvedAcct
+        if let urlString = parsedURL?.absoluteString {
+            self.rawInput = urlString
+            self.searchQuery = urlString
+        } else if let resolvedAcct {
+            self.rawInput = "@\(resolvedAcct)"
+            self.searchQuery = "@\(resolvedAcct)"
+        } else {
+            self.rawInput = remoteAccount.acct
+            self.searchQuery = remoteAccount.acct
+        }
+        self.displayLabel = resolvedAcct.map { "@\($0)" }
+            ?? parsedURL?.host
+            ?? remoteAccount.acct
+    }
+
     func matches(_ account: Account) -> Bool {
         if let lookupAcct {
             let target = lookupAcct.lowercased()
-            let acct = account.acct.lowercased()
+            let acct = account.acct
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "@"))
+                .lowercased()
             if acct == target { return true }
             let parts = target.split(separator: "@")
             if let username = parts.first.map(String.init),
                parts.count == 2,
+               !acct.contains("@"),
                acct == username,
-               account.url.flatMap(URL.init(string:))?.host?.lowercased() == String(parts[1]) {
+               account.url.flatMap(Self.validHTTPURL(from:))?.host?.lowercased() == String(parts[1]) {
                 return true
             }
         }
         if let expectedURL,
            let accountURLString = account.url,
-           let accountURL = URL(string: accountURLString) {
+           let accountURL = Self.validHTTPURL(from: accountURLString) {
             let lhsHost = expectedURL.host?.lowercased()
             let rhsHost = accountURL.host?.lowercased()
-            let lhsPath = expectedURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
-            let rhsPath = accountURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
-            if lhsHost == rhsHost && lhsPath == rhsPath {
+            if lhsHost == rhsHost,
+               Self.canonicalProfilePath(for: expectedURL) == Self.canonicalProfilePath(for: accountURL) {
                 return true
             }
         }
         return false
+    }
+
+    /// Selects the first account strictly matching this query's identity. Never falls back to an
+    /// unmatched candidate so same-username accounts on other instances cannot be misopened.
+    func selectMatch(from accounts: [Account]) -> Account? {
+        accounts.first { matches($0) }
+    }
+
+    private static func validHTTPURL(from raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host,
+              !host.isEmpty else {
+            return nil
+        }
+        return url
+    }
+
+    private static func extractAcct(from url: URL) -> String? {
+        guard let host = url.host?.lowercased(), !host.isEmpty else { return nil }
+        let components = url.pathComponents.filter { $0 != "/" && !$0.isEmpty }
+        if components.count == 1, components[0].hasPrefix("@"), components[0].count > 1 {
+            let rawHandle = String(components[0].dropFirst())
+            return rawHandle.contains("@") ? rawHandle : "\(rawHandle)@\(host)"
+        }
+        if components.count == 2, components[0].lowercased() == "users", !components[1].isEmpty {
+            return "\(components[1])@\(host)"
+        }
+        return nil
+    }
+
+    private static func canonicalProfilePath(for url: URL) -> String {
+        let components = url.pathComponents.filter { $0 != "/" && !$0.isEmpty }
+        if components.count == 1, components[0].hasPrefix("@"), components[0].count > 1 {
+            return "@\(components[0].dropFirst().lowercased())"
+        }
+        if components.count == 2, components[0].lowercased() == "users", !components[1].isEmpty {
+            return "@\(components[1].lowercased())"
+        }
+        return url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+    }
+}
+
+/// Resolves an `AccountLookupQuery` against the home server with strict identity verification.
+@MainActor
+enum AccountLookupResolver {
+    static func resolve(
+        _ parsed: AccountLookupQuery,
+        using apiClient: MastodonAPI
+    ) async -> Account? {
+        if let lookupAcct = parsed.lookupAcct,
+           let lookedUp = try? await apiClient.lookupAccount(acct: lookupAcct),
+           parsed.matches(lookedUp) {
+            return lookedUp
+        }
+        guard !Task.isCancelled, !parsed.searchQuery.isEmpty else { return nil }
+        // `lookup` only knows accounts this server has already seen; a resolving
+        // search fetches a remote account over WebFinger on first contact.
+        guard let results = try? await apiClient.search(
+            query: parsed.searchQuery,
+            type: .accounts,
+            resolve: true,
+            limit: 5,
+            offset: nil
+        ) else {
+            return nil
+        }
+        return parsed.selectMatch(from: results.accounts)
     }
 }
 
@@ -539,17 +643,7 @@ private struct AccountLookupRouteView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: acct) {
             guard resolvedAccount == nil, !lookupFailed else { return }
-            let parsed = query
-            var account: Account?
-            if let lookupAcct = parsed.lookupAcct {
-                account = try? await apiClient.lookupAccount(acct: lookupAcct)
-            }
-            guard !Task.isCancelled else { return }
-            if account == nil {
-                // `lookup` only knows accounts this server has already seen; a resolving
-                // search fetches a remote account over WebFinger on first contact.
-                account = await resolveViaSearch(parsed)
-            }
+            let account = await AccountLookupResolver.resolve(query, using: apiClient)
             guard !Task.isCancelled else { return }
             guard let account else {
                 lookupFailed = true
@@ -563,14 +657,6 @@ private struct AccountLookupRouteView: View {
                 resolvedAccount = account
             }
         }
-    }
-
-    private func resolveViaSearch(_ parsed: AccountLookupQuery) async -> Account? {
-        guard !parsed.searchQuery.isEmpty,
-              let results = try? await apiClient.search(
-                  query: parsed.searchQuery, type: .accounts, resolve: true, limit: 5, offset: nil
-              ) else { return nil }
-        return results.accounts.first { parsed.matches($0) } ?? results.accounts.first
     }
 }
 

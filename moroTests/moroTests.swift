@@ -8802,7 +8802,11 @@ final class MockMastodonAPI: MastodonAPI {
         if let fetchAccountHandler { return try await fetchAccountHandler(id) }
         throw MockError.unimplemented
     }
-    func lookupAccount(acct: String) async throws -> Account { throw MockError.unimplemented }
+    var lookupAccountHandler: ((String) async throws -> Account)?
+    func lookupAccount(acct: String) async throws -> Account {
+        if let lookupAccountHandler { return try await lookupAccountHandler(acct) }
+        throw MockError.unimplemented
+    }
     func fetchAccountStatuses(
         id: String,
         maxID: String?,
@@ -9370,7 +9374,13 @@ final class MockMastodonAPI: MastodonAPI {
         }
         throw MockError.unimplemented
     }
-    func bookmarkStatus(id: String) async throws -> Status { throw MockError.unimplemented }
+    var bookmarkStatusHandler: ((String) async throws -> Status)?
+    func bookmarkStatus(id: String) async throws -> Status {
+        if let bookmarkStatusHandler {
+            return try await bookmarkStatusHandler(id)
+        }
+        throw MockError.unimplemented
+    }
     func unbookmarkStatus(id: String) async throws -> Status {
         unbookmarkStatusCallIDs.append(id)
         if let unbookmarkStatusHandler {
