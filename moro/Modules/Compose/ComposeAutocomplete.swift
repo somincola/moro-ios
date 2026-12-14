@@ -127,7 +127,8 @@ final class ComposeAutocompleteModel: ObservableObject {
     @Published private(set) var isSearching = false
     @Published private(set) var searchFailed = false
 
-    private let apiClient: MastodonAPI
+    private var apiClient: MastodonAPI
+    private var clientGeneration = 0
     private let debounce: Duration
     private(set) var emojiCatalog: CustomEmojiViewModel?
     private var catalogUpdates: AnyCancellable?
@@ -137,11 +138,27 @@ final class ComposeAutocompleteModel: ObservableObject {
         self.debounce = debounce
     }
 
-    func useEmojiCatalog(for host: String?) {
-        guard host != emojiCatalog?.domain else { return }
+    func updateAPIClient(
+        _ newClient: MastodonAPI,
+        emojiHost: String?,
+        isTemporaryClient: Bool = false
+    ) {
+        apiClient = newClient
+        clientGeneration += 1
+        suggestions = []
+        searchFailed = false
+        isSearching = false
         objectWillChange.send()
-        emojiCatalog = host.flatMap { EmojiService.shared.dequeueCustomEmojiViewModel(for: $0, apiClient: apiClient) }
-        catalogUpdates = emojiCatalog?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        emojiCatalog = emojiHost.flatMap {
+            EmojiService.shared.dequeueCustomEmojiViewModel(
+                for: $0,
+                apiClient: newClient,
+                updateExistingClient: !isTemporaryClient
+            )
+        }
+        catalogUpdates = emojiCatalog?.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
     }
 
     /// Owned by SwiftUI's task(id:); changing text, caret or input mode cancels the old task.
@@ -151,18 +168,21 @@ final class ComposeAutocompleteModel: ObservableObject {
         searchFailed = false
         isSearching = false
         guard let token, token.kind != .emoji, !token.query.isEmpty else { return }
+        let generation = clientGeneration
+        let searchClient = apiClient
         isSearching = true
 
         do {
             try await Task.sleep(for: debounce)
-            let results = try await apiClient.search(
+            guard !Task.isCancelled, self.token == token, self.clientGeneration == generation else { return }
+            let results = try await searchClient.search(
                 query: token.query,
                 type: token.kind == .account ? .accounts : .hashtags,
                 resolve: false,
                 limit: 8,
                 offset: nil
             )
-            guard !Task.isCancelled, self.token == token else { return }
+            guard !Task.isCancelled, self.token == token, self.clientGeneration == generation else { return }
             var seen = Set<String>()
             let candidates = token.kind == .account
                 ? results.accounts.map(ComposeSuggestion.account)
@@ -170,7 +190,7 @@ final class ComposeAutocompleteModel: ObservableObject {
             suggestions = candidates.filter { seen.insert($0.id).inserted }
             isSearching = false
         } catch {
-            guard !Task.isCancelled, self.token == token else { return }
+            guard !Task.isCancelled, self.token == token, self.clientGeneration == generation else { return }
             isSearching = false
             searchFailed = true
         }

@@ -78,6 +78,8 @@ final class AppSettings: ObservableObject {
         static let timelineOpenBehavior = "timelineOpenBehavior"
         static let timelineSmartRefreshMinutes = "timelineSmartRefreshMinutes"
         static let timelineSyncReadingPositionWithServer = "timelineSyncReadingPositionWithServer"
+        static let postSwipeLeftAction = "postSwipeLeftAction"
+        static let postSwipeRightAction = "postSwipeRightAction"
 
         // Emoji Management
         static let customEmojiGroupOrderByDomain = "customEmojiGroupOrderByDomain"
@@ -731,6 +733,37 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    // MARK: - Post Swipe Gestures
+
+    static let defaultPostSwipeLeftAction: PostSwipeAction = .like
+    static let defaultPostSwipeRightAction: PostSwipeAction = .none
+
+    @Published var postSwipeLeftAction: PostSwipeAction {
+        didSet {
+            userDefaults.set(postSwipeLeftAction.rawValue, forKey: Keys.postSwipeLeftAction)
+        }
+    }
+
+    @Published var postSwipeRightAction: PostSwipeAction {
+        didSet {
+            userDefaults.set(postSwipeRightAction.rawValue, forKey: Keys.postSwipeRightAction)
+        }
+    }
+
+    /// Compact summary shown in Reading & Media settings for the swipe gesture link.
+    var postSwipeSummary: String {
+        switch (postSwipeRightAction, postSwipeLeftAction) {
+        case (.none, .none):
+            return PostSwipeAction.none.title
+        case (.none, let left):
+            return left.title
+        case (let right, .none):
+            return right.title
+        case (let right, let left):
+            return "\(right.title) · \(left.title)"
+        }
+    }
+
     // MARK: - Emoji Management
 
     func emojiGroupOrder(for domain: String) -> [String] {
@@ -1043,6 +1076,22 @@ final class AppSettings: ObservableObject {
         }
         self.syncReadingPositionWithServer =
             userDefaults.object(forKey: Keys.timelineSyncReadingPositionWithServer) as? Bool ?? true
+
+        if let leftRaw = userDefaults.string(forKey: Keys.postSwipeLeftAction),
+            let leftAction = PostSwipeAction(rawValue: leftRaw)
+        {
+            self.postSwipeLeftAction = leftAction
+        } else {
+            self.postSwipeLeftAction = Self.defaultPostSwipeLeftAction
+        }
+
+        if let rightRaw = userDefaults.string(forKey: Keys.postSwipeRightAction),
+            let rightAction = PostSwipeAction(rawValue: rightRaw)
+        {
+            self.postSwipeRightAction = rightAction
+        } else {
+            self.postSwipeRightAction = Self.defaultPostSwipeRightAction
+        }
 
         // Pinned Timelines (default: none)
         if let pinnedData = userDefaults.data(forKey: Keys.pinnedTimelineListsByAccount),

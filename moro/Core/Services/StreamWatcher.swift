@@ -9,6 +9,9 @@
 import Combine
 import Foundation
 import OSLog
+#if os(iOS)
+import UIKit
+#endif
 
 /// Observes real-time streaming events from Mastodon via WebSocket
 @MainActor
@@ -125,7 +128,9 @@ final class StreamWatcher {
     private let maxReconnectAttempts: Int
     private let baseReconnectDelay: TimeInterval
     private var reconnectTask: Task<Void, Never>?
+    private(set) var isSuspendedForBackground = false
     @ObservationIgnored private var networkSubscription: AnyCancellable?
+    @ObservationIgnored private var lifecycleSubscriptions: Set<AnyCancellable> = []
 
     // Keep-alive ping
     private var pingTask: Task<Void, Never>?
@@ -144,20 +149,63 @@ final class StreamWatcher {
     init(
         maxReconnectAttempts: Int = 5,
         baseReconnectDelay: TimeInterval = 2.0,
-        observesNetworkRecovery: Bool = true
+        observesNetworkRecovery: Bool = true,
+        observesAppLifecycle: Bool = true,
+        notificationCenter: NotificationCenter = .default
     ) {
         self.maxReconnectAttempts = maxReconnectAttempts
         self.baseReconnectDelay = baseReconnectDelay
-        guard observesNetworkRecovery else { return }
-        // Backoff gives up after ~1 minute offline. When the path comes back, revive the
-        // socket right away instead of waiting for the next screen to ask for a stream.
-        networkSubscription = NetworkMonitor.shared.$isConnected
-            .removeDuplicates()
-            .dropFirst()
-            .filter { $0 }
-            .sink { [weak self] _ in
-                self?.ensureConnected(skipBackoff: true)
-            }
+        if observesNetworkRecovery {
+            // Backoff gives up after ~1 minute offline. When the path comes back, revive the
+            // socket right away instead of waiting for the next screen to ask for a stream.
+            networkSubscription = NetworkMonitor.shared.$isConnected
+                .removeDuplicates()
+                .dropFirst()
+                .filter { $0 }
+                .sink { [weak self] _ in
+                    guard let self, !self.isSuspendedForBackground else { return }
+                    self.ensureConnected(skipBackoff: true)
+                }
+        }
+        #if os(iOS)
+        if observesAppLifecycle {
+            // Observe application-wide background/foreground notifications rather than per-window
+            // SwiftUI scenePhase so backgrounding one iPad window never suspends streaming while
+            // another window remains active in the foreground.
+            notificationCenter.publisher(for: UIApplication.didEnterBackgroundNotification)
+                .sink { [weak self] _ in
+                    self?.suspendForBackground()
+                }
+                .store(in: &lifecycleSubscriptions)
+
+            notificationCenter.publisher(for: UIApplication.willEnterForegroundNotification)
+                .sink { [weak self] _ in
+                    self?.resumeFromBackground()
+                }
+                .store(in: &lifecycleSubscriptions)
+
+            notificationCenter.publisher(for: UIApplication.didBecomeActiveNotification)
+                .sink { [weak self] _ in
+                    self?.resumeFromBackground()
+                }
+                .store(in: &lifecycleSubscriptions)
+        }
+        #endif
+    }
+
+    /// Suspends the WebSocket cleanly when the app enters the background while preserving
+    /// `watchedStreams`, avoiding background keep-alive pings and socket-death reconnect storms.
+    func suspendForBackground() {
+        isSuspendedForBackground = true
+        disconnect(clearWatchedStreams: false)
+        reconnectAttempts = 0
+        verboseInfo("Suspended stream watcher for background")
+    }
+
+    /// Resumes streaming after returning to the foreground, bypassing any stale backoff.
+    func resumeFromBackground() {
+        isSuspendedForBackground = false
+        ensureConnected(skipBackoff: true)
     }
 
     /// Brings a watched socket back after it gave up (`.failed`) or was dropped.
@@ -165,6 +213,7 @@ final class StreamWatcher {
     /// Cheap and idempotent: a connected or connecting socket is left alone. A socket waiting
     /// out its backoff is reconnected now only with `skipBackoff` (foreground, network back).
     func ensureConnected(skipBackoff: Bool = false) {
+        guard !isSuspendedForBackground else { return }
         guard !watchedStreams.isEmpty, baseURL != nil, accessToken != nil else { return }
         switch connectionState {
         case .connected, .connecting:
@@ -365,6 +414,11 @@ final class StreamWatcher {
     }
 
     private func connect() {
+        guard !isSuspendedForBackground else {
+            verboseDebug("Connect skipped: suspended for background")
+            return
+        }
+
         guard !watchedStreams.isEmpty else {
             verboseDebug("Connect skipped: no streams to watch")
             return
@@ -648,6 +702,8 @@ final class StreamWatcher {
 
         task?.cancel()
         task = nil
+        session?.invalidateAndCancel()
+        session = nil
         pingTask?.cancel()
         pingTask = nil
 

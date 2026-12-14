@@ -18,12 +18,13 @@ struct LoginStarfieldView: View {
 
     @Environment(\.moroTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var model = StarfieldModel()
     private let sceneStart = Date.now
 
     var body: some View {
         GeometryReader { proxy in
-            TimelineView(.animation(paused: reduceMotion)) { context in
+            TimelineView(.animation(paused: reduceMotion || scenePhase != .active)) { context in
                 let date = reduceMotion ? Date.distantFuture : context.date
                 ZStack {
                     Canvas { canvas, size in

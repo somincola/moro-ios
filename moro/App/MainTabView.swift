@@ -187,6 +187,10 @@ struct MainTabView: View {
                 context: wrapper.context,
                 apiClient: apiClient,
                 currentUserID: appState.currentAccount?.id,
+                accountSwitching: ComposeAccountSwitching.live(
+                    sessions: accountSessions,
+                    activeSessionID: activeSessionID
+                ),
                 initialDraft: wrapper.draft,
                 sharedImport: wrapper.sharedImport,
                 onDismiss: { coordinator.composeContext = nil }
@@ -273,6 +277,7 @@ struct MainTabView: View {
             consumePendingSpotlightTargetIfNeeded()
         }
         .focusedSceneValue(\.moroWindowActions, windowActions)
+        .environment(\.postSwipeDrawerGate, coordinator.drawerGate)
         .task(id: activeSessionID) {
             async let instanceMetadataLoad: Void = refreshInstanceMetadataIfNeeded()
             ensureInboxStreamSubscription()
@@ -299,7 +304,8 @@ struct MainTabView: View {
             consumePendingSpotlightTargetIfNeeded()
             consumePendingSharedDraftIfNeeded()
             ensureInboxStreamSubscription()
-            // The socket may have died or given up while suspended; don't wait out a backoff.
+            // The socket may have died or given up while suspended; app-wide background/foreground
+            // suspension is managed by StreamWatcher itself so multi-window iPad scenes stay isolated.
             StreamWatcher.shared.ensureConnected(skipBackoff: true)
             Task {
                 async let instanceMetadataRefresh: Void = refreshInstanceMetadataIfNeeded()
@@ -761,9 +767,11 @@ private struct HomeTabRootView: View {
             isActive: coordinator.selectedTab == .home && coordinator.isAtRoot(.home)
                 && coordinator.presentedSheet == nil && coordinator.composeContext == nil
                 && !coordinator.showAddAccountLogin && !coordinator.isDrawerPresented,
-            bottomContentInset: coordinator.tabBarHeight + composeButtonClearance
+            bottomContentInset: coordinator.tabBarHeight + composeButtonClearance,
+            floatingTabBarHeight: coordinator.tabBarHeight
         )
         .environment(\.tabReselection, coordinator.tabReselection)
+        .environment(\.postSwipeDrawerGate, coordinator.drawerGate)
     }
 
     private var composeButtonClearance: CGFloat {

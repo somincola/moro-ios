@@ -134,7 +134,7 @@ final class DisplaySettingsUITests: XCTestCase {
         XCTAssertTrue(blue.isSelected)
     }
 
-    func testFourPostTextSizesUpdatePreviewAndPersist() {
+    func testSevenPostTextSizesUpdatePreviewAndPersist() {
         let app = makeApp()
         app.launch(isolatedFor: self)
         defer { app.terminate() }
@@ -144,16 +144,18 @@ final class DisplaySettingsUITests: XCTestCase {
         let preview = app.descendants(matching: .any)["display.preview"]
         let trackY = slider.frame.midY
         let previewHeight = preview.frame.height
-        for (index, title) in ["Small", "Standard", "Large", "Extra large"].enumerated() {
-            slider.adjust(toNormalizedSliderPosition: CGFloat(index) / 3)
+        let titles = ["Extra small", "Small", "Standard", "Large", "Extra large", "Huge", "Maximum"]
+        let maxStep = CGFloat(titles.count - 1)
+        for (index, title) in titles.enumerated() {
+            slider.adjust(toNormalizedSliderPosition: CGFloat(index) / maxStep)
             XCTAssertEqual(slider.value as? String, title)
-            XCTAssertEqual(slider.normalizedSliderPosition, CGFloat(index) / 3, accuracy: 0.02)
+            XCTAssertEqual(slider.normalizedSliderPosition, CGFloat(index) / maxStep, accuracy: 0.02)
             XCTAssertEqual(slider.frame.midY, trackY, accuracy: 1, "Preview wrapping must not move the thumb while dragging")
             XCTAssertEqual(preview.frame.height, previewHeight, accuracy: 1)
         }
         slider.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)))
-        XCTAssertEqual(slider.value as? String, "Small")
+        XCTAssertEqual(slider.value as? String, "Extra small")
         XCTAssertEqual(slider.frame.midY, trackY, accuracy: 1)
         // The thumb is held on a detent between steps; a slow drag must still walk all of them.
         slider.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).press(
@@ -162,19 +164,19 @@ final class DisplaySettingsUITests: XCTestCase {
             withVelocity: XCUIGestureVelocity(80),
             thenHoldForDuration: 0.1
         )
-        XCTAssertEqual(slider.value as? String, "Extra large")
+        XCTAssertEqual(slider.value as? String, "Maximum")
         XCTAssertEqual(slider.normalizedSliderPosition, 1, accuracy: 0.02)
-        slider.adjust(toNormalizedSliderPosition: 0.43)
+        slider.adjust(toNormalizedSliderPosition: 0.37)
         XCTAssertEqual(slider.value as? String, "Standard", "Release between detents must select the nearest size")
-        XCTAssertEqual(slider.normalizedSliderPosition, 1.0 / 3, accuracy: 0.02)
+        XCTAssertEqual(slider.normalizedSliderPosition, 2.0 / maxStep, accuracy: 0.02)
         slider.adjust(toNormalizedSliderPosition: 1)
-        attach(app, name: "display-extra-large-post-text")
+        attach(app, name: "display-maximum-post-text")
         app.terminate()
         app.launch(isolatedFor: self)
         openDisplay(app)
-        XCTAssertEqual(app.sliders["display.font-size"].value as? String, "Extra large")
+        XCTAssertEqual(app.sliders["display.font-size"].value as? String, "Maximum")
         tap("display.font-size", in: app)
-        app.sliders["display.font-size"].adjust(toNormalizedSliderPosition: 1.0 / 3)
+        app.sliders["display.font-size"].adjust(toNormalizedSliderPosition: 2.0 / maxStep)
         XCTAssertEqual(app.sliders["display.font-size"].value as? String, "Standard")
         app.navigationBars.buttons.firstMatch.tap()
         tap("settings.display", in: app)

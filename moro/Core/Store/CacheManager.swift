@@ -64,6 +64,8 @@ final class CacheManager: ObservableObject {
         threadCache.invalidateAll()
         accountCache.clear()
         ImageCache.shared.clearMemoryCache()
+        InlineEmojiRendering.clearMemoryCaches()
+        PostTextCollapseMeasurer.shared.clearCache()
         if critical {
             Task { await timelineCache.releaseMemory() }
         }

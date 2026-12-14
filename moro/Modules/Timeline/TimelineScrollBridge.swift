@@ -182,11 +182,17 @@ final class TimelineScrollBridge: ObservableObject {
         active = value
         updatePlaybackScopes()
         if !value {
+            stopSettleTicker()
             pendingLayouts = pendingLayouts.filter { $0.value.includesRefreshCollapse }
             waitingForTop.removeAll()
             cancelComposeRevealTask()
             applyComposeUpdate(composeScrollPolicy.reset())
-        } else { scheduleLayoutEvent(for: presentedTimeline) }
+        } else {
+            if !settlingAnchors.isEmpty || !settlingTop.isEmpty {
+                startSettleTicker()
+            }
+            scheduleLayoutEvent(for: presentedTimeline)
+        }
     }
 
     func setFrozen(_ frozen: Bool, for timeline: TimelineType) {
@@ -555,11 +561,22 @@ final class TimelineScrollBridge: ObservableObject {
     }
 
     private func startSettleTicker() {
-        guard settleTicker == nil else { return }
-        let target = TimelineSettleTickTarget { [weak self] in self?.settleTick() }
-        let link = CADisplayLink(target: target, selector: #selector(TimelineSettleTickTarget.tick))
+        guard active, settleTicker == nil else { return }
+        let target = TimelineSettleTickTarget { [weak self] link in
+            guard let self else {
+                link.invalidate()
+                return
+            }
+            self.settleTick()
+        }
+        let link = CADisplayLink(target: target, selector: #selector(TimelineSettleTickTarget.tick(_:)))
         link.add(to: .main, forMode: .common)
         settleTicker = link
+    }
+
+    private func stopSettleTicker() {
+        settleTicker?.invalidate()
+        settleTicker = nil
     }
 
     private func settleTick() {
@@ -570,8 +587,7 @@ final class TimelineScrollBridge: ObservableObject {
         settlingAnchors = settlingAnchors.filter { $0.value.until > now }
         settlingTop = settlingTop.filter { $0.value > now }
         if settlingAnchors.isEmpty, settlingTop.isEmpty {
-            settleTicker?.invalidate()
-            settleTicker = nil
+            stopSettleTicker()
         }
     }
 
@@ -862,6 +878,65 @@ final class TimelineScrollBridge: ObservableObject {
         proxies[timeline]?.scrollTo(targetID, anchor: .top)
     }
 
+    /// Reveals the floating timeline header smoothly and suppresses scroll-driven chrome hiding
+    /// while a collapsed long post glides back to sit flush underneath the header.
+    func prepareForCollapseScrollBack(
+        for timeline: TimelineType,
+        topInset: CGFloat,
+        animated: Bool
+    ) {
+        guard topInset > 0 else { return }
+        suppressChrome.insert(timeline)
+        resetChrome(animated: animated)
+    }
+
+    /// Fallback scroll-back path when the row view is not registered in the collapse coordinator.
+    func scrollRowIntoView(
+        _ statusID: String,
+        for timeline: TimelineType,
+        topInset: CGFloat,
+        headerSafeAnchorID: String? = nil,
+        animated: Bool
+    ) {
+        if let row = rows[timeline]?[statusID]?.value,
+           row.window != nil,
+           let scrollView = nativeScrollViews[timeline]?.value {
+            let rowMinY = row.convert(row.bounds, to: scrollView).minY
+            let targetY = rowMinY - scrollView.adjustedContentInset.top - topInset
+            let minOffsetY = -scrollView.adjustedContentInset.top
+            let maxOffsetY = max(
+                minOffsetY,
+                scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom
+            )
+            let clampedY = min(max(targetY, minOffsetY), maxOffsetY)
+            let targetOffset = CGPoint(x: scrollView.contentOffset.x, y: clampedY)
+            guard animated else {
+                scrollView.setContentOffset(targetOffset, animated: false)
+                return
+            }
+            let distance = abs(clampedY - scrollView.contentOffset.y)
+            let duration = min(0.30, max(0.20, 0.18 + Double(distance) / 6500.0))
+            // Stop any residual deceleration cleanly and start moving immediately with ease-out.
+            scrollView.setContentOffset(scrollView.contentOffset, animated: false)
+            UIView.animate(
+                withDuration: duration,
+                delay: 0,
+                options: [.curveEaseOut, .allowUserInteraction, .beginFromCurrentState]
+            ) {
+                scrollView.contentOffset = targetOffset
+            }
+            return
+        }
+        let anchorID = headerSafeAnchorID ?? statusID
+        if animated {
+            withAnimation(.easeOut(duration: 0.24)) {
+                proxies[timeline]?.scrollTo(anchorID, anchor: .top)
+            }
+        } else {
+            proxies[timeline]?.scrollTo(anchorID, anchor: .top)
+        }
+    }
+
     /// `isDragging`: a finger is on the timeline now (see `isUserDragging`).
     func updatePullRefreshDistance(
         _ distance: CGFloat,
@@ -1092,12 +1167,12 @@ struct TimelineScrollViewResolver: UIViewRepresentable {
 
 
 /// CADisplayLink retains its target; this small target keeps the bridge itself out of
-/// that cycle and is released when the settle ticker is invalidated.
+/// that cycle and self-invalidates if the bridge deallocates while a settle window is open.
 private final class TimelineSettleTickTarget: NSObject {
     // Avoid synthesized isolated teardown on the iOS 26.0–26.2 concurrency runtime.
     nonisolated deinit {}
 
-    private let action: () -> Void
-    init(_ action: @escaping () -> Void) { self.action = action }
-    @objc func tick() { action() }
+    private let action: (CADisplayLink) -> Void
+    init(_ action: @escaping (CADisplayLink) -> Void) { self.action = action }
+    @objc func tick(_ link: CADisplayLink) { action(link) }
 }

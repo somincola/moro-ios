@@ -600,36 +600,14 @@ private struct AccountDisplayNameLabelRepresentable: UIViewRepresentable {
 }
 
 private enum AccountDisplayNameEmojiLoader {
-    private static let imageCache: NSCache<NSURL, UIImage> = {
-        let cache = NSCache<NSURL, UIImage>()
-        cache.countLimit = 240
-        return cache
-    }()
-
+    /// Reuse `InlineEmojiRendering` / `ImageCache.shared` so display-name custom emoji share
+    /// the bounded 128px thumbnail cache, disk cache, and in-flight request deduplication
+    /// instead of maintaining a separate full-resolution URLSession cache.
     static func cachedImage(for url: URL) -> UIImage? {
-        imageCache.object(forKey: url as NSURL)
+        InlineEmojiRendering.cachedImage(for: url)
     }
 
     static func loadImage(from url: URL) async -> UIImage? {
-        if let cached = cachedImage(for: url) {
-            return cached
-        }
-
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 12
-        request.cachePolicy = .returnCacheDataElseLoad
-
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard !Task.isCancelled else { return nil }
-            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                return nil
-            }
-            guard let image = UIImage(data: data) else { return nil }
-            imageCache.setObject(image, forKey: url as NSURL)
-            return image
-        } catch {
-            return nil
-        }
+        await InlineEmojiRendering.loadImage(for: url)
     }
 }

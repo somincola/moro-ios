@@ -38,6 +38,8 @@ final class RemoteInstanceTimelineViewModel: ObservableObject {
     private var hasMore = true
     private var resolvedStatusesByRemoteID: [String: Status] = [:]
     private var resolvedAccountsByRemoteID: [String: Account] = [:]
+    private var inFlightStatusResolves: [String: Task<Status?, Never>] = [:]
+    private var inFlightAccountResolves: [String: Task<Account?, Never>] = [:]
 
     init(
         domain: String,
@@ -94,31 +96,63 @@ final class RemoteInstanceTimelineViewModel: ObservableObject {
         }
     }
 
+    func cachedResolvedStatus(for remoteStatus: Status) -> Status? {
+        resolvedStatusesByRemoteID[remoteStatus.displayStatus.id]
+    }
+
+    func cachedResolvedAccount(for remoteAccount: Account) -> Account? {
+        resolvedAccountsByRemoteID[remoteAccount.id]
+    }
+
     func resolveStatus(_ remoteStatus: Status) async -> Status? {
         let key = remoteStatus.displayStatus.id
         if let cached = resolvedStatusesByRemoteID[key] {
             return cached
         }
-        if let resolved = await RemoteStatusResolver.resolveStatus(remoteStatus, using: apiClient) {
-            resolvedStatusesByRemoteID[key] = resolved
-            return resolved
+        if let existing = inFlightStatusResolves[key] {
+            return await existing.value
         }
-        return nil
+        let client = apiClient
+        let task = Task<Status?, Never> {
+            await RemoteStatusResolver.resolveStatus(remoteStatus, using: client)
+        }
+        inFlightStatusResolves[key] = task
+        let resolved = await task.value
+        if inFlightStatusResolves[key] == task {
+            inFlightStatusResolves.removeValue(forKey: key)
+        }
+        if let resolved {
+            resolvedStatusesByRemoteID[key] = resolved
+        }
+        return resolved
     }
 
     func resolveAccount(_ remoteAccount: Account) async -> Account? {
-        if let cached = resolvedAccountsByRemoteID[remoteAccount.id] {
+        let key = remoteAccount.id
+        if let cached = resolvedAccountsByRemoteID[key] {
             return cached
         }
-        if let resolved = await RemoteStatusResolver.resolveAccount(
-            remoteAccount,
-            remoteDomain: domain,
-            using: apiClient
-        ) {
-            resolvedAccountsByRemoteID[remoteAccount.id] = resolved
-            return resolved
+        if let existing = inFlightAccountResolves[key] {
+            return await existing.value
         }
-        return nil
+        let client = apiClient
+        let remoteDomain = domain
+        let task = Task<Account?, Never> {
+            await RemoteStatusResolver.resolveAccount(
+                remoteAccount,
+                remoteDomain: remoteDomain,
+                using: client
+            )
+        }
+        inFlightAccountResolves[key] = task
+        let resolved = await task.value
+        if inFlightAccountResolves[key] == task {
+            inFlightAccountResolves.removeValue(forKey: key)
+        }
+        if let resolved {
+            resolvedAccountsByRemoteID[key] = resolved
+        }
+        return resolved
     }
 
     func applyUpdatedStatus(_ updated: Status, forRemoteStatusID remoteID: String) {

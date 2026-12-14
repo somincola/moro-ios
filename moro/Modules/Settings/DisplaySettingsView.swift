@@ -10,9 +10,7 @@ struct DisplaySettingsView: View {
     @State private var fontSizeStep: Double
 
     init() {
-        _fontSizeStep = State(initialValue: Double(
-            MoroPostFontSize.allCases.firstIndex(of: AppSettings.shared.postFontSize) ?? 1
-        ))
+        _fontSizeStep = State(initialValue: Double(AppSettings.shared.postFontSize.stepIndex))
     }
 
     var body: some View {
@@ -29,19 +27,7 @@ struct DisplaySettingsView: View {
                 fontSizeControls
                     .padding(.vertical, 8)
             } header: {
-                HStack(alignment: .firstTextBaseline) {
-                    MoroSettingsSectionHeader(title: MoroL10n.Display.fontSize)
-                    Spacer(minLength: 8)
-                    Text(previewFontSize.title)
-                        .font(theme.typography.caption)
-                        .foregroundStyle(theme.colors.textSecondary)
-                        .textCase(nil)
-                        .contentTransition(.opacity)
-                        .animation(
-                            reduceMotion ? nil : .easeOut(duration: AnimationTokens.duration.sm),
-                            value: previewFontSize
-                        )
-                }
+                fontSizeSectionHeader
             } footer: {
                 Text(MoroL10n.Display.fontSizeHint)
             }
@@ -75,7 +61,7 @@ struct DisplaySettingsView: View {
             UISelectionFeedbackGenerator().selectionChanged()
         }
         .onChange(of: settings.postFontSize) { _, size in
-            fontSizeStep = Double(MoroPostFontSize.allCases.firstIndex(of: size) ?? 1)
+            fontSizeStep = Double(size.stepIndex)
         }
     }
 
@@ -131,6 +117,36 @@ struct DisplaySettingsView: View {
         .accessibilityIdentifier("settings.appIcon")
     }
 
+    @ViewBuilder
+    private var fontSizeSectionHeader: some View {
+        let valueLabel = Text(previewFontSize.title)
+            .font(theme.typography.caption)
+            .foregroundStyle(theme.colors.textSecondary)
+            .textCase(nil)
+            .contentTransition(.opacity)
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: AnimationTokens.duration.sm),
+                value: previewFontSize
+            )
+
+        // Stay on one compact row whenever title and current detent fit (even at AX5 Chinese)
+        // so the preview section remains on screen, wrapping to two lines only on overflow.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                MoroSettingsSectionHeader(title: MoroL10n.Display.fontSize)
+                    .fixedSize()
+                Spacer(minLength: 8)
+                valueLabel
+                    .fixedSize()
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                MoroSettingsSectionHeader(title: MoroL10n.Display.fontSize)
+                valueLabel
+            }
+        }
+    }
+
     private var fontSizeControls: some View {
         VStack(alignment: .leading, spacing: 14) {
             postPreview
@@ -141,7 +157,11 @@ struct DisplaySettingsView: View {
                 .accessibilityHidden(true)
 
             HStack(spacing: 12) {
-                Text(verbatim: "Aa").moroScaledFont(size: 12)
+                // Keep the decorative scale endpoints visually fixed like iOS Settings' Text Size
+                // slider so Accessibility Dynamic Type never crushes the 7-detent track width.
+                Text(verbatim: "Aa")
+                    .font(.system(size: 11, weight: .regular))
+                    .fixedSize()
                     .accessibilityHidden(true)
                 VStack(spacing: 0) {
                     PostFontSizeSlider(
@@ -149,19 +169,23 @@ struct DisplaySettingsView: View {
                         onCommit: saveFontSize
                     )
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    HStack {
-                        ForEach(Array(MoroPostFontSize.allCases.enumerated()), id: \.element) { index, size in
-                            if index > 0 { Spacer() }
-                            Circle()
-                                .fill(size == previewFontSize ? theme.colors.textPrimary : theme.colors.textTertiary)
-                                .frame(width: 4, height: 4)
+                    if #unavailable(iOS 26.0) {
+                        HStack {
+                            ForEach(Array(MoroPostFontSize.allCases.enumerated()), id: \.element) { index, size in
+                                if index > 0 { Spacer() }
+                                Circle()
+                                    .fill(size == previewFontSize ? theme.colors.textPrimary : theme.colors.textTertiary)
+                                    .frame(width: 4, height: 4)
+                            }
                         }
+                        .padding(.horizontal, 14)
+                        .animation(reduceMotion ? nil : AnimationTokens.easing.springFirm, value: previewFontSize)
+                        .accessibilityHidden(true)
                     }
-                    .padding(.horizontal, 14)
-                    .animation(reduceMotion ? nil : AnimationTokens.easing.springFirm, value: previewFontSize)
-                    .accessibilityHidden(true)
                 }
-                Text(verbatim: "Aa").moroScaledFont(size: 20)
+                Text(verbatim: "Aa")
+                    .font(.system(size: 22, weight: .regular))
+                    .fixedSize()
                     .accessibilityHidden(true)
             }
             .foregroundStyle(theme.colors.textSecondary)
@@ -329,35 +353,15 @@ struct DisplaySettingsView: View {
         // This fixed example is rendered locally; preview links never navigate. It sits
         // straight on the section's surface, like a post in the timeline, with no card
         // of its own, so the section doesn't read as a card inside a card.
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 10) {
-                Image(settings.appIcon.previewAssetName)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 40, height: 40)
-                    .clipShape(Circle())
-                    .overlay(Circle().strokeBorder(theme.colors.borderSubtle, lineWidth: 0.5))
+        ZStack(alignment: .topLeading) {
+            // Reserve the tallest layout across every font stop (including the scaled
+            // author header and body) so dragging the slider cannot shift its track.
+            ForEach(MoroPostFontSize.allCases, id: \.self) { size in
+                previewCard(for: size)
+                    .hidden()
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: "Moro")
-                        .font(theme.typography.bodyStrong)
-                        .foregroundStyle(theme.colors.textPrimary)
-                    Text(verbatim: "@moro@example.com")
-                        .font(theme.typography.caption)
-                        .foregroundStyle(theme.colors.textSecondary)
-                }
             }
-            ZStack(alignment: .topLeading) {
-                // Reserve the tallest layout so wrapping cannot move the slider during a
-                // drag. Every size is measured: a smaller font can wrap onto an extra line
-                // and end up taller than the largest one.
-                ForEach(MoroPostFontSize.allCases, id: \.self) { size in
-                    previewText(font: theme.postUIFont(for: size))
-                        .hidden()
-                        .accessibilityHidden(true)
-                }
-                previewText(font: theme.postUIFont(for: previewFontSize))
-            }
+            previewCard(for: previewFontSize)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Without a card behind it, the accessibility frame would shrink to the visible
@@ -370,6 +374,35 @@ struct DisplaySettingsView: View {
             "example.com", MoroL10n.Display.previewTail, "#Moro",
         ].joined()))
         .accessibilityIdentifier("display.preview")
+    }
+
+    private func previewCard(for size: MoroPostFontSize) -> some View {
+        let metrics = theme.postReadingMetrics(for: size)
+        let bodyFont = theme.postUIFont(for: size)
+        return VStack(alignment: .leading, spacing: metrics.previewHeaderSpacing) {
+            HStack(alignment: .center, spacing: metrics.previewHeaderSpacing) {
+                Image(settings.appIcon.previewAssetName)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: metrics.previewAvatarSize, height: metrics.previewAvatarSize)
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(theme.colors.borderSubtle, lineWidth: 0.5))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: metrics.bylineLineSpacing) {
+                    Text(verbatim: "Moro")
+                        .font(metrics.displayNameFont)
+                        .foregroundStyle(theme.colors.textPrimary)
+                        .lineLimit(1)
+                    Text(verbatim: "@moro@example.com")
+                        .font(metrics.handleFont)
+                        .foregroundStyle(theme.colors.textSecondary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        .truncationMode(.middle)
+                }
+            }
+            previewText(font: bodyFont)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func previewText(font bodyFont: UIFont) -> some View {
@@ -387,14 +420,14 @@ struct DisplaySettingsView: View {
             isSelectable: false,
             fontOverride: Font(bodyFont),
             uiFontOverride: bodyFont,
-            lineSpacing: 4 * bodyFont.pointSize / 16,
+            lineSpacing: theme.postLineSpacing(base: 4, font: bodyFont),
             onLinkTap: { _ in }
         )
         .allowsHitTesting(false)
     }
 }
 
-/// A four-detent slider: the thumb never rests between sizes. While dragging it
+/// A discrete-detent slider: the thumb never rests between sizes. While dragging it
 /// clicks from detent to detent with a light selection haptic, and release commits.
 /// Touch release is observed separately because iOS 26 editing callbacks can stay active.
 private struct PostFontSizeSlider: UIViewRepresentable {
@@ -406,6 +439,14 @@ private struct PostFontSizeSlider: UIViewRepresentable {
         let slider = FontSizeSlider()
         slider.minimumValue = 0
         slider.maximumValue = Float(MoroPostFontSize.allCases.count - 1)
+        if #available(iOS 26.0, *) {
+            slider.trackConfiguration = UISlider.TrackConfiguration(
+                allowsTickValuesOnly: true,
+                neutralValue: 0,
+                enabledRange: 0...1,
+                numberOfTicks: MoroPostFontSize.allCases.count
+            )
+        }
         slider.value = Float(value.rounded())
         slider.accessibilityIdentifier = "display.font-size"
         slider.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
@@ -430,7 +471,10 @@ private struct PostFontSizeSlider: UIViewRepresentable {
         let step = Float(min(max(value.rounded(), 0), Double(MoroPostFontSize.allCases.count - 1)))
         slider.accessibilityValue = MoroPostFontSize.allCases[Int(step)].title
         context.coordinator.detent = step
-        if slider.value != step {
+        // Do not overwrite `slider.value` while the user is actively dragging: on iOS 26+
+        // Liquid Glass sliders, mutating `value` mid-drag shifts the thumb's tracking origin
+        // and causes closely spaced detents to overshoot.
+        if !slider.isTracking, !context.coordinator.isTouching, slider.value != step {
             slider.setValue(step, animated: false)
         }
     }
@@ -444,6 +488,9 @@ private struct PostFontSizeSlider: UIViewRepresentable {
         var parent: PostFontSizeSlider
         /// The detent the thumb currently rests on.
         var detent: Float = 0
+        var isTouching = false
+        private var touchStartX: CGFloat = 0
+        private var touchStartValue: Float = 0
         private var feedback: UISelectionFeedbackGenerator?
 
         init(_ parent: PostFontSizeSlider) { self.parent = parent }
@@ -454,47 +501,40 @@ private struct PostFontSizeSlider: UIViewRepresentable {
         }
 
         @objc func changed(_ slider: UISlider) {
-            let step = slider.value.rounded()
-            guard step != detent else {
-                // Hold the thumb on its detent; the finger has not reached the next one yet.
-                slider.setValue(step, animated: false)
-                return
-            }
+            let step = min(max(slider.value.rounded(), slider.minimumValue), slider.maximumValue)
+            guard step != detent else { return }
             detent = step
-            // Glide the short distance to the new detent rather than teleporting.
-            if UIAccessibility.isReduceMotionEnabled {
-                slider.setValue(step, animated: false)
-            } else {
-                UIView.animate(
-                    withDuration: 0.22, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0,
-                    options: [.beginFromCurrentState, .allowUserInteraction]
-                ) {
-                    slider.setValue(step, animated: false)
-                    slider.layoutIfNeeded()
-                }
-            }
-            if slider.isTracking || isTouching {
+            slider.accessibilityValue = MoroPostFontSize.allCases[Int(step)].title
+            if #available(iOS 26.0, *) {
+                // Native TrackConfiguration provides discrete Liquid Glass snapping and Taptic detents.
+            } else if slider.isTracking || isTouching {
                 feedback?.selectionChanged(at: thumbCenter(of: slider))
                 feedback?.prepare()
+            } else if slider.value != step {
+                slider.setValue(step, animated: !UIAccessibility.isReduceMotionEnabled)
             }
             parent.value = Double(step)
         }
 
-        private var isTouching = false
-
         @objc func tracked(_ gesture: UILongPressGestureRecognizer) {
+            guard let slider = gesture.view as? UISlider else { return }
             switch gesture.state {
             case .began:
                 isTouching = true
+                touchStartX = gesture.location(in: slider).x
+                touchStartValue = min(max(slider.value.rounded(), slider.minimumValue), slider.maximumValue)
                 // Warm the Taptic Engine so the first detent clicks without latency.
                 feedback?.prepare()
             case .ended, .cancelled, .failed:
                 isTouching = false
-                guard let slider = gesture.view as? UISlider else { return }
-                // The native slider applies its final value later in the same touch event.
+                let endX = gesture.location(in: slider).x
+                let releaseStep = resolvedReleaseStep(for: slider, startX: touchStartX, endX: endX, startValue: touchStartValue)
+                // The native slider applies its final value (and on iOS 26+ flick-velocity
+                // projection) later in the same touch event; pin to the exact detent where
+                // the finger lifted so fast drags never overshoot an adjacent size.
                 DispatchQueue.main.async { [weak self, weak slider] in
                     guard let self, let slider else { return }
-                    self.commit(slider)
+                    self.commit(slider, overrideStep: releaseStep)
                 }
             default:
                 break
@@ -506,13 +546,37 @@ private struct PostFontSizeSlider: UIViewRepresentable {
         }
 
         @objc func commit(_ slider: UISlider) {
-            let step = slider.value.rounded()
+            commit(slider, overrideStep: nil)
+        }
+
+        private func commit(_ slider: UISlider, overrideStep: Float?) {
+            let rawStep = overrideStep ?? slider.value.rounded()
+            let step = min(max(rawStep, slider.minimumValue), slider.maximumValue)
             if slider.value != step {
                 slider.setValue(step, animated: !UIAccessibility.isReduceMotionEnabled)
             }
             detent = step
+            slider.accessibilityValue = MoroPostFontSize.allCases[Int(step)].title
             parent.value = Double(step)
             parent.onCommit()
+        }
+
+        private func resolvedReleaseStep(
+            for slider: UISlider,
+            startX: CGFloat,
+            endX: CGFloat,
+            startValue: Float
+        ) -> Float? {
+            let dx = endX - startX
+            guard abs(dx) > 4 else { return nil }
+            let track = slider.trackRect(forBounds: slider.bounds)
+            let minCenter = slider.thumbRect(forBounds: slider.bounds, trackRect: track, value: slider.minimumValue).midX
+            let maxCenter = slider.thumbRect(forBounds: slider.bounds, trackRect: track, value: slider.maximumValue).midX
+            let span = maxCenter - minCenter
+            guard span > 1 else { return nil }
+            let range = slider.maximumValue - slider.minimumValue
+            let projected = startValue + Float(dx / span) * range
+            return min(max(projected.rounded(), slider.minimumValue), slider.maximumValue)
         }
 
         private func thumbCenter(of slider: UISlider) -> CGPoint {

@@ -15,6 +15,7 @@ enum ComposeDestination: Equatable, Identifiable {
         case alert
     }
 
+    case accountPicker
     case drafts
     case preview
     case mediaOrder
@@ -29,6 +30,7 @@ enum ComposeDestination: Equatable, Identifiable {
 
     var id: String {
         switch self {
+        case .accountPicker: return "accountPicker"
         case .preview: return "preview"
         case .mediaOrder: return "mediaOrder"
         case .drafts: return "drafts"
@@ -45,7 +47,7 @@ enum ComposeDestination: Equatable, Identifiable {
 
     var presentation: Presentation {
         switch self {
-        case .drafts, .camera, .altText, .language, .schedule, .preview, .mediaOrder:
+        case .accountPicker, .drafts, .camera, .altText, .language, .schedule, .preview, .mediaOrder:
             return .sheet
         case .photoLibrary:
             return .photosPicker

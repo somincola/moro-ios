@@ -17,6 +17,7 @@ extension TimelineHomeView {
         -> some View
     {
         let pageSession = pageSessionStore.session(for: timelineType)
+        let textCollapseCoordinator = textCollapseCoordinatorStore.coordinator(for: timelineType)
 
         ScrollViewReader { proxy in
             ScrollView {
@@ -53,6 +54,29 @@ extension TimelineHomeView {
                 // remains edge to edge, while its final row stays fully reachable above the footer.
                 .padding(.bottom, bottomContentInset + theme.spacing.s)
             }
+            .postTextCollapseContainer(
+                coordinator: textCollapseCoordinator,
+                isActive: isActive && timelineType == selectedTimeline,
+                topExtraInset: headerHeight,
+                bottomExtraInset: 0,
+                bottomOverlayPadding: floatingTabBarHeight > 0 ? 12 : 22,
+                onPrepareScrollBack: { _ in
+                    scrollBridge.prepareForCollapseScrollBack(
+                        for: timelineType,
+                        topInset: headerHeight,
+                        animated: !reduceMotion
+                    )
+                },
+                onScrollToRow: { rowID in
+                    scrollBridge.scrollRowIntoView(
+                        rowID,
+                        for: timelineType,
+                        topInset: headerHeight,
+                        headerSafeAnchorID: headerHeight > 0 ? timelineHeaderSafeAnchorID(for: rowID) : nil,
+                        animated: !reduceMotion
+                    )
+                }
+            )
             // Reliable scroll tracking (iOS 18+). The old GeometryReader + preference +
             // named coordinate space didn't fire inside the pager's per-timeline hosting
             // controller, so the header never hid. contentOffset.y grows positive scrolling
@@ -307,6 +331,7 @@ extension TimelineHomeView {
         -> some View
     {
         let pageSession = pageSessionStore.session(for: timelineType)
+        let swipeCoordinator = swipeCoordinatorStore.coordinator(for: timelineType)
         // Grouped once per pass instead of filtering every gap for every row.
         let retryGapsByAfterID = Dictionary(
             grouping: viewModel.gaps.filter { viewModel.failedGapIDs.contains($0.id) },
@@ -318,18 +343,40 @@ extension TimelineHomeView {
             let prefetchWindowSize = 2
             let canRunPrefetch = hasFinishedInitialLoad(for: timelineType)
             let isNearBottom = viewModel.statuses.count - index <= 3
-            TimelinePostRow(
-                status: status,
-                threadContext: context,
-                translationAPIClient: apiClient,
-                accountCache: viewModel.accountCache,
-                actions: handlers.buildPostActions(
-                    for: status,
-                    onPollVote: { pollID, choices in
-                        await viewModel.votePoll(pollID: pollID, choices: choices)
-                    }
-                )
+            let previousStatusID: String? = (index > 0
+                && (retryGapsByAfterID[viewModel.statuses[index - 1].id] ?? []).isEmpty)
+                ? viewModel.statuses[index - 1].id
+                : nil
+            let nextStatusID: String? = (index + 1 < viewModel.statuses.count
+                && (retryGapsByAfterID[status.id] ?? []).isEmpty)
+                ? viewModel.statuses[index + 1].id
+                : nil
+            let rowActions = handlers.buildPostActions(
+                for: status,
+                onPollVote: { pollID, choices in
+                    await viewModel.votePoll(pollID: pollID, choices: choices)
+                }
             )
+            PostSwipeRow(
+                rowID: status.id,
+                previousRowID: previousStatusID,
+                nextRowID: nextStatusID,
+                status: status,
+                actions: rowActions,
+                coordinator: swipeCoordinator,
+                reservesLeadingEdgeForSystemPop: false,
+                isSwipeEnabled: isActive
+            ) {
+                TimelinePostRow(
+                    status: status,
+                    threadContext: context,
+                    translationAPIClient: apiClient,
+                    accountCache: viewModel.accountCache,
+                    actions: rowActions
+                )
+            } divider: {
+                MoroDivider(leadingInset: theme.postReadingMetrics.timelineDividerInset, height: 0.5)
+            }
             .id(status.id)
             .background(TimelineRowAnchor(statusID: status.id, timeline: timelineType,
                 revision: viewModel.presentationRevision, bridge: scrollBridge))
@@ -383,8 +430,6 @@ extension TimelineHomeView {
                     }
                 }
             }
-
-            MoroDivider(leadingInset: theme.spacing.timelineDividerInset, height: 0.5)
 
             // Unverified intervals are resolved quietly. Only a failed request
             // needs an action in the timeline; its appearance is anchor-preserved.

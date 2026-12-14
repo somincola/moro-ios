@@ -22,14 +22,15 @@ struct DetailPostCard: View {
     @StateObject private var translationViewModel = StatusTranslationViewModel()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: theme.spacing.s) {
-            HStack(alignment: .top, spacing: theme.spacing.m) {
+        let readingMetrics = theme.postReadingMetrics
+        VStack(alignment: .leading, spacing: readingMetrics.detailSectionSpacing) {
+            HStack(alignment: .top, spacing: readingMetrics.detailAvatarContentSpacing) {
                 Button(action: { actions.navigation?.onAvatarTap() }) {
                     MoroAvatar(
                         imageURL: status.account.avatarAnimatedURL,
                         staticImageURL: status.account.avatarURL,
                         initials: status.account.displayNameInitials, seed: status.account.placeholderSeed,
-                        size: 48
+                        size: readingMetrics.detailAvatarSize
                     )
                 }
                 .buttonStyle(.plain)
@@ -39,7 +40,7 @@ struct DetailPostCard: View {
                     createdAt: status.createdAt,
                     layoutMode: .detail,
                     onUsernameTap: { actions.navigation?.onUsernameTap() },
-                    avatarSize: 48
+                    avatarSize: readingMetrics.detailAvatarSize
                 )
 
                 Spacer()
@@ -69,7 +70,7 @@ struct DetailPostCard: View {
                             Text(MoroL10n.StatusDetail.viewEngagement)
                             Image(systemName: "chevron.forward").imageScale(.small)
                         }
-                        .font(theme.typography.caption)
+                        .font(readingMetrics.metadataFont)
                         .foregroundStyle(theme.colors.textSecondary)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())

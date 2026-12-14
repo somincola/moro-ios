@@ -70,9 +70,21 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
         private lazy var drawerEdgePanRecognizer: UIScreenEdgePanGestureRecognizer = {
             let recognizer = UIScreenEdgePanGestureRecognizer(
                 target: self,
-                action: #selector(handleDrawerEdgePan(_:))
+                action: #selector(handleDrawerPan(_:))
             )
             recognizer.delegate = self
+            return recognizer
+        }()
+        private lazy var drawerOpenPanRecognizer: UIPanGestureRecognizer = {
+            let recognizer = UIPanGestureRecognizer(
+                target: self,
+                action: #selector(handleDrawerPan(_:))
+            )
+            recognizer.delegate = self
+            recognizer.cancelsTouchesInView = true
+            recognizer.delaysTouchesBegan = false
+            recognizer.delaysTouchesEnded = false
+            recognizer.maximumNumberOfTouches = 1
             return recognizer
         }()
 
@@ -152,15 +164,97 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
         private func installDrawerEdgeGesture() {
             drawerEdgePanRecognizer.edges = view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? .right : .left
             view.addGestureRecognizer(drawerEdgePanRecognizer)
+            view.addGestureRecognizer(drawerOpenPanRecognizer)
+        }
+
+        private var isLayoutRTL: Bool {
+            view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        }
+
+        private var supportsFullWidthDrawerPan: Bool {
+            UIDevice.current.userInterfaceIdiom == .phone
+                || traitCollection.horizontalSizeClass == .compact
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if gestureRecognizer === drawerOpenPanRecognizer {
+                guard supportsFullWidthDrawerPan,
+                    coordinator.canOpenDrawerBySwipe(isRTL: isLayoutRTL)
+                else { return false }
+                if let touchedView = touch.view, touchedView.isDescendant(of: mainTabController.tabBar) {
+                    return false
+                }
+                if Self.touchStartsInsideHorizontalScrollView(touch, stoppingAt: view) {
+                    return false
+                }
+                return true
+            }
+            return true
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard gestureRecognizer === drawerEdgePanRecognizer else { return true }
-            return coordinator.canOpenDrawerByEdgeSwipe
+            if gestureRecognizer === drawerEdgePanRecognizer {
+                return coordinator.canOpenDrawerBySwipe(isRTL: isLayoutRTL)
+            }
+            if gestureRecognizer === drawerOpenPanRecognizer {
+                guard supportsFullWidthDrawerPan,
+                    coordinator.canOpenDrawerBySwipe(isRTL: isLayoutRTL)
+                else { return false }
+                let translation = drawerOpenPanRecognizer.translation(in: view)
+                let velocity = drawerOpenPanRecognizer.velocity(in: view)
+                let directedTranslation = isLayoutRTL ? -translation.x : translation.x
+                let directedVelocity = isLayoutRTL ? -velocity.x : velocity.x
+                let usesTranslation = hypot(translation.x, translation.y) >= 4
+                let primaryDirected = usesTranslation ? directedTranslation : directedVelocity
+                let primaryAbsX = usesTranslation ? abs(translation.x) : abs(velocity.x)
+                let primaryAbsY = usesTranslation ? abs(translation.y) : abs(velocity.y)
+                return primaryDirected > 0
+                    && primaryAbsX > primaryAbsY * PostSwipeGestureMetrics.horizontalIntentRatio
+            }
+            return true
         }
 
-        @objc private func handleDrawerEdgePan(_ recognizer: UIScreenEdgePanGestureRecognizer) {
-            let isRTL = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            if gestureRecognizer === drawerOpenPanRecognizer {
+                return otherGestureRecognizer === drawerEdgePanRecognizer
+            }
+            return false
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            if gestureRecognizer === drawerOpenPanRecognizer {
+                return otherGestureRecognizer is UIPanGestureRecognizer
+                    && otherGestureRecognizer.view is UIScrollView
+            }
+            return false
+        }
+
+        private static func touchStartsInsideHorizontalScrollView(
+            _ touch: UITouch,
+            stoppingAt boundaryView: UIView?
+        ) -> Bool {
+            var current = touch.view
+            while let currentView = current, currentView !== boundaryView {
+                if let scrollView = currentView as? UIScrollView,
+                    scrollView.isScrollEnabled,
+                    !scrollView.alwaysBounceVertical,
+                    scrollView.contentSize.width > scrollView.bounds.width + 4
+                {
+                    return true
+                }
+                current = currentView.superview
+            }
+            return false
+        }
+
+        @objc private func handleDrawerPan(_ recognizer: UIPanGestureRecognizer) {
+            let isRTL = isLayoutRTL
             let leadingInset = isRTL ? view.safeAreaInsets.right : view.safeAreaInsets.left
             let drawerWidth = MoroNavigationDrawer.preferredWidth(
                 containerWidth: view.bounds.width,
@@ -650,6 +744,7 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
                     self?.routeView(route, router) ?? AnyView(EmptyView())
                 },
                 theme: appliedTheme,
+                drawerGate: coordinator.drawerGate,
                 showsNavigationBarAtRoot: showsNavigationBarAtRoot(for: tab),
                 onRootStateChanged: { [weak self] isAtRoot in
                     guard let self else { return }
@@ -730,20 +825,24 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
 
         private var contentRootView: AnyView
         private var appliedTheme: MoroTheme
+        private let drawerGate: PostSwipeDrawerGate
 
         init(
             rootView: AnyView,
             sceneDescriptor: MoroSceneDescriptor,
-            theme: MoroTheme
+            theme: MoroTheme,
+            drawerGate: PostSwipeDrawerGate
         ) {
             self.contentRootView = rootView
             self.sceneDescriptor = sceneDescriptor
             self.appliedTheme = theme
+            self.drawerGate = drawerGate
             super.init(
                 rootView: Self.hostedRootView(
                     rootView,
                     sceneDescriptor: sceneDescriptor,
-                    theme: theme
+                    theme: theme,
+                    drawerGate: drawerGate
                 )
             )
         }
@@ -760,7 +859,12 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
 
         func updateContent(_ content: AnyView) {
             contentRootView = content
-            rootView = Self.hostedRootView(content, sceneDescriptor: sceneDescriptor, theme: appliedTheme)
+            rootView = Self.hostedRootView(
+                content,
+                sceneDescriptor: sceneDescriptor,
+                theme: appliedTheme,
+                drawerGate: drawerGate
+            )
         }
 
         func apply(theme: MoroTheme) {
@@ -776,7 +880,8 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
                 rootView = Self.hostedRootView(
                     contentRootView,
                     sceneDescriptor: sceneDescriptor,
-                    theme: theme
+                    theme: theme,
+                    drawerGate: drawerGate
                 )
             }
             view.backgroundColor = UIColor(sceneDescriptor.canvas.backgroundColor(in: theme))
@@ -785,13 +890,15 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
         private static func hostedRootView(
             _ rootView: AnyView,
             sceneDescriptor: MoroSceneDescriptor,
-            theme: MoroTheme
+            theme: MoroTheme,
+            drawerGate: PostSwipeDrawerGate
         ) -> AnyView {
             AnyView(
                 MoroSceneHost(descriptor: sceneDescriptor) {
                     rootView
                 }
                 .moroTheme(theme)
+                .environment(\.postSwipeDrawerGate, drawerGate)
             )
         }
     }
@@ -809,6 +916,7 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
         private var showsNavigationBarAtRoot: Bool
         private let rootSceneDescriptor: MoroSceneDescriptor
         private var appliedTheme: MoroTheme
+        private let drawerGate: PostSwipeDrawerGate
 
         init(
             tab: MainTab,
@@ -816,6 +924,7 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
             rootView: AnyView,
             routeView: @escaping (Route, AppRouter) -> AnyView,
             theme: MoroTheme,
+            drawerGate: PostSwipeDrawerGate,
             showsNavigationBarAtRoot: Bool,
             onRootStateChanged: @escaping (Bool) -> Void,
             onSceneChanged: @escaping (MoroSceneDescriptor) -> Void
@@ -823,6 +932,7 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
             self.router = router
             self.routeView = routeView
             self.appliedTheme = theme
+            self.drawerGate = drawerGate
             self.onRootStateChanged = onRootStateChanged
             self.onSceneChanged = onSceneChanged
             self.showsNavigationBarAtRoot = showsNavigationBarAtRoot
@@ -831,7 +941,8 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
                 rootViewController: MainShellHostingController(
                     rootView: rootView,
                     sceneDescriptor: tab.rootSceneDescriptor,
-                    theme: theme
+                    theme: theme,
+                    drawerGate: drawerGate
                 )
             )
             self.router.navigator = self
@@ -852,7 +963,8 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
                     MainShellHostingController(
                         rootView: rootView,
                         sceneDescriptor: rootSceneDescriptor,
-                        theme: appliedTheme
+                        theme: appliedTheme,
+                        drawerGate: drawerGate
                     )
                 ],
                 animated: false
@@ -882,7 +994,8 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
             let controller = MainShellHostingController(
                 rootView: routeView(route, router),
                 sceneDescriptor: route.sceneDescriptor,
-                theme: appliedTheme
+                theme: appliedTheme,
+                drawerGate: drawerGate
             )
             pushViewController(controller, animated: true)
         }
@@ -901,7 +1014,8 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
             let controller = MainShellHostingController(
                 rootView: routeView(route, router),
                 sceneDescriptor: route.sceneDescriptor,
-                theme: appliedTheme
+                theme: appliedTheme,
+                drawerGate: drawerGate
             )
             guard viewControllers.count > 1 else {
                 pushViewController(controller, animated: false)
@@ -925,12 +1039,14 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
                 ?? MainShellHostingController(
                     rootView: AnyView(EmptyView()),
                     sceneDescriptor: rootSceneDescriptor,
-                    theme: appliedTheme
+                    theme: appliedTheme,
+                    drawerGate: drawerGate
                 )
             let controller = MainShellHostingController(
                 rootView: routeView(route, router),
                 sceneDescriptor: route.sceneDescriptor,
-                theme: appliedTheme
+                theme: appliedTheme,
+                drawerGate: drawerGate
             )
             setViewControllers([root, controller], animated: true)
         }

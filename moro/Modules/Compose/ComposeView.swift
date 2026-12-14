@@ -149,6 +149,8 @@ struct ComposeView: View {
     
     @State private var selectedPhotos: [PhotosPickerItem] = []
     @State private var destination: ComposeDestination?
+    @State private var pendingAccountPickerSelectionID: String?
+    @State private var pendingRemoteMediaSwitchTargetID: String?
     @State private var showsCameraAccessAlert = false
     @State private var isExpandedEditor = false
     @State private var inputMode: ComposeInputMode = .keyboard
@@ -181,6 +183,7 @@ struct ComposeView: View {
         context: ComposeViewModel.ComposeContext,
         apiClient: MastodonAPI,
         currentUserID: String? = nil,
+        accountSwitching: ComposeAccountSwitching? = nil,
         draftStore: ComposeDraftStore? = nil,
         initialDraft: ComposeDraft? = nil,
         accountCache: AccountCache? = nil,
@@ -193,6 +196,7 @@ struct ComposeView: View {
             context: context,
             apiClient: apiClient,
             currentUserID: currentUserID,
+            accountSwitching: accountSwitching,
             accountCache: accountCache,
             initialDraft: initialDraft
         )
@@ -212,16 +216,21 @@ struct ComposeView: View {
         self.onPublish = onPublish
     }
     
+    private var currentPostingAccount: Account? {
+        viewModel.selectedPostingAccount?.account ?? appState.currentAccount
+    }
+
     // Current user avatar info
-    private var currentUserAvatar: (url: URL?, staticURL: URL?, initials: String) {
-        if let account = appState.currentAccount {
+    private var currentUserAvatar: (url: URL?, staticURL: URL?, initials: String, seed: String?) {
+        if let account = currentPostingAccount {
             return (
                 url: account.avatarAnimatedURL,
                 staticURL: account.avatarURL,
-                initials: account.displayNameInitials
+                initials: account.displayNameInitials,
+                seed: account.placeholderSeed
             )
         }
-        return (url: nil, staticURL: nil, initials: "ME")
+        return (url: nil, staticURL: nil, initials: "ME", seed: nil)
     }
 
     private var sheetDestination: Binding<ComposeDestination?> {
@@ -244,289 +253,235 @@ struct ComposeView: View {
         viewModel.isPublishing || viewModel.hasPublished
     }
     
-    /// iOS 26+: the system confirm button with an arrow (the title stays the accessibility label),
-    /// so it can move into iPhone Duo's vertical side bar; earlier systems keep the text button.
-    @ViewBuilder
-    private var publishButton: some View {
-        if #available(iOS 26.0, *) {
-            Button(role: .confirm) {
-                Task { await publish() }
-            } label: {
-                if isPublishingOrClosing {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Label(primaryActionTitle, systemImage: "arrow.up")
-                }
-            }
-            .keyboardShortcut(.return, modifiers: .command)
-        } else {
-            Button {
-                Task { await publish() }
-            } label: {
-                ZStack {
-                    Text(primaryActionTitle)
-                        .opacity(isPublishingOrClosing ? 0 : 1)
-                    if isPublishingOrClosing {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                }
-            }
-            .fontWeight(.semibold)
-            .keyboardShortcut(.return, modifiers: .command)
-        }
-    }
-
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                if isExpandedEditor && viewModel.isEditingSourceReady {
-                    VStack(spacing: theme.spacing.s) {
-                        if viewModel.isContentWarningActive { contentWarningSection }
-                        textInputSection
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                    .padding(theme.spacing.m)
-                } else {
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            if let originalStatus = viewModel.originalStatus {
-                                ComposeOriginalPostSection(
-                                    originalStatus: originalStatus,
-                                    presentationStyle: originalPostPresentationStyle
-                                )
-                            }
-
-                            if viewModel.isEditingSourceReady {
-                                inputSection
+            composeRootContent
+                .modifier(
+                    ComposeNavigationChromeModifier(
+                        navigationTitle: navigationTitle,
+                        hasDraftableContent: viewModel.hasDraftableContent,
+                        isEditingSourceReady: viewModel.isEditingSourceReady,
+                        isPublishingOrClosing: isPublishingOrClosing,
+                        canPublish: viewModel.canPublish,
+                        isExpandedEditor: isExpandedEditor,
+                        canReorderMedia: viewModel.mediaAttachments.count >= 2,
+                        primaryActionTitle: primaryActionTitle,
+                        publishingButtonText: publishingButtonText,
+                        onCancel: {
+                            if viewModel.hasDraftableContent || viewModel.hasPendingSharedMedia {
+                                destination = .discardConfirmation
                             } else {
-                                editSourcePlaceholder
+                                discardDraftAndDismiss()
                             }
-                        }
-                    }
-                    .scrollContentBackground(.hidden)
-                    .contentShape(Rectangle())
-                    .scrollDismissesKeyboard(.interactively)
-                    .onScrollPhaseChange { _, phase in emojiInput.editor?.setEmojiPageScrolling(phase != .idle) }
-                    .accessibilityIdentifier("compose.contentScroll")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-
-                publishFailureNotice
-
-                if let token = autocompleteToken {
-                    ComposeSuggestionsView(token: token, model: autocomplete) { suggestion in
-                        insertSuggestion(suggestion, for: token)
-                    }
-                }
-
-                bottomSection
-                    .disabled(!viewModel.isEditingSourceReady)
-            }
-            .disabled(isPublishingOrClosing)
-            .background(theme.colors.background)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    sharedImportNotice
-                    if let feedback = mediaImportFeedback {
-                        InlineFeedbackCard(kind: feedback.kind, message: feedback.text,
-                            actionTitle: MoroL10n.Common.ok, action: { mediaImportFeedback = nil })
-                            .padding(theme.spacing.m)
-                            .accessibilityIdentifier("compose.mediaImportError")
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle(navigationTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            // Block swipe-to-dismiss while there's unsaved content so the user is routed
-            // through the Cancel button's save-draft / discard confirmation instead of
-            // silently losing the post.
-            .interactiveDismissDisabled(viewModel.hasDraftableContent)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    MoroToolbarButton(MoroL10n.Common.cancel, kind: .close) {
-                        if viewModel.hasDraftableContent || viewModel.hasPendingSharedMedia {
-                            destination = .discardConfirmation
-                        } else {
-                            discardDraftAndDismiss()
-                        }
-                    }
-                    .disabled(isPublishingOrClosing)
-                }
-
-                ToolbarItemGroup(placement: .navigationBarTrailing) {
-                    Menu {
-                        Button {
+                        },
+                        onToggleExpand: {
                             let selection = textSelection
                             isExpandedEditor.toggle()
                             textSelectionCommand = ComposeTextSelectionCommand(
                                 range: selection, scrollsToSelection: true
                             )
-                        } label: {
-                            Label(isExpandedEditor ? MoroL10n.ComposeReading.collapse : MoroL10n.ComposeReading.expand,
-                                systemImage: isExpandedEditor ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                        }
-                        .accessibilityIdentifier("compose.expandEditor")
-                        Button {
+                        },
+                        onPreview: {
                             inputMode = .idle
                             destination = .preview
-                        } label: {
-                            Label(MoroL10n.ComposeReading.preview, systemImage: "eye")
-                        }
-                        .accessibilityIdentifier("compose.preview")
-                        Button {
+                        },
+                        onMediaOrder: {
                             inputMode = .idle
                             destination = .mediaOrder
-                        } label: {
-                            Label(MoroL10n.ComposeReading.mediaOrder, systemImage: "arrow.up.arrow.down")
+                        },
+                        onPublish: {
+                            Task { await publish() }
                         }
-                        .disabled(viewModel.mediaAttachments.count < 2)
-                        .accessibilityIdentifier("compose.mediaOrder")
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }
-                    .disabled(!viewModel.isEditingSourceReady || isPublishingOrClosing)
-                    .accessibilityLabel(MoroL10n.ComposeReading.options)
-                    .accessibilityIdentifier("compose.editorOptions")
-
-                    publishButton
-                    .disabled(!viewModel.canPublish)
-                    .accessibilityIdentifier("compose.postButton")
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(primaryActionTitle))
-                    .accessibilityValue(Text(isPublishingOrClosing ? publishingButtonText : ""))
-                }
-            }
-            .alert(
-                MoroL10n.Compose.missingAltTitle,
-                isPresented: destinationBinding(for: .missingAltTextConfirmation)
-            ) {
-                Button(MoroL10n.Common.cancel, role: .cancel) { }
-                Button(MoroL10n.Compose.continuePublish) {
-                    Task {
-                        await performPublish()
-                    }
-                }
-            } message: {
-                Text(MoroL10n.Compose.missingAltMessage)
-            }
-            .alert(
-                MoroL10n.ComposeDrafts.discardTitle,
-                isPresented: destinationBinding(for: .discardConfirmation)
-            ) {
-                Button(MoroL10n.ComposeDrafts.saveDraftAction) {
-                    saveDraftAndDismiss()
-                }
-                Button(MoroL10n.ComposeDrafts.discardAction, role: .destructive) {
-                    discardDraftAndDismiss()
-                }
-                Button(MoroL10n.Common.cancel, role: .cancel) { }
-            }
-            .alert(MoroL10n.Compose.cameraAccessTitle, isPresented: $showsCameraAccessAlert) {
-                Button(MoroL10n.Compose.cameraAccessOpenSettings) {
-                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                        UIApplication.shared.open(url)
-                    }
-                }
-                Button(MoroL10n.Common.cancel, role: .cancel) { }
-            } message: {
-                Text(MoroL10n.Compose.cameraAccessMessage)
-            }
-            .sheet(item: sheetDestination) { destination in
-                composeSheet(for: destination)
-            }
-            .photosPicker(
-                isPresented: destinationBinding(for: .photoLibrary),
-                selection: $selectedPhotos,
-                maxSelectionCount: max(viewModel.remainingMediaAttachmentSlots, 1),
-                selectionBehavior: .ordered,
-                matching: .any(of: [.images, .videos]),
-                preferredItemEncoding: .current
-            )
-            .fileImporter(
-                isPresented: destinationBinding(for: .fileImporter),
-                allowedContentTypes: [.image, .movie],
-                allowsMultipleSelection: false
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    if let url = urls.first {
-                        Task {
-                            await handleFileSelection(url)
-                        }
-                    }
-                case .failure:
-                    break
-                }
-            }
-            .onChange(of: selectedPhotos) { _, newValue in
-                guard !newValue.isEmpty else { return }
-                selectedPhotos = []
-                mediaImportFeedback = nil
-                let types = newValue.map(Self.mediaType(for:))
-                guard !viewModel.wouldBreakVideoRule(adding: types) else {
-                    showMediaImportFeedback(.failed(.videoMustBeAlone))
-                    return
-                }
-                let acceptedItems = Array(
-                    newValue.prefix(viewModel.remainingMediaAttachmentSlots)
-                )
-                let reservationIDs = viewModel.reserveMediaImports(
-                    types: Array(types.prefix(acceptedItems.count)))
-                guard !reservationIDs.isEmpty else { return }
-
-                Task {
-                    await handlePhotoSelections(
-                        acceptedItems,
-                        reservationIDs: reservationIDs
                     )
+                )
+                .modifier(
+                    ComposeAlertsModifier(
+                        missingAltPresented: destinationBinding(for: .missingAltTextConfirmation),
+                        discardPresented: destinationBinding(for: .discardConfirmation),
+                        cameraAccessPresented: $showsCameraAccessAlert,
+                        removeRemoteDraftMediaTargetID: $pendingRemoteMediaSwitchTargetID,
+                        onContinuePublish: {
+                            Task { await performPublish() }
+                        },
+                        onSaveDraftAndDismiss: saveDraftAndDismiss,
+                        onDiscardDraftAndDismiss: discardDraftAndDismiss,
+                        onConfirmRemoveRemoteMedia: { targetSessionID in
+                            Task {
+                                await switchPostingAccount(to: targetSessionID, removeRemoteDraftMedia: true)
+                            }
+                        }
+                    )
+                )
+                .modifier(
+                    ComposeMediaAndSheetModifier(
+                        sheetDestination: sheetDestination,
+                        photoLibraryPresented: destinationBinding(for: .photoLibrary),
+                        fileImporterPresented: destinationBinding(for: .fileImporter),
+                        selectedPhotos: $selectedPhotos,
+                        maxPhotoSelectionCount: max(viewModel.remainingMediaAttachmentSlots, 1),
+                        onPhotoSelectionChanged: handlePhotosPickerChange,
+                        onFileSelected: { url in
+                            Task { await handleFileSelection(url) }
+                        },
+                        onSheetDismiss: {
+                            if let targetSessionID = pendingAccountPickerSelectionID {
+                                pendingAccountPickerSelectionID = nil
+                                Task {
+                                    await switchPostingAccount(to: targetSessionID)
+                                }
+                            }
+                        },
+                        makeSheet: makeDestinationSheet(for:)
+                    )
+                )
+                .modifier(
+                    ComposeLifecycleModifier(
+                        scenePhase: scenePhase,
+                        autocompleteTaskID: ComposeAutocompleteTaskID(
+                            token: autocompleteToken,
+                            accountRevision: viewModel.activeAccountRevision
+                        ),
+                        accountSyncTaskID: "\(viewModel.activeAccountRevision)|\(accountHost ?? "")",
+                        accountSwitchMediaFeedback: viewModel.accountSwitchMediaFeedback,
+                        onAppear: {
+                            sharedEditingSession.activate()
+                            startSharedImports()
+                        },
+                        onDisappear: {
+                            viewModel.cancelLiveActivityIfNeeded()
+                            if isCompletingPublish {
+                                AppLogger.debug("[Compose] Published composer disappeared")
+                            }
+                        },
+                        onSharedHandoffReceived: {
+                            startSharedImports()
+                        },
+                        onKeyboardFrameChanged: updateEmojiPickerHeight(from:),
+                        onScenePhaseChanged: handleScenePhaseChange,
+                        onPowerStateChanged: {
+                            lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+                        },
+                        onLoadInstanceLimits: {
+                            await viewModel.loadInstanceLimits()
+                        },
+                        onLoadEditingSource: {
+                            await loadEditingSource()
+                        },
+                        onLoadAutocomplete: {
+                            await autocomplete.load(for: autocompleteToken)
+                        },
+                        onSyncAccountClient: {
+                            autocomplete.updateAPIClient(
+                                viewModel.apiClient,
+                                emojiHost: accountHost,
+                                isTemporaryClient: viewModel.isUsingAlternatePostingAccount
+                            )
+                        },
+                        onAccountSwitchMediaFeedback: { failure in
+                            showMediaImportFeedback(.failed(failure))
+                            viewModel.accountSwitchMediaFeedback = nil
+                        }
+                    )
+                )
+        }
+    }
+
+    @ViewBuilder
+    private var composeRootContent: some View {
+        VStack(spacing: 0) {
+            if isExpandedEditor && viewModel.isEditingSourceReady {
+                VStack(spacing: theme.spacing.s) {
+                    if viewModel.isContentWarningActive { contentWarningSection }
+                    textInputSection
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .padding(theme.spacing.m)
+            } else {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        if let originalStatus = viewModel.originalStatus {
+                            ComposeOriginalPostSection(
+                                originalStatus: originalStatus,
+                                presentationStyle: originalPostPresentationStyle
+                            )
+                        }
+
+                        if viewModel.isEditingSourceReady {
+                            inputSection
+                        } else {
+                            editSourcePlaceholder
+                        }
+                    }
+                }
+                .scrollContentBackground(.hidden)
+                .contentShape(Rectangle())
+                .scrollDismissesKeyboard(.interactively)
+                .onScrollPhaseChange { _, phase in emojiInput.editor?.setEmojiPageScrolling(phase != .idle) }
+                .accessibilityIdentifier("compose.contentScroll")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            publishFailureNotice
+
+            if let token = autocompleteToken {
+                ComposeSuggestionsView(token: token, model: autocomplete) { suggestion in
+                    insertSuggestion(suggestion, for: token)
                 }
             }
-            .onAppear {
-                sharedEditingSession.activate()
-                startSharedImports()
-            }
-            .onDisappear {
-                viewModel.cancelLiveActivityIfNeeded()
-                if isCompletingPublish {
-                    AppLogger.debug("[Compose] Published composer disappeared")
-                }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: SharedComposeHandoff.received)) { _ in
-                startSharedImports()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { notification in
-                updateEmojiPickerHeight(from: notification)
-            }
-            .onChange(of: scenePhase) { _, newPhase in
-                if newPhase == .background {
-                    autosaveDraftIfNeeded()
-                    if sharedImportTask != nil { sharedImportInterrupted = true }
-                } else if newPhase == .active {
-                    // A batch cut short in the background is resumed once automatically,
-                    // instead of waiting for the person to tap "Retry".
-                    let resume = sharedImportInterrupted && sharedImportTask == nil
-                    if resume { sharedImportInterrupted = false }
-                    startSharedImports(retry: resume)
-                }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
-                lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
-            }
-            .task(priority: .utility) {
-                await viewModel.loadInstanceLimits()
-            }
-            .task {
-                await loadEditingSource()
-            }
-            .task(id: autocompleteToken) {
-                await autocomplete.load(for: autocompleteToken)
-            }
-            .task(id: accountHost) {
-                autocomplete.useEmojiCatalog(for: accountHost)
-            }
+
+            bottomSection
+                .disabled(!viewModel.isEditingSourceReady)
+        }
+        .disabled(isPublishingOrClosing)
+        .background(theme.colors.background)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ComposeTopNoticeInsetView(
+                sharedImportMessage: sharedImportMessage
+                    ?? (viewModel.sharedStagingUnreadable ? MoroL10n.ShareImport.retryMessage : nil),
+                sharedImportActionsDisabled: sharedImportTask != nil || isPublishingOrClosing,
+                mediaImportFeedback: mediaImportFeedback,
+                onRetrySharedImports: { startSharedImports(retry: true) },
+                onIgnoreSharedImports: ignorePendingSharedImports,
+                onDismissMediaFeedback: { mediaImportFeedback = nil }
+            )
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func handlePhotosPickerChange(_ newValue: [PhotosPickerItem]) {
+        guard !newValue.isEmpty else { return }
+        selectedPhotos = []
+        mediaImportFeedback = nil
+        let types = newValue.map(Self.mediaType(for:))
+        guard !viewModel.wouldBreakVideoRule(adding: types) else {
+            showMediaImportFeedback(.failed(.videoMustBeAlone))
+            return
+        }
+        let acceptedItems = Array(
+            newValue.prefix(viewModel.remainingMediaAttachmentSlots)
+        )
+        let reservationIDs = viewModel.reserveMediaImports(
+            types: Array(types.prefix(acceptedItems.count)))
+        guard !reservationIDs.isEmpty else { return }
+
+        Task {
+            await handlePhotoSelections(
+                acceptedItems,
+                reservationIDs: reservationIDs
+            )
+        }
+    }
+
+    private func handleScenePhaseChange(_ newPhase: ScenePhase) {
+        if newPhase == .background {
+            autosaveDraftIfNeeded()
+            if sharedImportTask != nil { sharedImportInterrupted = true }
+        } else if newPhase == .active {
+            // A batch cut short in the background is resumed once automatically,
+            // instead of waiting for the person to tap "Retry".
+            let resume = sharedImportInterrupted && sharedImportTask == nil
+            if resume { sharedImportInterrupted = false }
+            startSharedImports(retry: resume)
         }
     }
 
@@ -579,75 +534,35 @@ struct ComposeView: View {
         )
     }
 
-    @ViewBuilder
-    private func composeSheet(for destination: ComposeDestination) -> some View {
-        switch destination {
-        case .preview:
-            ComposePreviewSheet(viewModel: viewModel, autocomplete: autocomplete, account: appState.currentAccount)
-                .moroNavigationSheetSurface(detents: [.large])
-        case .mediaOrder:
-            ComposeMediaOrderSheet(viewModel: viewModel)
-                .moroNavigationSheetSurface(detents: [.large])
-        case .drafts:
-            ComposeDraftsSheet(
-                accountID: appState.currentAccount?.id,
-                draftStore: draftStore
-            ) { draft in
+    private func makeDestinationSheet(for target: ComposeDestination) -> ComposeDestinationSheetHost {
+        ComposeDestinationSheetHost(
+            destination: target,
+            viewModel: viewModel,
+            autocomplete: autocomplete,
+            draftStore: draftStore,
+            currentPostingAccount: currentPostingAccount,
+            editingAltText: $editingAltText,
+            pendingScheduledDate: $pendingScheduledDate,
+            onDismissSheet: { self.destination = nil },
+            onSelectPostingAccount: { selected in
+                self.pendingAccountPickerSelectionID = selected.sessionID
                 self.destination = nil
-                let previousImport = sharedImportTask
-                previousImport?.cancel()
-                viewModel.applyRestoredDraft(draft)
-                hasProcessedSharedImport = true
-                attemptedSharedImportIDs.removeAll()
-                pendingSharedImportIDs.removeAll()
-                sharedImportMessage = nil
-                Task { @MainActor in
-                    await previousImport?.value
-                    startSharedImports()
+            },
+            onRestoreDraft: { draft in
+                self.destination = nil
+                Task {
+                    await restoreDraftFromSheet(draft)
                 }
-                AppFeedbackCenter.shared.showInfo(MoroL10n.ComposeDrafts.restored)
-            }
-            .moroNavigationSheetSurface(detents: [.large])
-            .accessibilityIdentifier("compose.draftsSheet")
-        case .camera:
-            CameraView { image in
+            },
+            onCapturedImage: { image in
                 self.destination = nil
                 Task {
                     await handleImageSelection(image)
                 }
-            }
-        case .altText(let attachmentID):
-            if let attachment = viewModel.mediaAttachment(id: attachmentID) {
-                AltTextEditorView(
-                    altText: $editingAltText,
-                    imageURL: attachment.previewURL ?? attachment.url,
-                    onSave: {
-                        viewModel.updateMediaAltText(id: attachmentID, altText: editingAltText)
-                        self.destination = nil
-                    },
-                    onCancel: {
-                        self.destination = nil
-                    }
-                )
-                .moroNavigationSheetSurface(detents: [.large])
-            }
-        case .language:
-            NavigationStack {
-                PostLanguagePickerView(
-                    title: MoroL10n.Language.composePickerTitle,
-                    selectedLanguageCode: $viewModel.selectedLanguageCode,
-                    defaultBehavior: settings.defaultPostLanguageBehavior,
-                    showsDismissButton: true
-                )
-            }
-            .moroNavigationSheetSurface(detents: [.large])
-        case .schedule:
-            schedulePickerSheet
-                .moroNavigationSheetSurface(detents: [.large])
-                .accessibilityIdentifier("compose.scheduleSheet")
-        case .photoLibrary, .fileImporter, .missingAltTextConfirmation, .discardConfirmation:
-            EmptyView()
-        }
+            },
+            onApplySchedule: applyScheduledDate,
+            onClearSchedule: clearScheduledDate
+        )
     }
 
     // MARK: - Navigation Title
@@ -675,44 +590,9 @@ struct ComposeView: View {
     }
     
     // MARK: - Content Warning Section
-    
-    @ViewBuilder
+
     private var contentWarningSection: some View {
-        TextField(
-            "",
-            text: $viewModel.contentWarning,
-            prompt: Text(MoroL10n.Compose.contentWarningPlaceholder)
-                .foregroundStyle(theme.colors.textSecondary),
-            axis: .vertical
-        )
-        .textFieldStyle(.plain)
-        .font(theme.typography.body)
-        .foregroundStyle(theme.colors.textPrimary)
-        .tint(theme.colors.primary500)
-        .lineLimit(1...3)
-        .padding(.horizontal, theme.spacing.m + 5)
-        .padding(.vertical, theme.spacing.s)
-        .frame(minHeight: 44)
-        .accessibilityIdentifier("compose.contentWarningInput")
-        .accessibilityLabel(MoroL10n.Compose.contentWarningPlaceholder)
-        .background(theme.colors.surfaceSubtle)
-        .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(theme.colors.borderSubtle, lineWidth: 1)
-        }
-        .overlay(alignment: .leading) {
-            Image("ContentWarningHazardStripe")
-                .resizable(resizingMode: .tile)
-                .frame(width: 5)
-                .accessibilityHidden(true)
-        }
-        .overlay(alignment: .trailing) {
-            Image("ContentWarningHazardStripe")
-                .resizable(resizingMode: .tile)
-                .frame(width: 5)
-                .accessibilityHidden(true)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        ComposeContentWarningField(text: $viewModel.contentWarning)
     }
     
     // MARK: - Input Section
@@ -745,61 +625,33 @@ struct ComposeView: View {
     }
 
     private var composeIdentityHeader: some View {
-        HStack(spacing: theme.spacing.s) {
-            MoroAvatar(
-                imageURL: currentUserAvatar.url,
-                staticImageURL: currentUserAvatar.staticURL,
-                initials: currentUserAvatar.initials,
-                size: usesCompactReplyComposerLayout ? 36 : 40
-            )
-
-            if supportsAudienceConfiguration {
-                Menu {
-                    audienceMenuContent
-                } label: {
-                    audienceHeaderControl
-                }
-                .menuStyle(.borderlessButton)
-                .accessibilityIdentifier("compose.audienceMenu")
-            }
-
-            Spacer(minLength: 0)
-        }
-        .frame(minHeight: MoroUtilityButtonMetrics.hitTargetSize)
-    }
-
-    private var audienceHeaderControl: some View {
-        let isActive = isAudienceConfigurationCustomized
-        let color = isActive ? theme.colors.primary500 : theme.colors.textSecondary
-
-        return HStack(spacing: 6) {
-            Image(systemName: visibilityIcon)
-                .moroScaledFont(size: 13, weight: .semibold)
-
-            Text(audienceConfigurationSummary)
-                .font(theme.typography.caption)
-                .fontWeight(.semibold)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-
-            Image(systemName: "chevron.down")
-                .moroScaledFont(size: 9, weight: .bold)
-        }
-        .foregroundStyle(color)
-        .padding(.horizontal, 10)
-        .frame(minHeight: 34)
-        .background(
-            Capsule(style: .continuous)
-                .fill(isActive ? color.opacity(0.10) : theme.colors.surfaceSubtle)
+        let avatar = currentUserAvatar
+        let switchTitle = viewModel.selectedPostingAccount?.displayTitle
+            ?? currentPostingAccount?.displayNameFormatted
+            ?? ""
+        return ComposeIdentityHeaderView(
+            avatarURL: avatar.url,
+            avatarStaticURL: avatar.staticURL,
+            avatarInitials: avatar.initials,
+            avatarSeed: avatar.seed,
+            avatarSize: usesCompactReplyComposerLayout ? 36 : 40,
+            hasAccountSwitcherControl: viewModel.hasAccountSwitcherControl,
+            canSwitchPostingAccount: viewModel.canSwitchPostingAccount,
+            switchAccountAccessibilityLabel: MoroL10n.Compose.switchAccountAccessibility(switchTitle),
+            onTapAccountAvatar: {
+                inputMode = .idle
+                destination = .accountPicker
+            },
+            supportsAudienceConfiguration: supportsAudienceConfiguration,
+            visibility: viewModel.visibility,
+            quotePolicy: viewModel.quotePolicy,
+            showsQuotePolicyOption: showsQuotePolicyOption,
+            isAudienceCustomized: isAudienceConfigurationCustomized,
+            visibilityIcon: visibilityIcon,
+            audienceSummary: audienceConfigurationSummary,
+            onSelectVisibility: { viewModel.selectVisibility($0) },
+            onSelectQuotePolicy: { viewModel.quotePolicy = $0 }
         )
-        .overlay(
-            Capsule(style: .continuous)
-                .stroke(isActive ? color.opacity(0.24) : theme.colors.borderSubtle, lineWidth: 1)
-        )
-        .frame(minHeight: MoroUtilityButtonMetrics.hitTargetSize)
-        .contentShape(Capsule(style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(audienceConfigurationSummary))
     }
     
     // MARK: - Reply Context Hint
@@ -888,18 +740,6 @@ struct ComposeView: View {
         }
     }
 
-    private var inlineCharacterCounter: some View {
-        Text(inlineCharacterCounterText)
-            .moroScaledFont(size: 12, weight: .medium)
-            .monospacedDigit()
-            .foregroundStyle(inlineCharacterCounterColor)
-            .fixedSize()
-            .accessibilityIdentifier("compose.characterCounter")
-            .accessibilityLabel(MoroL10n.Compose.accessibilityCharacterProgress)
-            .accessibilityValue("\(viewModel.characterCount)/\(viewModel.maxCharacters)")
-            .allowsHitTesting(false)
-    }
-    
     // MARK: - Media Attachments Section
     
     @ViewBuilder
@@ -924,38 +764,9 @@ struct ComposeView: View {
         )
     }
 
-    @ViewBuilder
-    private var publishValidationBanner: some View {
-        if let reason = nonMediaPublishDisabledReason {
-            HStack(spacing: theme.spacing.s) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .moroScaledFont(size: 12, weight: .semibold)
-                    .foregroundStyle(theme.colors.warning)
-
-                Text(reason)
-                    .font(theme.typography.caption)
-                    .foregroundStyle(theme.colors.textSecondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(theme.colors.surfaceSubtle)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(theme.colors.warning.opacity(0.25), lineWidth: 1)
-            )
-            .padding(.horizontal, theme.spacing.m)
-            .padding(.bottom, theme.spacing.s)
-        }
-    }
-
     private var nonMediaPublishDisabledReason: String? {
         switch viewModel.publishBlocker {
-        case .mediaUploading, .mediaUploadFailed:
+        case .mediaUploading, .mediaUploadFailed, .mediaPendingUpload:
             return nil
         default:
             return viewModel.publishDisabledReason
@@ -987,433 +798,69 @@ struct ComposeView: View {
             }
         )
     }
-    
+
     // MARK: - Bottom Section
-    
-    @ViewBuilder
+
     private var bottomSection: some View {
-        VStack(spacing: 0) {
-            Divider()
-            publishValidationBanner
-            composeToolbar
-        }
-        .background(theme.colors.background)
-    }
-
-    @ViewBuilder
-    private func configurationChip(
-        icon: String,
-        title: String,
-        isActive: Bool
-    ) -> some View {
-        let color = isActive ? theme.colors.primary500 : theme.colors.textSecondary
-        HStack(spacing: 6) {
-            Image(systemName: icon)
-                .moroScaledFont(size: 11, weight: .semibold)
-            Text(title)
-                .font(theme.typography.caption)
-                .fontWeight(.semibold)
-        }
-        .foregroundStyle(color)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(
-            Capsule(style: .continuous)
-                .fill((isActive ? color : theme.colors.surfaceSubtle).opacity(isActive ? 0.12 : 1))
-        )
-        .overlay(
-            Capsule(style: .continuous)
-                .stroke((isActive ? color.opacity(0.24) : theme.colors.borderSubtle), lineWidth: 1)
-        )
-        .frame(minHeight: MoroUtilityButtonMetrics.hitTargetSize)
-    }
-
-    @ViewBuilder
-    private var composeToolbar: some View {
-        HStack(spacing: usesCompactReplyComposerLayout ? theme.spacing.s : theme.spacing.m) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: theme.spacing.s) {
-                    Menu {
-                        Button(action: {
-                            destination = .photoLibrary
-                        }) {
-                            HStack(spacing: theme.spacing.s) {
-                                Image(systemName: "photo.on.rectangle")
-                                    .moroScaledFont(size: 14)
-                                    .frame(width: 16)
-                                Text(MoroL10n.Compose.mediaPhotoLibrary)
-                                    .font(theme.typography.caption)
-                            }
-                        }
-
-                        Button(action: {
-                            // iPad and the Simulator can be camera-less; presenting
-                            // .camera anyway raises an exception.
-                            guard UIImagePickerController.isSourceTypeAvailable(.camera) else { return }
-                            Task {
-                                if await CameraAccess.requestIfNeeded() {
-                                    destination = .camera
-                                } else {
-                                    showsCameraAccessAlert = true
-                                }
-                            }
-                        }) {
-                            HStack(spacing: theme.spacing.s) {
-                                Image(systemName: "camera")
-                                    .moroScaledFont(size: 14)
-                                    .frame(width: 16)
-                                Text(MoroL10n.Compose.mediaTakePhotoOrVideo)
-                                    .font(theme.typography.caption)
-                            }
-                        }
-
-                        Button(action: {
-                            destination = .fileImporter
-                        }) {
-                            HStack(spacing: theme.spacing.s) {
-                                Image(systemName: "folder")
-                                    .moroScaledFont(size: 14)
-                                    .frame(width: 16)
-                                Text(MoroL10n.Compose.mediaBrowseFiles)
-                                    .font(theme.typography.caption)
-                            }
-                        }
-                    } label: {
-                        toolbarIcon(
-                            symbol: "photo",
-                            isActive: false,
-                            isDisabled: viewModel.isPollActive || !viewModel.canAddMedia
-                        )
-                    }
-                    .menuStyle(.borderlessButton)
-                    .disabled(viewModel.isPollActive || !viewModel.canAddMedia)
-                    .accessibilityLabel(Text(MoroL10n.Compose.toolbarMedia))
-                    .accessibilityIdentifier("compose.mediaMenu")
-
-                    Button(action: {
-                        toggleEmojiPicker()
-                    }) {
-                        toolbarIcon(
-                            symbol: inputMode.showsEmojiPicker ? "keyboard" : "face.smiling",
-                            isActive: inputMode.showsEmojiPicker,
-                            isDisabled: false
-                        )
-                    }
-                    .accessibilityIdentifier("compose.emojiToggle")
-                    .accessibilityLabel(Text(MoroL10n.Compose.toolbarEmoji))
-                    .accessibilityAddTraits(inputMode.showsEmojiPicker ? [.isSelected] : [])
-
-                    Button(action: {
-                        withAnimation(AnimationTokens.easing.springSoft) {
-                            viewModel.isContentWarningActive.toggle()
-                        }
-                    }) {
-                        toolbarIcon(
-                            symbol: viewModel.isContentWarningActive ? "exclamationmark.triangle.fill" : "exclamationmark.triangle",
-                            isActive: viewModel.isContentWarningActive,
-                            isDisabled: false,
-                            activeColor: theme.colors.error
-                        )
-                    }
-                    .accessibilityIdentifier("compose.contentWarningToggle")
-                    .accessibilityLabel(Text(MoroL10n.Compose.toolbarContentWarning))
-                    .accessibilityAddTraits(viewModel.isContentWarningActive ? [.isSelected] : [])
-
-                    if supportsPollConfiguration {
-                        Button(action: {
-                            if !viewModel.isPollActive && !viewModel.mediaAttachments.isEmpty {
-                                AppFeedbackCenter.shared.showInfo(MoroL10n.Compose.toastPollMediaConflict)
-                                return
-                            }
-                            withAnimation(AnimationTokens.easing.springSoft) {
-                                isExpandedEditor = false
-                                viewModel.isPollActive.toggle()
-                            }
-                        }) {
-                            toolbarIcon(
-                                symbol: viewModel.isPollActive ? "chart.bar.fill" : "chart.bar",
-                                isActive: viewModel.isPollActive,
-                                isDisabled: false
-                            )
-                        }
-                        .accessibilityIdentifier("compose.pollToggle")
-                        .accessibilityLabel(Text(MoroL10n.Compose.toolbarPoll))
-                        .accessibilityAddTraits(viewModel.isPollActive ? [.isSelected] : [])
-                    }
-
-                    Button {
-                        openDrafts()
-                    } label: {
-                        toolbarIcon(
-                            symbol: "doc.text",
-                            isActive: false,
-                            isDisabled: false
-                        )
-                    }
-                    .padding(.leading, theme.spacing.xs)
-                    .accessibilityLabel(Text(MoroL10n.Compose.toolbarDrafts))
-                    .accessibilityIdentifier("compose.destination.drafts")
-
-                    if supportsScheduling {
-                        if viewModel.isSchedulingEnabled {
-                            Button {
-                                openSchedulePicker()
-                            } label: {
-                                configurationChip(
-                                    icon: "calendar.badge.clock",
-                                    title: scheduledPublishSummary(for: viewModel.scheduledAt),
-                                    isActive: true
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("compose.scheduleToggle")
-                        } else {
-                            Button {
-                                openSchedulePicker()
-                            } label: {
-                                toolbarIcon(
-                                    symbol: "calendar.badge.clock",
-                                    isActive: false,
-                                    isDisabled: false
-                                )
-                            }
-                            .accessibilityLabel(Text(MoroL10n.Compose.scheduleTitle))
-                            .accessibilityIdentifier("compose.scheduleToggle")
-                        }
-                    }
-
-                    if supportsLanguageSelection {
-                        Menu {
-                            languageQuickMenuContent
-                        } label: {
-                            toolbarLanguageControl
-                        }
-                        .menuStyle(.borderlessButton)
-                        .accessibilityLabel(Text(MoroL10n.Compose.toolbarLanguage))
-                        .accessibilityValue(toolbarLanguageBadgeText ?? "")
-                        .accessibilityIdentifier("compose.languageMenu")
-                    }
-
-                }
-            }
-            inlineCharacterCounter
-        }
-        .padding(.horizontal, theme.spacing.m)
-        .padding(.vertical, usesCompactReplyComposerLayout ? theme.spacing.xs : theme.spacing.s)
-        // Keep fixed-size toolbar chrome readable without allowing scaled SF Symbols
-        // to overflow their 44pt controls. The editor above still receives the
-        // user's full Dynamic Type preference.
-        .dynamicTypeSize(.xSmall ... .xxxLarge)
-    }
-
-    @ViewBuilder
-    private var toolbarLanguageControl: some View {
-        if let languageBadge = toolbarLanguageBadgeText {
-            toolbarBadge(
-                title: languageBadge,
-                isActive: isExplicitLanguageSelection
-            )
-        } else {
-            toolbarIcon(
-                symbol: "character.bubble",
-                isActive: false,
-                isDisabled: false
-            )
-        }
-    }
-
-    @ViewBuilder
-    private func toolbarBadge(title: String, isActive: Bool) -> some View {
-        let color = isActive ? theme.colors.primary500 : theme.colors.textSecondary
-        Text(title)
-            .moroScaledFont(size: 11, weight: .bold)
-            .monospaced()
-            .foregroundStyle(color)
-            .padding(.horizontal, 8)
-            .frame(height: 34)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill((isActive ? color : theme.colors.surfaceSubtle).opacity(isActive ? 0.12 : 1))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(theme.colors.borderSubtle, lineWidth: 1)
-            )
-            .frame(minWidth: MoroUtilityButtonMetrics.hitTargetSize, minHeight: MoroUtilityButtonMetrics.hitTargetSize)
-    }
-
-    @ViewBuilder
-    private var audienceMenuContent: some View {
-        Section(MoroL10n.Compose.optionVisibility) {
-            audienceMenuButton(title: MoroL10n.Compose.visibilityPublic, isSelected: viewModel.visibility == .public) {
-                viewModel.visibility = .public
-            }
-            audienceMenuButton(title: MoroL10n.Compose.visibilityUnlisted, isSelected: viewModel.visibility == .unlisted) {
-                viewModel.visibility = .unlisted
-            }
-            audienceMenuButton(title: MoroL10n.Compose.visibilityFollowersOnly, isSelected: viewModel.visibility == .followers) {
-                viewModel.visibility = .followers
-            }
-            audienceMenuButton(title: MoroL10n.Compose.visibilityMentionedOnly, isSelected: viewModel.visibility == .direct) {
-                viewModel.visibility = .direct
-            }
-        }
-
-        if showsQuotePolicyOption {
-            Section(MoroL10n.Compose.optionQuote) {
-                audienceMenuButton(title: MoroL10n.Compose.quotePolicyAnyone, isSelected: viewModel.quotePolicy == .anyone) {
-                    viewModel.quotePolicy = .anyone
-                }
-                audienceMenuButton(title: MoroL10n.Compose.quotePolicyFollowers, isSelected: viewModel.quotePolicy == .followers) {
-                    viewModel.quotePolicy = .followers
-                }
-                audienceMenuButton(title: MoroL10n.Compose.quotePolicySelfOnly, isSelected: viewModel.quotePolicy == .none) {
-                    viewModel.quotePolicy = .none
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func audienceMenuButton(
-        title: String,
-        isSelected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            if isSelected {
-                Label(title, systemImage: "checkmark")
-            } else {
-                Text(title)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var languageQuickMenuContent: some View {
-        let defaultTitle = PostLanguageCatalog.defaultOptionTitle(
-            for: settings.defaultPostLanguageBehavior
-        )
-        let explicitCode = PostLanguageCatalog.canonicalLanguageCode(for: viewModel.selectedLanguageCode)
-        let defaultCode = PostLanguageCatalog.canonicalLanguageCode(for: settings.effectiveDefaultPostLanguageCode)
-
-        Section(MoroL10n.Compose.langCurrentDefault) {
-            audienceMenuButton(
-                title: defaultTitle,
-                isSelected: viewModel.selectedLanguageCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ) {
-                viewModel.selectedLanguageCode = ""
-            }
-        }
-
-        if !explicitCode.isEmpty && explicitCode != defaultCode && !recentLanguageOptions.contains(explicitCode) {
-            Section(MoroL10n.Compose.langCurrentSelection) {
-                audienceMenuButton(
-                    title: PostLanguageCatalog.displayName(for: explicitCode),
-                    isSelected: true
-                ) {
-                    viewModel.selectedLanguageCode = explicitCode
-                }
-            }
-        }
-
-        if !recentLanguageOptions.isEmpty {
-            Section(MoroL10n.Compose.langRecentlyUsed) {
-                ForEach(recentLanguageOptions, id: \.self) { code in
-                    audienceMenuButton(
-                        title: PostLanguageCatalog.displayName(for: code),
-                        isSelected: PostLanguageCatalog.canonicalLanguageCode(for: viewModel.selectedLanguageCode) == code
-                    ) {
-                        viewModel.selectedLanguageCode = code
+        ComposeBottomSectionView(
+            usesCompactReplyComposerLayout: usesCompactReplyComposerLayout,
+            validationReason: nonMediaPublishDisabledReason,
+            isMediaLimitExceeded: viewModel.publishBlocker == .mediaLimitExceeded,
+            maxMediaAttachments: viewModel.maxMediaAttachments,
+            isMediaDisabled: viewModel.isPollActive || !viewModel.canAddMedia,
+            showsEmojiPicker: inputMode.showsEmojiPicker,
+            isContentWarningActive: viewModel.isContentWarningActive,
+            supportsPollConfiguration: supportsPollConfiguration,
+            isPollActive: viewModel.isPollActive,
+            supportsScheduling: supportsScheduling,
+            isSchedulingEnabled: viewModel.isSchedulingEnabled,
+            scheduledSummaryText: viewModel.isSchedulingEnabled ? scheduledPublishSummary(for: viewModel.scheduledAt) : "",
+            supportsLanguageSelection: supportsLanguageSelection,
+            selectedLanguageCode: viewModel.selectedLanguageCode,
+            defaultLanguageBehavior: viewModel.effectiveDefaultLanguageBehavior,
+            defaultLanguageCode: viewModel.effectiveDefaultLanguageCode,
+            recentLanguageOptions: recentLanguageOptions,
+            toolbarLanguageBadgeText: toolbarLanguageBadgeText,
+            isExplicitLanguageSelection: isExplicitLanguageSelection,
+            characterCounterText: inlineCharacterCounterText,
+            characterCounterColor: inlineCharacterCounterColor,
+            characterCount: viewModel.characterCount,
+            maxCharacters: viewModel.maxCharacters,
+            onTrimMediaToLimit: { viewModel.trimMediaToInstanceLimit() },
+            onOpenPhotoLibrary: { destination = .photoLibrary },
+            onOpenCamera: {
+                // iPad and the Simulator can be camera-less; presenting
+                // .camera anyway raises an exception.
+                guard UIImagePickerController.isSourceTypeAvailable(.camera) else { return }
+                Task {
+                    if await CameraAccess.requestIfNeeded() {
+                        destination = .camera
+                    } else {
+                        showsCameraAccessAlert = true
                     }
                 }
-            }
-        }
-
-        Section(MoroL10n.Compose.langMore) {
-            Button(MoroL10n.Compose.langMoreLanguages) {
-                destination = .language
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var schedulePickerSheet: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: theme.spacing.l) {
-                    Text(scheduledPublishSummary(for: pendingScheduledDate))
-                        .font(theme.typography.body.weight(.medium))
-                        .foregroundStyle(theme.colors.themeTint)
-
-                    DatePicker(
-                        MoroL10n.Compose.optionScheduleDate,
-                        selection: $pendingScheduledDate,
-                        in: viewModel.minimumScheduledDate...,
-                        displayedComponents: [.date, .hourAndMinute]
-                    )
-                    .datePickerStyle(.graphical)
-                    .tint(theme.colors.themeTint)
-
-                    Text(MoroL10n.Compose.minimumScheduleHint)
-                        .font(theme.typography.caption)
-                        .foregroundStyle(theme.colors.textSecondary)
-
-                    if viewModel.isSchedulingEnabled {
-                        Button(role: .destructive) {
-                            clearScheduledDate()
-                        } label: {
-                            Text(MoroL10n.Compose.scheduleClear)
-                                .font(theme.typography.body)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, theme.spacing.s)
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(theme.colors.error)
-                        .accessibilityIdentifier("compose.schedule.clear")
-                    }
+            },
+            onOpenFileImporter: { destination = .fileImporter },
+            onToggleEmojiPicker: toggleEmojiPicker,
+            onToggleContentWarning: {
+                withAnimation(AnimationTokens.easing.springSoft) {
+                    viewModel.isContentWarningActive.toggle()
                 }
-                .padding(.horizontal, theme.spacing.contentHorizontalInset)
-                .padding(.vertical, theme.spacing.m)
-            }
-            .background(theme.colors.surfaceBase)
-            .navigationTitle(MoroL10n.Compose.scheduleTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    MoroToolbarButton(MoroL10n.Common.cancel, kind: .close) {
-                        destination = nil
-                    }
-                    .accessibilityIdentifier("compose.schedule.cancel")
+            },
+            onTogglePoll: {
+                if !viewModel.isPollActive && !viewModel.mediaAttachments.isEmpty {
+                    AppFeedbackCenter.shared.showInfo(MoroL10n.Compose.toastPollMediaConflict)
+                    return
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    MoroToolbarButton(MoroL10n.Compose.scheduleConfirm, kind: .confirm) {
-                        applyScheduledDate()
-                    }
-                    .accessibilityIdentifier("compose.schedule.confirm")
+                withAnimation(AnimationTokens.easing.springSoft) {
+                    isExpandedEditor = false
+                    viewModel.isPollActive.toggle()
                 }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func toolbarIcon(
-        symbol: String,
-        isActive: Bool,
-        isDisabled: Bool,
-        activeColor: Color? = nil
-    ) -> some View {
-        let color =
-            isDisabled
-            ? theme.colors.textTertiary
-            : (isActive ? (activeColor ?? theme.colors.primary500) : theme.colors.textSecondary)
-
-        MoroUtilityIconSurface(
-            systemImage: symbol,
-            isActive: isActive,
-            isDisabled: isDisabled,
-            activeColor: activeColor,
-            inactiveColor: color
+            },
+            onOpenDrafts: openDrafts,
+            onOpenSchedulePicker: openSchedulePicker,
+            onSelectLanguageCode: { viewModel.selectLanguageCode($0) },
+            onOpenMoreLanguages: { destination = .language }
         )
     }
 
@@ -1530,14 +977,14 @@ struct ComposeView: View {
             return compactLanguageBadge(for: currentCode)
         }
 
-        let defaultCode = settings.effectiveDefaultPostLanguageCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        let defaultCode = viewModel.effectiveDefaultLanguageCode.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !defaultCode.isEmpty else { return nil }
         return compactLanguageBadge(for: defaultCode)
     }
 
     private var recentLanguageOptions: [String] {
         let selectedCode = PostLanguageCatalog.canonicalLanguageCode(for: viewModel.selectedLanguageCode)
-        let defaultCode = PostLanguageCatalog.canonicalLanguageCode(for: settings.effectiveDefaultPostLanguageCode)
+        let defaultCode = PostLanguageCatalog.canonicalLanguageCode(for: viewModel.effectiveDefaultLanguageCode)
         return settings.recentPostLanguageCodes.filter { code in
             !code.isEmpty && code != defaultCode && code != selectedCode
         }
@@ -1588,26 +1035,13 @@ struct ComposeView: View {
         switch viewModel.context {
         case .reply(let status):
             if let rawVisibility = status?.displayStatus.visibility {
-                return MastodonVisibility(rawValue: rawVisibility) ?? appDefaultVisibility
+                return MastodonVisibility(rawValue: rawVisibility) ?? viewModel.postingAccountDefaultVisibility
             }
-            return appDefaultVisibility
+            return viewModel.postingAccountDefaultVisibility
         case .newPost, .quote:
-            return appDefaultVisibility
+            return viewModel.postingAccountDefaultVisibility
         case .edit:
             return viewModel.visibility
-        }
-    }
-
-    private var appDefaultVisibility: MastodonVisibility {
-        switch settings.defaultPostVisibility {
-        case .public:
-            return .public
-        case .unlisted:
-            return .unlisted
-        case .followersOnly:
-            return .followers
-        case .mentionedOnly:
-            return .direct
         }
     }
 
@@ -1630,7 +1064,9 @@ struct ComposeView: View {
     
     // Some accounts use a different public profile domain from the server handling this post.
     private var accountHost: String? {
-        let instance = viewModel.apiClient.instanceURL ?? appState.currentAccount?.url.flatMap(URL.init(string:))
+        let instance = viewModel.apiClient.instanceURL
+            ?? viewModel.selectedPostingAccount?.instanceURL
+            ?? currentPostingAccount?.url.flatMap(URL.init(string:))
         guard let instance, let host = instance.host?.lowercased() else { return nil }
         return host + (instance.port.map { ":\($0)" } ?? "")
     }
@@ -1820,7 +1256,9 @@ struct ComposeView: View {
     }
     
     private func retryMediaUpload(attachmentID: String) async {
-        if viewModel.mediaAttachment(id: attachmentID)?.sharedImportItemID != nil {
+        if let attachment = viewModel.mediaAttachment(id: attachmentID),
+           attachment.sharedImportItemID != nil,
+           !attachment.hasLocalReuploadSource {
             startSharedImports(retry: true)
             return
         }
@@ -1893,10 +1331,94 @@ struct ComposeView: View {
         }
     }
 
+    private func switchPostingAccount(
+        to sessionID: String,
+        removeRemoteDraftMedia: Bool = false
+    ) async {
+        guard sessionID != viewModel.postingSessionID else { return }
+        if viewModel.willRequireRemovingRemoteDraftMedia(
+            forSwitchingTo: sessionID,
+            removeRemoteDraftMedia: removeRemoteDraftMedia
+        ) {
+            pendingRemoteMediaSwitchTargetID = sessionID
+            return
+        }
+
+        let previousImport = sharedImportTask
+        let hadSharedImport = !viewModel.activeSharedImportItemIDs.isEmpty
+        if previousImport != nil {
+            viewModel.cancelSharedImports()
+            previousImport?.cancel()
+            await previousImport?.value
+        }
+
+        let outcome = await viewModel.switchPostingAccount(
+            to: sessionID,
+            removeRemoteDraftMedia: removeRemoteDraftMedia
+        )
+
+        switch outcome {
+        case .unchanged:
+            if previousImport != nil, hadSharedImport {
+                startSharedImports(retry: true)
+            }
+        case .switched:
+            publishFailureMessage = nil
+            publishDraftSaved = nil
+            mediaImportFeedback = nil
+            if hadSharedImport {
+                attemptedSharedImportIDs.removeAll()
+                startSharedImports(retry: true)
+            }
+        case .requiresRemovingRemoteDraftMedia(let targetSessionID, _):
+            pendingRemoteMediaSwitchTargetID = targetSessionID
+            if previousImport != nil, hadSharedImport {
+                startSharedImports(retry: true)
+            }
+        case .unavailable:
+            AppFeedbackCenter.shared.showError(MoroL10n.Compose.accountSwitchFailed)
+            if previousImport != nil, hadSharedImport {
+                startSharedImports(retry: true)
+            }
+        }
+    }
+
+    private func restoreDraftFromSheet(_ draft: ComposeDraft) async {
+        let previousImport = sharedImportTask
+        previousImport?.cancel()
+        await previousImport?.value
+
+        let result = await viewModel.restoreDraft(draft)
+        switch result {
+        case .restored:
+            AppFeedbackCenter.shared.showInfo(MoroL10n.ComposeDrafts.restored)
+        case .restoredWithAccountSwitch:
+            AppFeedbackCenter.shared.showInfo(MoroL10n.ComposeDrafts.restored)
+        case .restoredFromSignedOutAccount:
+            AppFeedbackCenter.shared.showInfo(MoroL10n.Compose.accountSwitchRemovedAccountDraft)
+        case .switchFailed:
+            AppFeedbackCenter.shared.showError(MoroL10n.Compose.accountSwitchFailed)
+            return
+        }
+
+        publishFailureMessage = nil
+        publishDraftSaved = nil
+        mediaImportFeedback = nil
+        hasProcessedSharedImport = true
+        attemptedSharedImportIDs.removeAll()
+        pendingSharedImportIDs.removeAll()
+        sharedImportMessage = nil
+        textSelection = NSRange(location: (viewModel.content as NSString).length, length: 0)
+        startSharedImports()
+    }
+
     private func nextPendingSharedImport() -> SharedComposeAttachmentImportPayload? {
         let pending = draftStore.pendingSharedStagingItems().filter { item in
-            guard !attemptedSharedImportIDs.contains(item.id),
-                  item.accountID == nil || item.accountID == viewModel.sharedImportAccountID else { return false }
+            guard !attemptedSharedImportIDs.contains(item.id) else { return false }
+            if viewModel.activeSharedImportItemIDs.contains(item.id) {
+                return true
+            }
+            guard item.accountID == nil || item.accountID == viewModel.sharedImportAccountID else { return false }
             let owner = draftStore.draftOwningSharedImport(item.id)
             return owner == nil || (owner?.accountID == viewModel.sharedImportAccountID
                 && owner?.id == viewModel.activeDraftID)
@@ -1940,30 +1462,6 @@ struct ComposeView: View {
         sharedImportMessage = nil
         viewModel.refreshPendingSharedMedia()
         if viewModel.hasDraftableContent { _ = draftStore.save(viewModel.makeDraft(category: .auto)) }
-    }
-
-    @ViewBuilder private var sharedImportNotice: some View {
-        if let sharedImportMessage = sharedImportMessage
-            ?? (viewModel.sharedStagingUnreadable ? MoroL10n.ShareImport.retryMessage : nil) {
-            VStack(alignment: .leading, spacing: theme.spacing.s) {
-                Text(sharedImportMessage).font(theme.typography.caption)
-                    .accessibilityIdentifier("compose.sharedImportNotice")
-                HStack {
-                    Button(MoroL10n.ShareImport.retry) { startSharedImports(retry: true) }
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("compose.sharedImportRetry")
-                    Spacer()
-                    Button(MoroL10n.ShareImport.ignore, role: .destructive) { ignorePendingSharedImports() }
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("compose.sharedImportIgnore")
-                }
-                .font(theme.typography.caption)
-                .disabled(sharedImportTask != nil || isPublishingOrClosing)
-            }
-            .padding(theme.spacing.m)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.colors.surfaceSubtle)
-        }
     }
 
     private func scheduledPublishSummary(for date: Date) -> String {
@@ -2036,14 +1534,25 @@ struct ComposeView: View {
             dismissComposer()
             switch result {
             case .posted(let status):
-                AppFeedbackCenter.shared.showSuccess(MoroL10n.Compose.successPosted)
-                onPublish?(status)
+                if viewModel.isUsingAlternatePostingAccount,
+                   let handle = viewModel.selectedPostingAccount?.shortHandle {
+                    AppFeedbackCenter.shared.showSuccess(MoroL10n.Compose.successPostedAs(handle))
+                } else {
+                    AppFeedbackCenter.shared.showSuccess(MoroL10n.Compose.successPosted)
+                    onPublish?(status)
+                }
             case .scheduled(let scheduledStatus):
-                AppFeedbackCenter.shared.showSuccess(
-                    MoroL10n.Compose.scheduleSuccess(
-                        scheduledDateText(scheduledStatus.scheduledAt)
+                let dateText = scheduledDateText(scheduledStatus.scheduledAt)
+                if viewModel.isUsingAlternatePostingAccount,
+                   let handle = viewModel.selectedPostingAccount?.shortHandle {
+                    AppFeedbackCenter.shared.showSuccess(
+                        MoroL10n.Compose.scheduleSuccessAs(handle, dateText)
                     )
-                )
+                } else {
+                    AppFeedbackCenter.shared.showSuccess(
+                        MoroL10n.Compose.scheduleSuccess(dateText)
+                    )
+                }
             }
             if let draftID = viewModel.activeDraftID {
                 // Publishing already verified that this editor has no pending shared files.
@@ -2062,6 +1571,7 @@ struct ComposeView: View {
 
     private func dismissComposer() {
         viewModel.cancelSharedImports()
+        viewModel.cleanupMediaStaging()
         viewModel.cancelLiveActivityIfNeeded()
         sharedImportTask?.cancel()
         sharedEditingSession.finish()
@@ -2318,6 +1828,7 @@ private struct ComposeTextViewRepresentable: UIViewRepresentable {
             fontSize = theme.postFontSize
             dynamicType = theme.dynamicTypeSize
             textView.font = theme.postUIFont()
+            textView.invalidateIntrinsicContentSize()
             highlightedRevision = nil
         }
 
@@ -3067,5 +2578,1071 @@ private struct AnimatedEmojiPickerThumbnail: View {
             usesStaticFallback = false
         }
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Extracted Composer Subviews & Modifier Boundaries
+// Concrete View / ViewModifier types keep ComposeView's generic type metadata shallow and
+// bounded so Debug builds stay well within iOS's 1 MB main-thread stack limit on device.
+
+private struct ComposeContentWarningField: View {
+    @Environment(\.moroTheme) private var theme
+    @Binding var text: String
+
+    var body: some View {
+        TextField(
+            "",
+            text: $text,
+            prompt: Text(MoroL10n.Compose.contentWarningPlaceholder)
+                .foregroundStyle(theme.colors.textSecondary),
+            axis: .vertical
+        )
+        .textFieldStyle(.plain)
+        .font(theme.typography.body)
+        .foregroundStyle(theme.colors.textPrimary)
+        .tint(theme.colors.primary500)
+        .lineLimit(1...3)
+        .padding(.horizontal, theme.spacing.m + 5)
+        .padding(.vertical, theme.spacing.s)
+        .frame(minHeight: 44)
+        .accessibilityIdentifier("compose.contentWarningInput")
+        .accessibilityLabel(MoroL10n.Compose.contentWarningPlaceholder)
+        .background(theme.colors.surfaceSubtle)
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(theme.colors.borderSubtle, lineWidth: 1)
+        }
+        .overlay(alignment: .leading) {
+            Image("ContentWarningHazardStripe")
+                .resizable(resizingMode: .tile)
+                .frame(width: 5)
+                .accessibilityHidden(true)
+        }
+        .overlay(alignment: .trailing) {
+            Image("ContentWarningHazardStripe")
+                .resizable(resizingMode: .tile)
+                .frame(width: 5)
+                .accessibilityHidden(true)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+private struct ComposeTopNoticeInsetView: View {
+    @Environment(\.moroTheme) private var theme
+
+    let sharedImportMessage: String?
+    let sharedImportActionsDisabled: Bool
+    let mediaImportFeedback: AppFeedbackMessage?
+    let onRetrySharedImports: () -> Void
+    let onIgnoreSharedImports: () -> Void
+    let onDismissMediaFeedback: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let sharedImportMessage {
+                VStack(alignment: .leading, spacing: theme.spacing.s) {
+                    Text(sharedImportMessage)
+                        .font(theme.typography.caption)
+                        .accessibilityIdentifier("compose.sharedImportNotice")
+                    HStack {
+                        Button(MoroL10n.ShareImport.retry, action: onRetrySharedImports)
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("compose.sharedImportRetry")
+                        Spacer()
+                        Button(MoroL10n.ShareImport.ignore, role: .destructive, action: onIgnoreSharedImports)
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("compose.sharedImportIgnore")
+                    }
+                    .font(theme.typography.caption)
+                    .disabled(sharedImportActionsDisabled)
+                }
+                .padding(theme.spacing.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(theme.colors.surfaceSubtle)
+            }
+
+            if let feedback = mediaImportFeedback {
+                InlineFeedbackCard(
+                    kind: feedback.kind,
+                    message: feedback.text,
+                    actionTitle: MoroL10n.Common.ok,
+                    action: onDismissMediaFeedback
+                )
+                .padding(theme.spacing.m)
+                .accessibilityIdentifier("compose.mediaImportError")
+            }
+        }
+    }
+}
+
+private struct ComposeBottomSectionView: View {
+    @Environment(\.moroTheme) private var theme
+
+    let usesCompactReplyComposerLayout: Bool
+    let validationReason: String?
+    let isMediaLimitExceeded: Bool
+    let maxMediaAttachments: Int
+    let isMediaDisabled: Bool
+    let showsEmojiPicker: Bool
+    let isContentWarningActive: Bool
+    let supportsPollConfiguration: Bool
+    let isPollActive: Bool
+    let supportsScheduling: Bool
+    let isSchedulingEnabled: Bool
+    let scheduledSummaryText: String
+    let supportsLanguageSelection: Bool
+    let selectedLanguageCode: String
+    let defaultLanguageBehavior: PostLanguageDefaultBehavior
+    let defaultLanguageCode: String
+    let recentLanguageOptions: [String]
+    let toolbarLanguageBadgeText: String?
+    let isExplicitLanguageSelection: Bool
+    let characterCounterText: String
+    let characterCounterColor: Color
+    let characterCount: Int
+    let maxCharacters: Int
+    let onTrimMediaToLimit: () -> Void
+    let onOpenPhotoLibrary: () -> Void
+    let onOpenCamera: () -> Void
+    let onOpenFileImporter: () -> Void
+    let onToggleEmojiPicker: () -> Void
+    let onToggleContentWarning: () -> Void
+    let onTogglePoll: () -> Void
+    let onOpenDrafts: () -> Void
+    let onOpenSchedulePicker: () -> Void
+    let onSelectLanguageCode: (String) -> Void
+    let onOpenMoreLanguages: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            if let reason = validationReason {
+                ComposeValidationBannerView(
+                    reason: reason,
+                    isMediaLimitExceeded: isMediaLimitExceeded,
+                    maxMediaAttachments: maxMediaAttachments,
+                    onTrimMediaToLimit: onTrimMediaToLimit
+                )
+            }
+            composeToolbar
+        }
+        .background(theme.colors.background)
+    }
+
+    private var composeToolbar: some View {
+        HStack(spacing: usesCompactReplyComposerLayout ? theme.spacing.s : theme.spacing.m) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: theme.spacing.s) {
+                    mediaMenuButton
+                    emojiToggleButton
+                    contentWarningButton
+                    if supportsPollConfiguration {
+                        pollToggleButton
+                    }
+                    draftsButton
+                    if supportsScheduling {
+                        scheduleButton
+                    }
+                    if supportsLanguageSelection {
+                        languageMenuButton
+                    }
+                }
+            }
+            inlineCharacterCounter
+        }
+        .padding(.horizontal, theme.spacing.m)
+        .padding(.vertical, usesCompactReplyComposerLayout ? theme.spacing.xs : theme.spacing.s)
+        // Keep fixed-size toolbar chrome readable without allowing scaled SF Symbols
+        // to overflow their 44pt controls. The editor above still receives the
+        // user's full Dynamic Type preference.
+        .dynamicTypeSize(.xSmall ... .xxxLarge)
+    }
+
+    private var mediaMenuButton: some View {
+        Menu {
+            Button(action: onOpenPhotoLibrary) {
+                HStack(spacing: theme.spacing.s) {
+                    Image(systemName: "photo.on.rectangle")
+                        .moroScaledFont(size: 14)
+                        .frame(width: 16)
+                    Text(MoroL10n.Compose.mediaPhotoLibrary)
+                        .font(theme.typography.caption)
+                }
+            }
+
+            Button(action: onOpenCamera) {
+                HStack(spacing: theme.spacing.s) {
+                    Image(systemName: "camera")
+                        .moroScaledFont(size: 14)
+                        .frame(width: 16)
+                    Text(MoroL10n.Compose.mediaTakePhotoOrVideo)
+                        .font(theme.typography.caption)
+                }
+            }
+
+            Button(action: onOpenFileImporter) {
+                HStack(spacing: theme.spacing.s) {
+                    Image(systemName: "folder")
+                        .moroScaledFont(size: 14)
+                        .frame(width: 16)
+                    Text(MoroL10n.Compose.mediaBrowseFiles)
+                        .font(theme.typography.caption)
+                }
+            }
+        } label: {
+            toolbarIcon(symbol: "photo", isActive: false, isDisabled: isMediaDisabled)
+        }
+        .menuStyle(.borderlessButton)
+        .disabled(isMediaDisabled)
+        .accessibilityLabel(Text(MoroL10n.Compose.toolbarMedia))
+        .accessibilityIdentifier("compose.mediaMenu")
+    }
+
+    private var emojiToggleButton: some View {
+        Button(action: onToggleEmojiPicker) {
+            toolbarIcon(
+                symbol: showsEmojiPicker ? "keyboard" : "face.smiling",
+                isActive: showsEmojiPicker,
+                isDisabled: false
+            )
+        }
+        .accessibilityIdentifier("compose.emojiToggle")
+        .accessibilityLabel(Text(MoroL10n.Compose.toolbarEmoji))
+        .accessibilityAddTraits(showsEmojiPicker ? [.isSelected] : [])
+    }
+
+    private var contentWarningButton: some View {
+        Button(action: onToggleContentWarning) {
+            toolbarIcon(
+                symbol: isContentWarningActive ? "exclamationmark.triangle.fill" : "exclamationmark.triangle",
+                isActive: isContentWarningActive,
+                isDisabled: false,
+                activeColor: theme.colors.error
+            )
+        }
+        .accessibilityIdentifier("compose.contentWarningToggle")
+        .accessibilityLabel(Text(MoroL10n.Compose.toolbarContentWarning))
+        .accessibilityAddTraits(isContentWarningActive ? [.isSelected] : [])
+    }
+
+    private var pollToggleButton: some View {
+        Button(action: onTogglePoll) {
+            toolbarIcon(
+                symbol: isPollActive ? "chart.bar.fill" : "chart.bar",
+                isActive: isPollActive,
+                isDisabled: false
+            )
+        }
+        .accessibilityIdentifier("compose.pollToggle")
+        .accessibilityLabel(Text(MoroL10n.Compose.toolbarPoll))
+        .accessibilityAddTraits(isPollActive ? [.isSelected] : [])
+    }
+
+    private var draftsButton: some View {
+        Button(action: onOpenDrafts) {
+            toolbarIcon(symbol: "doc.text", isActive: false, isDisabled: false)
+        }
+        .padding(.leading, theme.spacing.xs)
+        .accessibilityLabel(Text(MoroL10n.Compose.toolbarDrafts))
+        .accessibilityIdentifier("compose.destination.drafts")
+    }
+
+    @ViewBuilder
+    private var scheduleButton: some View {
+        if isSchedulingEnabled {
+            Button(action: onOpenSchedulePicker) {
+                configurationChip(
+                    icon: "calendar.badge.clock",
+                    title: scheduledSummaryText,
+                    isActive: true
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("compose.scheduleToggle")
+        } else {
+            Button(action: onOpenSchedulePicker) {
+                toolbarIcon(symbol: "calendar.badge.clock", isActive: false, isDisabled: false)
+            }
+            .accessibilityLabel(Text(MoroL10n.Compose.scheduleTitle))
+            .accessibilityIdentifier("compose.scheduleToggle")
+        }
+    }
+
+    private var languageMenuButton: some View {
+        Menu {
+            languageQuickMenuContent
+        } label: {
+            toolbarLanguageControl
+        }
+        .menuStyle(.borderlessButton)
+        .accessibilityLabel(Text(MoroL10n.Compose.toolbarLanguage))
+        .accessibilityValue(toolbarLanguageBadgeText ?? "")
+        .accessibilityIdentifier("compose.languageMenu")
+    }
+
+    private var inlineCharacterCounter: some View {
+        Text(characterCounterText)
+            .moroScaledFont(size: 12, weight: .medium)
+            .monospacedDigit()
+            .foregroundStyle(characterCounterColor)
+            .fixedSize()
+            .accessibilityIdentifier("compose.characterCounter")
+            .accessibilityLabel(MoroL10n.Compose.accessibilityCharacterProgress)
+            .accessibilityValue("\(characterCount)/\(maxCharacters)")
+            .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private var toolbarLanguageControl: some View {
+        if let languageBadge = toolbarLanguageBadgeText {
+            let color = isExplicitLanguageSelection ? theme.colors.primary500 : theme.colors.textSecondary
+            Text(languageBadge)
+                .moroScaledFont(size: 11, weight: .bold)
+                .monospaced()
+                .foregroundStyle(color)
+                .padding(.horizontal, 8)
+                .frame(height: 34)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill((isExplicitLanguageSelection ? color : theme.colors.surfaceSubtle).opacity(isExplicitLanguageSelection ? 0.12 : 1))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(theme.colors.borderSubtle, lineWidth: 1)
+                )
+                .frame(minWidth: MoroUtilityButtonMetrics.hitTargetSize, minHeight: MoroUtilityButtonMetrics.hitTargetSize)
+        } else {
+            toolbarIcon(symbol: "character.bubble", isActive: false, isDisabled: false)
+        }
+    }
+
+    @ViewBuilder
+    private var languageQuickMenuContent: some View {
+        let defaultTitle = PostLanguageCatalog.defaultOptionTitle(for: defaultLanguageBehavior)
+        let explicitCode = PostLanguageCatalog.canonicalLanguageCode(for: selectedLanguageCode)
+        let defaultCode = PostLanguageCatalog.canonicalLanguageCode(for: defaultLanguageCode)
+
+        Section(MoroL10n.Compose.langCurrentDefault) {
+            languageChoiceButton(
+                title: defaultTitle,
+                isSelected: selectedLanguageCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ) {
+                onSelectLanguageCode("")
+            }
+        }
+
+        if !explicitCode.isEmpty && explicitCode != defaultCode && !recentLanguageOptions.contains(explicitCode) {
+            Section(MoroL10n.Compose.langCurrentSelection) {
+                languageChoiceButton(
+                    title: PostLanguageCatalog.displayName(for: explicitCode),
+                    isSelected: true
+                ) {
+                    onSelectLanguageCode(explicitCode)
+                }
+            }
+        }
+
+        if !recentLanguageOptions.isEmpty {
+            Section(MoroL10n.Compose.langRecentlyUsed) {
+                ForEach(recentLanguageOptions, id: \.self) { code in
+                    languageChoiceButton(
+                        title: PostLanguageCatalog.displayName(for: code),
+                        isSelected: PostLanguageCatalog.canonicalLanguageCode(for: selectedLanguageCode) == code
+                    ) {
+                        onSelectLanguageCode(code)
+                    }
+                }
+            }
+        }
+
+        Section(MoroL10n.Compose.langMore) {
+            Button(MoroL10n.Compose.langMoreLanguages, action: onOpenMoreLanguages)
+        }
+    }
+
+    @ViewBuilder
+    private func languageChoiceButton(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if isSelected {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+
+    private func configurationChip(icon: String, title: String, isActive: Bool) -> some View {
+        let color = isActive ? theme.colors.primary500 : theme.colors.textSecondary
+        return HStack(spacing: 6) {
+            Image(systemName: icon)
+                .moroScaledFont(size: 11, weight: .semibold)
+            Text(title)
+                .font(theme.typography.caption)
+                .fontWeight(.semibold)
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            Capsule(style: .continuous)
+                .fill((isActive ? color : theme.colors.surfaceSubtle).opacity(isActive ? 0.12 : 1))
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .stroke((isActive ? color.opacity(0.24) : theme.colors.borderSubtle), lineWidth: 1)
+        )
+        .frame(minHeight: MoroUtilityButtonMetrics.hitTargetSize)
+    }
+
+    private func toolbarIcon(
+        symbol: String,
+        isActive: Bool,
+        isDisabled: Bool,
+        activeColor: Color? = nil
+    ) -> some View {
+        let color = isDisabled
+            ? theme.colors.textTertiary
+            : (isActive ? (activeColor ?? theme.colors.primary500) : theme.colors.textSecondary)
+
+        return MoroUtilityIconSurface(
+            systemImage: symbol,
+            isActive: isActive,
+            isDisabled: isDisabled,
+            activeColor: activeColor,
+            inactiveColor: color
+        )
+    }
+}
+
+private struct ComposeValidationBannerView: View {
+    @Environment(\.moroTheme) private var theme
+
+    let reason: String
+    let isMediaLimitExceeded: Bool
+    let maxMediaAttachments: Int
+    let onTrimMediaToLimit: () -> Void
+
+    var body: some View {
+        HStack(spacing: theme.spacing.s) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .moroScaledFont(size: 12, weight: .semibold)
+                .foregroundStyle(theme.colors.warning)
+
+            Text(reason)
+                .font(theme.typography.caption)
+                .foregroundStyle(theme.colors.textSecondary)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 4)
+
+            if isMediaLimitExceeded {
+                Button(action: onTrimMediaToLimit) {
+                    Text(MoroL10n.Compose.validationMediaLimitKeepFirst(maxMediaAttachments))
+                        .font(theme.typography.caption.weight(.semibold))
+                        .foregroundStyle(theme.colors.textPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(theme.colors.background)
+                        )
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .stroke(theme.colors.borderSubtle, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("compose.mediaLimitTrimButton")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(theme.colors.surfaceSubtle)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(theme.colors.warning.opacity(0.25), lineWidth: 1)
+        )
+        .padding(.horizontal, theme.spacing.m)
+        .padding(.bottom, theme.spacing.s)
+        .accessibilityIdentifier(
+            isMediaLimitExceeded
+                ? "compose.mediaLimitBanner"
+                : "compose.validationBanner"
+        )
+    }
+}
+
+private struct ComposeIdentityHeaderView: View {
+    @Environment(\.moroTheme) private var theme
+
+    let avatarURL: URL?
+    let avatarStaticURL: URL?
+    let avatarInitials: String
+    let avatarSeed: String?
+    let avatarSize: CGFloat
+    let hasAccountSwitcherControl: Bool
+    let canSwitchPostingAccount: Bool
+    let switchAccountAccessibilityLabel: String
+    let onTapAccountAvatar: () -> Void
+    let supportsAudienceConfiguration: Bool
+    let visibility: MastodonVisibility
+    let quotePolicy: ComposeViewModel.QuotePolicy
+    let showsQuotePolicyOption: Bool
+    let isAudienceCustomized: Bool
+    let visibilityIcon: String
+    let audienceSummary: String
+    let onSelectVisibility: (MastodonVisibility) -> Void
+    let onSelectQuotePolicy: (ComposeViewModel.QuotePolicy) -> Void
+
+    var body: some View {
+        HStack(spacing: theme.spacing.s) {
+            avatarControl
+
+            if supportsAudienceConfiguration {
+                Menu {
+                    audienceMenuContent
+                } label: {
+                    audienceHeaderControl
+                }
+                .menuStyle(.borderlessButton)
+                .accessibilityIdentifier("compose.audienceMenu")
+            }
+
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: MoroUtilityButtonMetrics.hitTargetSize)
+    }
+
+    @ViewBuilder
+    private var avatarControl: some View {
+        let avatarView = MoroAvatar(
+            imageURL: avatarURL,
+            staticImageURL: avatarStaticURL,
+            initials: avatarInitials,
+            seed: avatarSeed,
+            size: avatarSize
+        )
+
+        if hasAccountSwitcherControl {
+            Button(action: onTapAccountAvatar) {
+                avatarView
+                    .frame(
+                        minWidth: MoroUtilityButtonMetrics.hitTargetSize,
+                        minHeight: MoroUtilityButtonMetrics.hitTargetSize,
+                        alignment: .leading
+                    )
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSwitchPostingAccount)
+            .accessibilityLabel(Text(switchAccountAccessibilityLabel))
+            .accessibilityIdentifier("compose.accountAvatarButton")
+        } else {
+            avatarView
+        }
+    }
+
+    @ViewBuilder
+    private var audienceMenuContent: some View {
+        Section(MoroL10n.Compose.optionVisibility) {
+            menuChoiceButton(title: MoroL10n.Compose.visibilityPublic, isSelected: visibility == .public) {
+                onSelectVisibility(.public)
+            }
+            menuChoiceButton(title: MoroL10n.Compose.visibilityUnlisted, isSelected: visibility == .unlisted) {
+                onSelectVisibility(.unlisted)
+            }
+            menuChoiceButton(title: MoroL10n.Compose.visibilityFollowersOnly, isSelected: visibility == .followers) {
+                onSelectVisibility(.followers)
+            }
+            menuChoiceButton(title: MoroL10n.Compose.visibilityMentionedOnly, isSelected: visibility == .direct) {
+                onSelectVisibility(.direct)
+            }
+        }
+
+        if showsQuotePolicyOption {
+            Section(MoroL10n.Compose.optionQuote) {
+                menuChoiceButton(title: MoroL10n.Compose.quotePolicyAnyone, isSelected: quotePolicy == .anyone) {
+                    onSelectQuotePolicy(.anyone)
+                }
+                menuChoiceButton(title: MoroL10n.Compose.quotePolicyFollowers, isSelected: quotePolicy == .followers) {
+                    onSelectQuotePolicy(.followers)
+                }
+                menuChoiceButton(title: MoroL10n.Compose.quotePolicySelfOnly, isSelected: quotePolicy == .none) {
+                    onSelectQuotePolicy(.none)
+                }
+            }
+        }
+    }
+
+    private var audienceHeaderControl: some View {
+        let color = isAudienceCustomized ? theme.colors.primary500 : theme.colors.textSecondary
+
+        return HStack(spacing: 6) {
+            Image(systemName: visibilityIcon)
+                .moroScaledFont(size: 13, weight: .semibold)
+
+            Text(audienceSummary)
+                .font(theme.typography.caption)
+                .fontWeight(.semibold)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+
+            Image(systemName: "chevron.down")
+                .moroScaledFont(size: 9, weight: .bold)
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 10)
+        .frame(minHeight: 34)
+        .background(
+            Capsule(style: .continuous)
+                .fill(isAudienceCustomized ? color.opacity(0.10) : theme.colors.surfaceSubtle)
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .stroke(isAudienceCustomized ? color.opacity(0.24) : theme.colors.borderSubtle, lineWidth: 1)
+        )
+        .frame(minHeight: MoroUtilityButtonMetrics.hitTargetSize)
+        .contentShape(Capsule(style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(audienceSummary))
+    }
+
+    @ViewBuilder
+    private func menuChoiceButton(
+        title: String,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            if isSelected {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+}
+
+private struct ComposeNavigationChromeModifier: ViewModifier {
+    let navigationTitle: String
+    let hasDraftableContent: Bool
+    let isEditingSourceReady: Bool
+    let isPublishingOrClosing: Bool
+    let canPublish: Bool
+    let isExpandedEditor: Bool
+    let canReorderMedia: Bool
+    let primaryActionTitle: String
+    let publishingButtonText: String
+    let onCancel: () -> Void
+    let onToggleExpand: () -> Void
+    let onPreview: () -> Void
+    let onMediaOrder: () -> Void
+    let onPublish: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(navigationTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            // Block swipe-to-dismiss while there's unsaved content so the user is routed
+            // through the Cancel button's save-draft / discard confirmation instead of
+            // silently losing the post.
+            .interactiveDismissDisabled(hasDraftableContent)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    MoroToolbarButton(MoroL10n.Common.cancel, kind: .close, action: onCancel)
+                        .disabled(isPublishingOrClosing)
+                }
+
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    Menu {
+                        Button(action: onToggleExpand) {
+                            Label(
+                                isExpandedEditor ? MoroL10n.ComposeReading.collapse : MoroL10n.ComposeReading.expand,
+                                systemImage: isExpandedEditor
+                                    ? "arrow.down.right.and.arrow.up.left"
+                                    : "arrow.up.left.and.arrow.down.right"
+                            )
+                        }
+                        .accessibilityIdentifier("compose.expandEditor")
+
+                        Button(action: onPreview) {
+                            Label(MoroL10n.ComposeReading.preview, systemImage: "eye")
+                        }
+                        .accessibilityIdentifier("compose.preview")
+
+                        Button(action: onMediaOrder) {
+                            Label(MoroL10n.ComposeReading.mediaOrder, systemImage: "arrow.up.arrow.down")
+                        }
+                        .disabled(!canReorderMedia)
+                        .accessibilityIdentifier("compose.mediaOrder")
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .disabled(!isEditingSourceReady || isPublishingOrClosing)
+                    .accessibilityLabel(MoroL10n.ComposeReading.options)
+                    .accessibilityIdentifier("compose.editorOptions")
+
+                    publishButton
+                        .disabled(!canPublish)
+                        .accessibilityIdentifier("compose.postButton")
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(primaryActionTitle))
+                        .accessibilityValue(Text(isPublishingOrClosing ? publishingButtonText : ""))
+                }
+            }
+    }
+
+    /// iOS 26+: the system confirm button with an arrow (the title stays the accessibility label),
+    /// so it can move into iPhone Duo's vertical side bar; earlier systems keep the text button.
+    @ViewBuilder
+    private var publishButton: some View {
+        if #available(iOS 26.0, *) {
+            Button(role: .confirm, action: onPublish) {
+                if isPublishingOrClosing {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Label(primaryActionTitle, systemImage: "arrow.up")
+                }
+            }
+            .keyboardShortcut(.return, modifiers: .command)
+        } else {
+            Button(action: onPublish) {
+                ZStack {
+                    Text(primaryActionTitle)
+                        .opacity(isPublishingOrClosing ? 0 : 1)
+                    if isPublishingOrClosing {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
+            }
+            .fontWeight(.semibold)
+            .keyboardShortcut(.return, modifiers: .command)
+        }
+    }
+}
+
+private struct ComposeAlertsModifier: ViewModifier {
+    let missingAltPresented: Binding<Bool>
+    let discardPresented: Binding<Bool>
+    let cameraAccessPresented: Binding<Bool>
+    @Binding var removeRemoteDraftMediaTargetID: String?
+    let onContinuePublish: () -> Void
+    let onSaveDraftAndDismiss: () -> Void
+    let onDiscardDraftAndDismiss: () -> Void
+    let onConfirmRemoveRemoteMedia: (String) -> Void
+
+    private var removeRemoteDraftMediaPresented: Binding<Bool> {
+        Binding(
+            get: { removeRemoteDraftMediaTargetID != nil },
+            set: { isPresented in
+                if !isPresented {
+                    removeRemoteDraftMediaTargetID = nil
+                }
+            }
+        )
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .alert(
+                MoroL10n.Compose.missingAltTitle,
+                isPresented: missingAltPresented
+            ) {
+                Button(MoroL10n.Common.cancel, role: .cancel) { }
+                Button(MoroL10n.Compose.continuePublish, action: onContinuePublish)
+            } message: {
+                Text(MoroL10n.Compose.missingAltMessage)
+            }
+            .alert(
+                MoroL10n.ComposeDrafts.discardTitle,
+                isPresented: discardPresented
+            ) {
+                Button(MoroL10n.ComposeDrafts.saveDraftAction, action: onSaveDraftAndDismiss)
+                Button(MoroL10n.ComposeDrafts.discardAction, role: .destructive, action: onDiscardDraftAndDismiss)
+                Button(MoroL10n.Common.cancel, role: .cancel) { }
+            }
+            .alert(MoroL10n.Compose.cameraAccessTitle, isPresented: cameraAccessPresented) {
+                Button(MoroL10n.Compose.cameraAccessOpenSettings) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+                Button(MoroL10n.Common.cancel, role: .cancel) { }
+            } message: {
+                Text(MoroL10n.Compose.cameraAccessMessage)
+            }
+            .alert(
+                MoroL10n.Compose.accountSwitchRemoteMediaTitle,
+                isPresented: removeRemoteDraftMediaPresented,
+                presenting: removeRemoteDraftMediaTargetID
+            ) { targetSessionID in
+                Button(
+                    MoroL10n.Compose.accountSwitchRemoveAndSwitch,
+                    role: .destructive
+                ) {
+                    onConfirmRemoveRemoteMedia(targetSessionID)
+                }
+                Button(MoroL10n.Common.cancel, role: .cancel) { }
+            } message: { _ in
+                Text(MoroL10n.Compose.accountSwitchRemoteMediaMessage)
+            }
+    }
+}
+
+private struct ComposeMediaAndSheetModifier: ViewModifier {
+    let sheetDestination: Binding<ComposeDestination?>
+    let photoLibraryPresented: Binding<Bool>
+    let fileImporterPresented: Binding<Bool>
+    let selectedPhotos: Binding<[PhotosPickerItem]>
+    let maxPhotoSelectionCount: Int
+    let onPhotoSelectionChanged: ([PhotosPickerItem]) -> Void
+    let onFileSelected: (URL) -> Void
+    let onSheetDismiss: () -> Void
+    let makeSheet: (ComposeDestination) -> ComposeDestinationSheetHost
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: sheetDestination, onDismiss: onSheetDismiss) { target in
+                makeSheet(target)
+            }
+            .photosPicker(
+                isPresented: photoLibraryPresented,
+                selection: selectedPhotos,
+                maxSelectionCount: maxPhotoSelectionCount,
+                selectionBehavior: .ordered,
+                matching: .any(of: [.images, .videos]),
+                preferredItemEncoding: .current
+            )
+            .fileImporter(
+                isPresented: fileImporterPresented,
+                allowedContentTypes: [.image, .movie],
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case .success(let urls):
+                    if let url = urls.first {
+                        onFileSelected(url)
+                    }
+                case .failure:
+                    break
+                }
+            }
+            .onChange(of: selectedPhotos.wrappedValue) { _, newValue in
+                onPhotoSelectionChanged(newValue)
+            }
+    }
+}
+
+private struct ComposeAutocompleteTaskID: Equatable {
+    let token: ComposeAutocompleteToken?
+    let accountRevision: Int
+}
+
+private struct ComposeLifecycleModifier: ViewModifier {
+    let scenePhase: ScenePhase
+    let autocompleteTaskID: ComposeAutocompleteTaskID
+    let accountSyncTaskID: String
+    let accountSwitchMediaFeedback: ComposeViewModel.MediaImportFailure?
+    let onAppear: () -> Void
+    let onDisappear: () -> Void
+    let onSharedHandoffReceived: () -> Void
+    let onKeyboardFrameChanged: (Notification) -> Void
+    let onScenePhaseChanged: (ScenePhase) -> Void
+    let onPowerStateChanged: () -> Void
+    let onLoadInstanceLimits: () async -> Void
+    let onLoadEditingSource: () async -> Void
+    let onLoadAutocomplete: () async -> Void
+    let onSyncAccountClient: () -> Void
+    let onAccountSwitchMediaFeedback: (ComposeViewModel.MediaImportFailure) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear(perform: onAppear)
+            .onDisappear(perform: onDisappear)
+            .onReceive(NotificationCenter.default.publisher(for: SharedComposeHandoff.received)) { _ in
+                onSharedHandoffReceived()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { notification in
+                onKeyboardFrameChanged(notification)
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                onScenePhaseChanged(newPhase)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+                onPowerStateChanged()
+            }
+            .task(priority: .utility) {
+                await onLoadInstanceLimits()
+            }
+            .task {
+                await onLoadEditingSource()
+            }
+            .onChange(of: accountSyncTaskID, initial: true) { _, _ in
+                onSyncAccountClient()
+            }
+            .task(id: autocompleteTaskID) {
+                await onLoadAutocomplete()
+            }
+            .onChange(of: accountSwitchMediaFeedback) { _, failure in
+                guard let failure else { return }
+                onAccountSwitchMediaFeedback(failure)
+            }
+    }
+}
+
+private struct ComposeDestinationSheetHost: View {
+    let destination: ComposeDestination
+    @ObservedObject var viewModel: ComposeViewModel
+    @ObservedObject var autocomplete: ComposeAutocompleteModel
+    let draftStore: ComposeDraftStore
+    let currentPostingAccount: Account?
+    @Binding var editingAltText: String
+    @Binding var pendingScheduledDate: Date
+    let onDismissSheet: () -> Void
+    let onSelectPostingAccount: (ComposePostingAccount) -> Void
+    let onRestoreDraft: (ComposeDraft) -> Void
+    let onCapturedImage: (UIImage) -> Void
+    let onApplySchedule: () -> Void
+    let onClearSchedule: () -> Void
+
+    var body: some View {
+        switch destination {
+        case .accountPicker:
+            ComposeAccountPickerSheet(
+                accounts: viewModel.availablePostingAccounts,
+                selectedSessionID: viewModel.postingSessionID,
+                onSelect: onSelectPostingAccount
+            )
+        case .preview:
+            ComposePreviewSheet(viewModel: viewModel, autocomplete: autocomplete, account: currentPostingAccount)
+                .moroNavigationSheetSurface(detents: [.large])
+        case .mediaOrder:
+            ComposeMediaOrderSheet(viewModel: viewModel)
+                .moroNavigationSheetSurface(detents: [.large])
+        case .drafts:
+            ComposeDraftsSheet(
+                accountID: viewModel.effectiveUserID,
+                sessionID: viewModel.postingSessionID,
+                availableAccounts: viewModel.allowsCrossAccountDrafts ? viewModel.availablePostingAccounts : [],
+                draftStore: draftStore,
+                onRestore: onRestoreDraft
+            )
+            .moroNavigationSheetSurface(detents: [.large])
+            .accessibilityIdentifier("compose.draftsSheet")
+        case .camera:
+            CameraView(onImageCaptured: onCapturedImage)
+        case .altText(let attachmentID):
+            if let attachment = viewModel.mediaAttachment(id: attachmentID) {
+                AltTextEditorView(
+                    altText: $editingAltText,
+                    imageURL: attachment.previewURL ?? attachment.url,
+                    onSave: {
+                        viewModel.updateMediaAltText(id: attachmentID, altText: editingAltText)
+                        onDismissSheet()
+                    },
+                    onCancel: onDismissSheet
+                )
+                .moroNavigationSheetSurface(detents: [.large])
+            }
+        case .language:
+            NavigationStack {
+                PostLanguagePickerView(
+                    title: MoroL10n.Language.composePickerTitle,
+                    selectedLanguageCode: Binding(
+                        get: { viewModel.selectedLanguageCode },
+                        set: { viewModel.selectLanguageCode($0) }
+                    ),
+                    defaultBehavior: viewModel.effectiveDefaultLanguageBehavior,
+                    showsDismissButton: true
+                )
+            }
+            .moroNavigationSheetSurface(detents: [.large])
+        case .schedule:
+            ComposeSchedulePickerSheet(
+                pendingScheduledDate: $pendingScheduledDate,
+                minimumScheduledDate: viewModel.minimumScheduledDate,
+                isSchedulingEnabled: viewModel.isSchedulingEnabled,
+                onCancel: onDismissSheet,
+                onConfirm: onApplySchedule,
+                onClear: onClearSchedule
+            )
+            .moroNavigationSheetSurface(detents: [.large])
+            .accessibilityIdentifier("compose.scheduleSheet")
+        case .photoLibrary, .fileImporter, .missingAltTextConfirmation, .discardConfirmation:
+            EmptyView()
+        }
+    }
+}
+
+private struct ComposeSchedulePickerSheet: View {
+    @Environment(\.moroTheme) private var theme
+    @Binding var pendingScheduledDate: Date
+    let minimumScheduledDate: Date
+    let isSchedulingEnabled: Bool
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+    let onClear: () -> Void
+
+    private var summaryText: String {
+        MoroL10n.Compose.scheduleSummary(
+            pendingScheduledDate.formatted(.dateTime.month().day().hour().minute())
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: theme.spacing.l) {
+                    Text(summaryText)
+                        .font(theme.typography.body.weight(.medium))
+                        .foregroundStyle(theme.colors.themeTint)
+
+                    DatePicker(
+                        MoroL10n.Compose.optionScheduleDate,
+                        selection: $pendingScheduledDate,
+                        in: minimumScheduledDate...,
+                        displayedComponents: [.date, .hourAndMinute]
+                    )
+                    .datePickerStyle(.graphical)
+                    .tint(theme.colors.themeTint)
+
+                    Text(MoroL10n.Compose.minimumScheduleHint)
+                        .font(theme.typography.caption)
+                        .foregroundStyle(theme.colors.textSecondary)
+
+                    if isSchedulingEnabled {
+                        Button(role: .destructive, action: onClear) {
+                            Text(MoroL10n.Compose.scheduleClear)
+                                .font(theme.typography.body)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, theme.spacing.s)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(theme.colors.error)
+                        .accessibilityIdentifier("compose.schedule.clear")
+                    }
+                }
+                .padding(.horizontal, theme.spacing.contentHorizontalInset)
+                .padding(.vertical, theme.spacing.m)
+            }
+            .background(theme.colors.surfaceBase)
+            .navigationTitle(MoroL10n.Compose.scheduleTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    MoroToolbarButton(MoroL10n.Common.cancel, kind: .close, action: onCancel)
+                        .accessibilityIdentifier("compose.schedule.cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    MoroToolbarButton(MoroL10n.Compose.scheduleConfirm, kind: .confirm, action: onConfirm)
+                        .accessibilityIdentifier("compose.schedule.confirm")
+                }
+            }
+        }
     }
 }

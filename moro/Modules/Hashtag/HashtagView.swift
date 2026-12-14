@@ -22,11 +22,15 @@ struct HashtagView: View {
     @Environment(\.moroTheme) private var theme
     @Environment(\.cacheManager) private var cacheManager
     @Environment(\.appRouter) private var router
+    @Environment(\.settingsContext) private var settingsContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var appState: AppState
     @StateObject private var topicFollow: TopicFollowModel
     @StateObject private var viewModel: HashtagViewModel
     @StateObject private var interactionService: PostInteractionService
     @StateObject private var actionSurface = PostActionSurfaceCenter()
+    @StateObject private var swipeCoordinator = PostSwipeListCoordinator()
+    @StateObject private var textCollapseCoordinator = PostTextCollapseCoordinator()
 
     let hashtag: String
     private let apiClient: MastodonAPI
@@ -48,17 +52,31 @@ struct HashtagView: View {
 
     var body: some View {
         ContentStateContainer(state: contentState) {
-            ScrollView {
-                LazyVStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
                     ForEach(viewModel.statuses.indexed(), id: \.element.id) { index, status in
                         let prefetchWindowSize = 6
                         let isNearBottom = viewModel.statuses.count - index <= 3
-                        TimelinePostRow(
+                        let rowActions = buildPostActions(for: status)
+                        PostSwipeRow(
+                            rowID: status.id,
+                            previousRowID: index > 0 ? viewModel.statuses[index - 1].id : nil,
+                            nextRowID: index + 1 < viewModel.statuses.count ? viewModel.statuses[index + 1].id : nil,
                             status: status,
-                            threadContext: .none,
-                            accountCache: cacheManager.accountCache,
-                            actions: buildPostActions(for: status)
-                        )
+                            actions: rowActions,
+                            coordinator: swipeCoordinator
+                        ) {
+                            TimelinePostRow(
+                                status: status,
+                                threadContext: .none,
+                                accountCache: cacheManager.accountCache,
+                                actions: rowActions
+                            )
+                        } divider: {
+                            MoroDivider()
+                        }
+                        .id(status.id)
                         .onAppear {
                             Task {
                                 if index < prefetchWindowSize {
@@ -74,8 +92,6 @@ struct HashtagView: View {
                                 }
                             }
                         }
-
-                        MoroDivider()
                     }
 
                     PaginationFooter(
@@ -85,6 +101,20 @@ struct HashtagView: View {
                     )
                 }
                 .moroReadableColumn()
+            }
+            .postTextCollapseContainer(
+                coordinator: textCollapseCoordinator,
+                bottomOverlayPadding: 12,
+                onScrollToRow: { rowID in
+                    if reduceMotion {
+                        proxy.scrollTo(rowID, anchor: .top)
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.44)) {
+                            proxy.scrollTo(rowID, anchor: .top)
+                        }
+                    }
+                }
+            )
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -211,6 +241,10 @@ struct HashtagView: View {
                 context: wrapper.context,
                 apiClient: apiClient,
                 currentUserID: appState.currentAccount?.id,
+                accountSwitching: ComposeAccountSwitching.live(
+                    sessions: settingsContext.accountSessions,
+                    activeSessionID: settingsContext.activeSessionID
+                ),
                 initialDraft: wrapper.draft,
                 onDismiss: { actionSurface.composeContext = nil }
             ) { _ in

@@ -12,6 +12,8 @@ struct PostActions {
     var menu: PostMenuActionCenter.Handlers?
     var onLike: (() -> Void)?
     var onBoost: (() -> Void)?
+    /// Direct boost/unboost callback used by swipe gestures to bypass pre-boost confirmation dialogs.
+    var onDirectBoost: (() -> Void)?
     var onQuote: (() -> Void)?
     var onBookmark: (() -> Void)?
     var onReply: (() -> Void)?
@@ -22,6 +24,9 @@ struct PostActions {
     var onDeleteAndRedraft: (() -> Void)?
     var onDelete: (() -> Void)?
     var onTap: (() -> Void)?
+    /// Returns whether this post's canonical status currently has a like/boost/bookmark mutation
+    /// in flight, allowing gestures to withhold commit feedback if the same post is busy.
+    var isStatusInteractionInFlight: (() -> Bool)? = nil
     var isOwnPost: Bool = false
     var mediaHandlers: PostInteractionHandlers?
 

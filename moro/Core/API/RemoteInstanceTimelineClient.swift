@@ -322,23 +322,17 @@ enum RemoteStatusResolver {
         remoteDomain: String,
         using apiClient: MastodonAPI
     ) async -> Account? {
-        let query: String
-        if let url = remoteAccount.url, !url.isEmpty {
-            query = url
-        } else if remoteAccount.acct.contains("@") {
-            query = "@\(remoteAccount.acct)"
-        } else {
-            query = "@\(remoteAccount.username)@\(remoteDomain)"
-        }
+        let matcher = AccountLookupQuery(remoteAccount: remoteAccount, remoteDomain: remoteDomain)
+        guard !matcher.searchQuery.isEmpty else { return nil }
 
         if let results = try? await apiClient.search(
-            query: query,
+            query: matcher.searchQuery,
             type: .accounts,
             resolve: true,
-            limit: 1,
+            limit: 5,
             offset: nil
-        ), let resolved = results.accounts.first {
-            return resolved
+        ) {
+            return matcher.selectMatch(from: results.accounts)
         }
         return nil
     }

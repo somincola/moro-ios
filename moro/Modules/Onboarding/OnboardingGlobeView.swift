@@ -25,6 +25,7 @@ struct OnboardingGlobeView: View {
 
     @Environment(\.moroTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var story = StoryProgress()
     @State private var formed: Date?
     /// Whether the words and the button are shown; set once the globe has mostly gathered.
@@ -50,7 +51,7 @@ struct OnboardingGlobeView: View {
             ZStack {
                 // The scene paints its own background so the dive can cut a hole
                 // through it onto whatever sits underneath.
-                TimelineView(.animation(paused: reduceMotion && dive == nil)) { context in
+                TimelineView(.animation(paused: scenePhase != .active || (reduceMotion && dive == nil))) { context in
                     Canvas { canvas, size in
                         StarScene(ink: theme.colors.textPrimary, background: theme.starfieldBackground,
                                   dark: theme.colorScheme == .dark)

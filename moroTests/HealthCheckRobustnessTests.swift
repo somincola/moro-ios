@@ -10,6 +10,7 @@
 
 import Foundation
 import Testing
+import UIKit
 @testable import moro
 
 @MainActor
@@ -182,7 +183,8 @@ struct StreamWatcherRecoveryTests {
 
     @Test func failedStreamReconnectsWhenAStreamIsRequestedAgain() async throws {
         let watcher = StreamWatcher(
-            maxReconnectAttempts: 1, baseReconnectDelay: 0.05, observesNetworkRecovery: false)
+            maxReconnectAttempts: 1, baseReconnectDelay: 0.05,
+            observesNetworkRecovery: false, observesAppLifecycle: false)
         defer { watcher.stopWatching() }
         // Nothing listens on the loopback HTTPS port in the simulator: every attempt fails fast.
         watcher.configure(baseURL: URL(string: "https://127.0.0.1")!, accessToken: "token")
@@ -197,10 +199,67 @@ struct StreamWatcherRecoveryTests {
     }
 
     @Test func ensureConnectedLeavesALiveOrBackingOffSocketAlone() {
-        let watcher = StreamWatcher(observesNetworkRecovery: false)
+        let watcher = StreamWatcher(observesNetworkRecovery: false, observesAppLifecycle: false)
         // Not configured and nothing watched: nothing to revive.
         watcher.ensureConnected(skipBackoff: true)
         #expect(watcher.connectionState == .disconnected)
+    }
+
+    @Test func backgroundSuspensionDisconnectsAndBlocksReconnectUntilForegroundResume() {
+        let watcher = StreamWatcher(
+            maxReconnectAttempts: 1,
+            baseReconnectDelay: 5.0,
+            observesNetworkRecovery: false,
+            observesAppLifecycle: false
+        )
+        defer { watcher.stopWatching() }
+
+        watcher.configure(baseURL: URL(string: "https://127.0.0.1")!, accessToken: "token")
+        watcher.watch(streams: [.user])
+        #expect(watcher.connectionState == .connecting)
+
+        watcher.suspendForBackground()
+        #expect(watcher.isSuspendedForBackground == true)
+        #expect(watcher.connectionState == .disconnected)
+
+        // While suspended in the background, network recovery / ensureConnected must stay idle.
+        watcher.ensureConnected(skipBackoff: true)
+        #expect(watcher.connectionState == .disconnected)
+
+        // Foregrounding clears suspension and immediately re-opens the preserved streams.
+        watcher.resumeFromBackground()
+        #expect(watcher.isSuspendedForBackground == false)
+        #expect(watcher.connectionState == .connecting)
+    }
+
+    @Test func appWideBackgroundAndForegroundNotificationsDriveSuspensionWithoutWindowCrossTalk() {
+        let center = NotificationCenter()
+        let watcher = StreamWatcher(
+            maxReconnectAttempts: 1,
+            baseReconnectDelay: 5.0,
+            observesNetworkRecovery: false,
+            observesAppLifecycle: true,
+            notificationCenter: center
+        )
+        defer { watcher.stopWatching() }
+
+        watcher.configure(baseURL: URL(string: "https://127.0.0.1")!, accessToken: "token")
+        watcher.watch(streams: [.user])
+        #expect(watcher.connectionState == .connecting)
+
+        // Only app-wide backgrounding (when the last iPad window backgrounds) suspends the watcher.
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        #expect(watcher.isSuspendedForBackground == true)
+        #expect(watcher.connectionState == .disconnected)
+
+        // Foregrounding followed by didBecomeActive resumes cleanly and stays idempotent.
+        center.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        #expect(watcher.isSuspendedForBackground == false)
+        #expect(watcher.connectionState == .connecting)
+
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        #expect(watcher.isSuspendedForBackground == false)
+        #expect(watcher.connectionState == .connecting)
     }
 }
 

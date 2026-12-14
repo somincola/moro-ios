@@ -40,16 +40,9 @@ struct PostCard: View {
     var accountCache: AccountCache? = nil
 
     private enum Metrics {
-        static let avatarSize: CGFloat = MoroLayoutMetrics.timelineAvatarSize
-        static let avatarContentSpacing: CGFloat = MoroLayoutMetrics.timelineAvatarContentSpacing
-        static let contextBottomSpacing: CGFloat = 5
         static let actionTopSpacing: CGFloat = 2
-
-        static var contentLeadingInset: CGFloat {
-            avatarSize + avatarContentSpacing
-        }
     }
-    
+
     /// Timeline density (comfortable/compact) drives row padding and body line spacing.
     /// Changing it re-renders rows through the normal
     /// settings → view rebuild path (never mid-scroll).
@@ -57,9 +50,13 @@ struct PostCard: View {
         settings.timelineDensity
     }
 
-    /// Computed property: avatar size (unified across all modes)
+    private var readingMetrics: MoroPostReadingMetrics {
+        theme.postReadingMetrics
+    }
+
+    /// Computed property: avatar size (scales proportionally with post reading size)
     private var avatarSize: CGFloat {
-        Metrics.avatarSize
+        readingMetrics.timelineAvatarSize
     }
 
     /// Computed property: whether this is in quoted mode
@@ -89,8 +86,8 @@ struct PostCard: View {
                             onTap: actions.navigation?.onBoostUserTap
                         )
                     )
-                    .padding(.leading, hideAvatar ? 0 : Metrics.contentLeadingInset)
-                    .padding(.bottom, Metrics.contextBottomSpacing)
+                    .padding(.leading, hideAvatar ? 0 : readingMetrics.timelineContentLeadingInset)
+                    .padding(.bottom, readingMetrics.contextBottomSpacing)
 
                     postContent(
                         status: rebloggedStatus,
@@ -109,8 +106,8 @@ struct PostCard: View {
 
                     case .showThreadLink:
                         PostHeader(type: .threadLink)
-                            .padding(.leading, hideAvatar ? 0 : Metrics.contentLeadingInset)
-                            .padding(.bottom, Metrics.contextBottomSpacing)
+                            .padding(.leading, hideAvatar ? 0 : readingMetrics.timelineContentLeadingInset)
+                            .padding(.bottom, readingMetrics.contextBottomSpacing)
                         postContent(
                             status: status,
                             avatarAction: { actions.navigation?.onAvatarTap() },
@@ -128,8 +125,8 @@ struct PostCard: View {
                                 onReplyToUserTap: actions.navigation?.onReplyToUserTap
                             )
                         )
-                        .padding(.leading, hideAvatar ? 0 : Metrics.contentLeadingInset)
-                        .padding(.bottom, Metrics.contextBottomSpacing)
+                        .padding(.leading, hideAvatar ? 0 : readingMetrics.timelineContentLeadingInset)
+                        .padding(.bottom, readingMetrics.contextBottomSpacing)
                         postContent(
                             status: status,
                             avatarAction: { actions.navigation?.onAvatarTap() },
@@ -153,6 +150,11 @@ struct PostCard: View {
             showToolbar ? 0 : density.rowBottomPadding
         )
         .frame(maxWidth: .infinity)
+        .background {
+            if !isQuoted {
+                PostTextCollapseRowAnchor(rowID: status.id)
+            }
+        }
     }
     
     // MARK: - Post Content
@@ -163,7 +165,8 @@ struct PostCard: View {
         avatarAction: @escaping () -> Void,
         usernameAction: @escaping () -> Void
     ) -> some View {
-        HStack(alignment: .top, spacing: Metrics.avatarContentSpacing) {
+        let metrics = readingMetrics
+        HStack(alignment: .top, spacing: metrics.timelineAvatarContentSpacing) {
             if !hideAvatar {
                 Button(action: avatarAction) {
                     MoroAvatar(
@@ -184,7 +187,7 @@ struct PostCard: View {
                 )
             }
 
-            VStack(alignment: .leading, spacing: theme.spacing.xs) {
+            VStack(alignment: .leading, spacing: metrics.authorToContentSpacing) {
                 PostAuthorInfo(
                     account: status.account,
                     createdAt: status.createdAt,
@@ -208,7 +211,8 @@ struct PostCard: View {
                         onImageTap: actions.navigation?.onImageTap,
                         mediaActions: actions,
                         contentLineSpacing: density.contentLineSpacing,
-                        isQuoted: isQuoted
+                        isQuoted: isQuoted,
+                        isAvatarHidden: hideAvatar
                     )
 
                     if showToolbar {

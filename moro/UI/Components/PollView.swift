@@ -115,21 +115,28 @@ struct PollView: View {
                     }
                 }
 
+                let optionFont = theme.postUIFont(sizeAdjustment: -3)
+                let iconTopPadding = max(1, (optionFont.lineHeight - Metrics.selectionIconSize) * 0.45)
+
                 HStack(alignment: .top, spacing: Metrics.optionContentSpacing) {
                     if showsSelectionControls {
                         Image(systemName: selectionIconName(isSelected: isSelected))
                             .moroScaledFont(size: Metrics.selectionIconSize)
                             .foregroundStyle(isSelected ? theme.colors.primary500 : theme.colors.textSecondary)
                             .frame(width: Metrics.selectionIconSize, height: Metrics.selectionIconSize)
-                            .padding(.top, 1)
+                            .padding(.top, iconTopPadding)
                     }
 
                     Text(option.title)
-                        .font(Font(theme.postUIFont(sizeAdjustment: -3)))
+                        .font(Font(optionFont))
                         .foregroundStyle(theme.colors.textPrimary)
                         .fontWeight(isUserChoice ? .semibold : .regular)
                         .multilineTextAlignment(.leading)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : Metrics.optionMaximumLineCount)
+                        .lineLimit(
+                            (dynamicTypeSize.isAccessibilitySize || theme.postFontSize >= .huge)
+                                ? nil
+                                : Metrics.optionMaximumLineCount
+                        )
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .layoutPriority(1)

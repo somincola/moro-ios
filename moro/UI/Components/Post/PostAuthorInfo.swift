@@ -29,6 +29,10 @@ struct PostAuthorInfo: View {
     @Environment(\.moroTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     
+    private var readingMetrics: MoroPostReadingMetrics {
+        theme.postReadingMetrics
+    }
+
     private var displayHandle: String {
         account.acct.isEmpty ? account.username : account.acct
     }
@@ -49,27 +53,32 @@ struct PostAuthorInfo: View {
     // MARK: - Timeline Layout (Two-line identity block + fixed top-right time)
 
     private var timelineLayout: some View {
-        Group {
+        let metrics = readingMetrics
+        return Group {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: theme.spacing.xs) {
-                    timelineIdentity
-                    timelineTimestamp
+                    timelineIdentity(metrics: metrics)
+                    timelineTimestamp(metrics: metrics)
                 }
             } else {
                 HStack(alignment: .top, spacing: theme.spacing.s) {
-                    timelineIdentity
+                    timelineIdentity(metrics: metrics)
                         .layoutPriority(1)
 
-                    timelineTimestamp
+                    timelineTimestamp(metrics: metrics)
+                        .padding(
+                            .top,
+                            max(0, (metrics.displayNameUIFont.capHeight - metrics.handleUIFont.capHeight) * 0.5)
+                        )
                         .layoutPriority(3)
                 }
             }
         }
     }
 
-    private var timelineIdentity: some View {
+    private func timelineIdentity(metrics: MoroPostReadingMetrics) -> some View {
         Button(action: { onUsernameTap?() }) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: metrics.bylineLineSpacing) {
                 AccountDisplayNameView(
                     account: account,
                     typography: .bodyStrong,
@@ -78,13 +87,15 @@ struct PostAuthorInfo: View {
                     isPostByline: true,
                     truncationMode: .tail,
                     minimumScaleFactor: dynamicTypeSize.isAccessibilitySize ? 1 : 0.86,
-                    allowsTightening: !dynamicTypeSize.isAccessibilitySize
+                    allowsTightening: !dynamicTypeSize.isAccessibilitySize,
+                    fontOverride: metrics.displayNameFont,
+                    uiFontOverride: metrics.displayNameUIFont
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 Text(formattedHandle)
                     .moroIdentityHandleLine()
-                    .moroScaledFont(size: 14)
+                    .font(metrics.handleFont)
                     .foregroundStyle(
                         isQuoted ? theme.colors.textTertiary : theme.colors.textSecondary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
@@ -98,22 +109,22 @@ struct PostAuthorInfo: View {
     }
 
     @ViewBuilder
-    private var timelineTimestamp: some View {
+    private func timelineTimestamp(metrics: MoroPostReadingMetrics) -> some View {
         if let onStatusTap {
             Button(action: onStatusTap) {
-                timestampLabel
+                timestampLabel(metrics: metrics)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(MoroL10n.Post.openStatus(account.displayNameFormatted))
         } else {
-            timestampLabel
+            timestampLabel(metrics: metrics)
                 .accessibilityLabel(createdAt.formatted(date: .omitted, time: .shortened))
         }
     }
 
-    private var timestampLabel: some View {
+    private func timestampLabel(metrics: MoroPostReadingMetrics) -> some View {
         Text(timeAgoString(from: createdAt))
-            .moroScaledFont(size: 14)
+            .font(metrics.handleFont)
             .foregroundStyle(isQuoted ? theme.colors.textTertiary : theme.colors.textSecondary)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
@@ -123,26 +134,31 @@ struct PostAuthorInfo: View {
 
     @ViewBuilder
     private var detailLayout: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let metrics = readingMetrics
+        VStack(alignment: .leading, spacing: metrics.bylineLineSpacing) {
             Button(action: { onUsernameTap?() }) {
                 AccountDisplayNameView(
                     account: account,
                     typography: .bodyStrong,
                     textColor: isQuoted ? theme.colors.textSecondary : theme.colors.textPrimary,
-                    lineLimit: 1,
+                    lineLimit: dynamicTypeSize.isAccessibilitySize ? 2 : 1,
+                    isPostByline: true,
                     truncationMode: .tail,
-                    minimumScaleFactor: 0.86,
-                    allowsTightening: true
+                    minimumScaleFactor: dynamicTypeSize.isAccessibilitySize ? 1 : 0.86,
+                    allowsTightening: !dynamicTypeSize.isAccessibilitySize,
+                    fontOverride: metrics.detailDisplayNameFont,
+                    uiFontOverride: metrics.detailDisplayNameUIFont
                 )
             }
             .buttonStyle(.plain)
 
             Button(action: { onUsernameTap?() }) {
                 Text(formattedHandle)
-                    .font(theme.typography.body)
+                    .font(metrics.detailHandleFont)
                     .foregroundStyle(
                         isQuoted ? theme.colors.textTertiary : theme.colors.textSecondary)
                     .moroIdentityHandleLine()
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
             }
             .buttonStyle(.plain)
         }

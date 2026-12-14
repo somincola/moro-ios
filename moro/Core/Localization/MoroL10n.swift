@@ -57,6 +57,15 @@ public enum MoroL10n {
         public static var syncWithServerTitle: String { text("readingPosition.sync.title") }
         public static var syncWithServerFooter: String { text("readingPosition.sync.footer") }
     }
+
+    public enum PostSwipe {
+        public static var settingsTitle: String { text("postSwipe.settingsTitle") }
+        public static var swipeRight: String { text("postSwipe.swipeRight") }
+        public static var swipeLeft: String { text("postSwipe.swipeLeft") }
+        public static var actionNone: String { text("postSwipe.action.none") }
+        public static var settingsFooter: String { text("postSwipe.settingsFooter") }
+        public static var boostDirectHint: String { text("postSwipe.boostDirectHint") }
+    }
     private static let tableName = "Moro"
     private static let moduleBundle = Bundle.module
 
@@ -240,10 +249,13 @@ public enum MoroL10n {
         public static var title: String { text("display.title") }
         public static var fontSize: String { text("display.fontSize") }
         public static var fontSizeHint: String { text("display.fontSize.hint") }
+        public static var fontExtraSmall: String { text("display.fontSize.extraSmall") }
         public static var fontSmall: String { text("display.fontSize.small") }
         public static var fontStandard: String { text("display.fontSize.standard") }
         public static var fontLarge: String { text("display.fontSize.large") }
         public static var fontExtraLarge: String { text("display.fontSize.extraLarge") }
+        public static var fontHuge: String { text("display.fontSize.huge") }
+        public static var fontMaximum: String { text("display.fontSize.maximum") }
         public static var themeColor: String { text("display.themeColor") }
         public static var themeColorHint: String { text("display.themeColor.hint") }
         public static var customColor: String { text("display.color.custom") }
@@ -428,9 +440,19 @@ public enum MoroL10n {
         public static var optionScheduleDate: String { text("compose.option.scheduleDate") }
         public static var optionLanguage: String { text("compose.option.language") }
         public static var successPosted: String { text("compose.success.posted") }
+        public static func successPostedAs(_ handle: String) -> String {
+            format("compose.success.postedAs", handle)
+        }
         public static var publishUnconfirmed: String { text("compose.publish.unconfirmed") }
         public static var validationMediaUploading: String { text("compose.validation.mediaUploading") }
         public static var validationMediaUploadFailed: String { text("compose.validation.mediaUploadFailed") }
+        public static var validationMediaPendingUpload: String { text("compose.validation.mediaPendingUpload") }
+        public static func validationMediaLimitExceeded(_ currentCount: Int, _ limit: Int) -> String {
+            format("compose.validation.mediaLimitExceeded", currentCount, limit)
+        }
+        public static func validationMediaLimitKeepFirst(_ limit: Int) -> String {
+            format("compose.validation.mediaLimitKeepFirst", limit)
+        }
         public static var validationPollNeedsMoreOptions: String {
             text("compose.validation.pollNeedsMoreOptions")
         }
@@ -468,6 +490,19 @@ public enum MoroL10n {
         public static func scheduleSuccess(_ dateText: String) -> String {
             format("compose.schedule.success", dateText)
         }
+
+        public static func scheduleSuccessAs(_ handle: String, _ dateText: String) -> String {
+            format("compose.schedule.successAs", handle, dateText)
+        }
+
+        public static func switchAccountAccessibility(_ name: String) -> String {
+            format("compose.accountPicker.accessibilitySwitch", name)
+        }
+        public static var accountSwitchFailed: String { text("compose.accountSwitch.failed") }
+        public static var accountSwitchRemoteMediaTitle: String { text("compose.accountSwitch.remoteMediaTitle") }
+        public static var accountSwitchRemoteMediaMessage: String { text("compose.accountSwitch.remoteMediaMessage") }
+        public static var accountSwitchRemoveAndSwitch: String { text("compose.accountSwitch.removeAndSwitch") }
+        public static var accountSwitchRemovedAccountDraft: String { text("compose.accountSwitch.removedAccountDraft") }
 
         // Placeholder
         public static var placeholderNewPost: String { text("compose.placeholder.newPost") }
@@ -585,6 +620,9 @@ public enum MoroL10n {
 
     public enum ComposeDrafts {
         public static var navigationTitle: String { text("compose.drafts.navigationTitle") }
+        public static var tabCurrentAccount: String { text("compose.drafts.tabCurrentAccount") }
+        public static var tabAllAccounts: String { text("compose.drafts.tabAllAccounts") }
+        public static var signedOutAccount: String { text("compose.drafts.signedOutAccount") }
         public static var emptyTitle: String { text("compose.drafts.empty.title") }
         public static var emptyMessage: String { text("compose.drafts.empty.message") }
         public static var badgeManual: String { text("compose.drafts.badge.manual") }
@@ -963,6 +1001,8 @@ public enum MoroL10n {
         public static var quoteUnavailableTitle: String { text("post.quoteUnavailable.title") }
         public static var quoteUnavailableMessage: String { text("post.quoteUnavailable.message") }
         public static var noTextContent: String { text("post.noTextContent") }
+        public static var showMore: String { text("post.textCollapse.showMore") }
+        public static var showLess: String { text("post.textCollapse.showLess") }
         public static func openQuotedPost(_ name: String) -> String {
             format("post.openQuotedPost", name)
         }
@@ -2333,6 +2373,9 @@ public enum MoroL10n {
         public static var timelineEmptyTitle: String { text("remoteTimeline.timelineEmptyTitle") }
         public static var timelineEmptyMessage: String { text("remoteTimeline.timelineEmptyMessage") }
         public static var resolveFailed: String { text("remoteTimeline.resolveFailed") }
+        public static var syncingAccount: String { text("remoteTimeline.syncingAccount") }
+        public static var syncingPost: String { text("remoteTimeline.syncingPost") }
+        public static var syncingHint: String { text("remoteTimeline.syncingHint") }
         public static var trendingFallbackNotice: String { text("remoteTimeline.trendingFallbackNotice") }
 
         public static func added(_ domain: String) -> String { format("remoteTimeline.added", domain) }

@@ -24,6 +24,7 @@ private struct ProfileActionPresentationsModifier: ViewModifier {
     @ObservedObject var interactionService: PostInteractionService
     @ObservedObject var viewModel: ProfileViewModel
     @ObservedObject var appState: AppState
+    @Environment(\.settingsContext) private var settingsContext
 
     let fallbackAccount: Account?
     let apiClient: MastodonAPI
@@ -40,6 +41,10 @@ private struct ProfileActionPresentationsModifier: ViewModifier {
                     context: wrapper.context,
                     apiClient: apiClient,
                     currentUserID: appState.currentAccount?.id,
+                    accountSwitching: ComposeAccountSwitching.live(
+                        sessions: settingsContext.accountSessions,
+                        activeSessionID: settingsContext.activeSessionID
+                    ),
                     initialDraft: wrapper.draft,
                     onDismiss: { actionSurface.composeContext = nil }
                 ) { _ in

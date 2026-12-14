@@ -19,11 +19,9 @@ struct PostHeader: View {
     
     @Environment(\.moroTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    
-    private enum Metrics {
-        static let iconSize: CGFloat = 11
-        static let avatarSize: CGFloat = 16
-        static let contextFontSize: CGFloat = 13
+
+    private var readingMetrics: MoroPostReadingMetrics {
+        theme.postReadingMetrics
     }
     
     var body: some View {
@@ -41,15 +39,16 @@ struct PostHeader: View {
     
     @ViewBuilder
     private func boostHeader(account: Account, onTap: (() -> Void)?) -> some View {
+        let metrics = readingMetrics
         if dynamicTypeSize.isAccessibilitySize {
             Button(action: { onTap?() }) {
                 Label {
                     Text("\(account.displayNameFormatted) \(MoroL10n.Post.boosted)")
-                        .moroScaledFont(size: Metrics.contextFontSize)
+                        .font(metrics.contextHeaderFont)
                         .multilineTextAlignment(.leading)
                 } icon: {
                     Image(systemName: "arrow.2.squarepath")
-                        .moroScaledFont(size: Metrics.iconSize, weight: .medium)
+                        .font(metrics.contextIconFont)
                 }
                 .foregroundStyle(theme.colors.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -59,7 +58,7 @@ struct PostHeader: View {
         } else {
             HStack(spacing: theme.spacing.hairline) {
                 Image(systemName: "arrow.2.squarepath")
-                    .moroScaledFont(size: Metrics.iconSize, weight: .medium)
+                    .font(metrics.contextIconFont)
                     .accessibilityHidden(true)
 
                 Button(action: { onTap?() }) {
@@ -68,7 +67,7 @@ struct PostHeader: View {
                             imageURL: account.avatarAnimatedURL,
                             staticImageURL: account.avatarURL,
                             initials: account.displayNameInitials, seed: account.placeholderSeed,
-                            size: Metrics.avatarSize
+                            size: metrics.contextAvatarSize
                         )
 
                         AccountDisplayNameView(
@@ -79,7 +78,9 @@ struct PostHeader: View {
                             fitsInlineWidth: true,
                             truncationMode: .tail,
                             minimumScaleFactor: 0.86,
-                            allowsTightening: true
+                            allowsTightening: true,
+                            fontOverride: metrics.contextHeaderFont,
+                            uiFontOverride: metrics.contextHeaderUIFont
                         )
                     }
                 }
@@ -87,7 +88,7 @@ struct PostHeader: View {
                 .accessibilityLabel(MoroL10n.Profile.openProfile(account.acct))
 
                 Text(MoroL10n.Post.boosted)
-                    .moroScaledFont(size: Metrics.contextFontSize)
+                    .font(metrics.contextHeaderFont)
 
                 Spacer()
             }
@@ -99,6 +100,7 @@ struct PostHeader: View {
     
     @ViewBuilder
     private func replyHeader(account: Account, inReplyToAccountID: String?, mentions: [Status.Mention]?, accountCache: AccountCache?, onUsernameTap: (() -> Void)?, onReplyToUserTap: ((Status.Mention) -> Void)?) -> some View {
+        let metrics = readingMetrics
         if dynamicTypeSize.isAccessibilitySize,
            let context = replyContext(
                account: account,
@@ -111,11 +113,11 @@ struct PostHeader: View {
             Button(action: context.action) {
                 Label {
                     Text("\(MoroL10n.Post.replyingTo) \(context.name)")
-                        .moroScaledFont(size: Metrics.contextFontSize)
+                        .font(metrics.contextHeaderFont)
                         .multilineTextAlignment(.leading)
                 } icon: {
                     Image(systemName: "arrowshape.turn.up.left")
-                        .moroScaledFont(size: Metrics.iconSize, weight: .medium)
+                        .font(metrics.contextIconFont)
                 }
                 .foregroundStyle(theme.colors.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -128,19 +130,20 @@ struct PostHeader: View {
                 mentions: mentions,
                 accountCache: accountCache,
                 onUsernameTap: onUsernameTap,
-                onReplyToUserTap: onReplyToUserTap
+                onReplyToUserTap: onReplyToUserTap,
+                metrics: metrics
             )
         }
     }
 
-    private func regularReplyHeader(account: Account, inReplyToAccountID: String?, mentions: [Status.Mention]?, accountCache: AccountCache?, onUsernameTap: (() -> Void)?, onReplyToUserTap: ((Status.Mention) -> Void)?) -> some View {
+    private func regularReplyHeader(account: Account, inReplyToAccountID: String?, mentions: [Status.Mention]?, accountCache: AccountCache?, onUsernameTap: (() -> Void)?, onReplyToUserTap: ((Status.Mention) -> Void)?, metrics: MoroPostReadingMetrics) -> some View {
         HStack(spacing: theme.spacing.hairline) {
             Image(systemName: "arrowshape.turn.up.left")
-                .moroScaledFont(size: Metrics.iconSize, weight: .medium)
+                .font(metrics.contextIconFont)
                 .accessibilityHidden(true)
 
             Text(MoroL10n.Post.replyingTo)
-                .moroScaledFont(size: Metrics.contextFontSize)
+                .font(metrics.contextHeaderFont)
 
             // Check if replying to self
             if let replyToAccountID = inReplyToAccountID,
@@ -152,7 +155,7 @@ struct PostHeader: View {
                             imageURL: account.avatarAnimatedURL,
                             staticImageURL: account.avatarURL,
                             initials: account.displayNameInitials, seed: account.placeholderSeed,
-                            size: Metrics.avatarSize
+                            size: metrics.contextAvatarSize
                         )
 
                         AccountDisplayNameView(
@@ -163,7 +166,9 @@ struct PostHeader: View {
                             fitsInlineWidth: true,
                             truncationMode: .tail,
                             minimumScaleFactor: 0.86,
-                            allowsTightening: true
+                            allowsTightening: true,
+                            fontOverride: metrics.contextHeaderFont,
+                            uiFontOverride: metrics.contextHeaderUIFont
                         )
                     }
                 }
@@ -182,7 +187,7 @@ struct PostHeader: View {
                             imageURL: cachedAccount?.avatarAnimatedURL,
                             staticImageURL: avatarURL,
                             initials: String(mention.username.prefix(2).uppercased()),
-                            size: Metrics.avatarSize
+                            size: metrics.contextAvatarSize
                         )
 
                         if let cachedAccount {
@@ -194,12 +199,14 @@ struct PostHeader: View {
                                 fitsInlineWidth: true,
                                 truncationMode: .tail,
                                 minimumScaleFactor: 0.86,
-                                allowsTightening: true
+                                allowsTightening: true,
+                                fontOverride: metrics.contextHeaderFont,
+                                uiFontOverride: metrics.contextHeaderUIFont
                             )
                         } else {
                             Text(displayName)
                                 .moroIdentityPrimaryLine()
-                                .moroScaledFont(size: Metrics.contextFontSize)
+                                .font(metrics.contextHeaderFont)
                                 .foregroundStyle(theme.colors.textSecondary)
                         }
                     }
@@ -217,7 +224,7 @@ struct PostHeader: View {
                         MoroAvatar(
                             imageURL: avatarURL,
                             initials: String(firstMention.username.prefix(2).uppercased()),
-                            size: Metrics.avatarSize
+                            size: metrics.contextAvatarSize
                         )
 
                         if let cachedAccount {
@@ -229,12 +236,14 @@ struct PostHeader: View {
                                 fitsInlineWidth: true,
                                 truncationMode: .tail,
                                 minimumScaleFactor: 0.86,
-                                allowsTightening: true
+                                allowsTightening: true,
+                                fontOverride: metrics.contextHeaderFont,
+                                uiFontOverride: metrics.contextHeaderUIFont
                             )
                         } else {
                             Text(displayName)
                                 .moroIdentityPrimaryLine()
-                                .moroScaledFont(size: Metrics.contextFontSize)
+                                .font(metrics.contextHeaderFont)
                                 .foregroundStyle(theme.colors.textSecondary)
                         }
                     }
@@ -251,13 +260,14 @@ struct PostHeader: View {
     
     @ViewBuilder
     private var threadLinkHeader: some View {
+        let metrics = readingMetrics
         HStack(spacing: theme.spacing.hairline) {
             Image(systemName: "arrow.up.left")
-                .moroScaledFont(size: Metrics.iconSize, weight: .medium)
+                .font(metrics.contextIconFont)
                 .accessibilityHidden(true)
             
             Text(MoroL10n.PostHeader.threadContext)
-                .moroScaledFont(size: Metrics.contextFontSize)
+                .font(metrics.contextHeaderFont)
             
             Spacer()
         }

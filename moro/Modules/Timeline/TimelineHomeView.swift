@@ -25,9 +25,12 @@ struct TimelineHomeView: View {
     @Environment(\.cacheManager) var cacheManager
     @Environment(\.appRouter) var router
     @Environment(\.scenePhase) var scenePhase
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     /// iPhone Duo: the split panel is open and its controls take over the system bar.
     @Environment(\.threadSplitPanelOwnsBar) var panelOwnsSystemBar
     @Environment(\.threadSplitSelection) var threadSplitSelection
+    @Environment(\.postSwipeDrawerGate) var postSwipeDrawerGate
+    @Environment(\.settingsContext) var settingsContext
     @EnvironmentObject var appState: AppState
     @StateObject var actionSurface = PostActionSurfaceCenter()
 
@@ -47,6 +50,8 @@ struct TimelineHomeView: View {
     /// reference so they survive the pager's per-timeline UIHostingController boundary.
     @StateObject var scrollBridge = TimelineScrollBridge()
     @StateObject var pageSessionStore = TimelinePageSessionStore()
+    @StateObject var swipeCoordinatorStore = PostSwipeListCoordinatorStore()
+    @StateObject var textCollapseCoordinatorStore = PostTextCollapseCoordinatorStore()
 
     let apiClient: MastodonAPI
     /// Per-account cache/persistence key (`activeSessionID` or "no-active-session");
@@ -73,6 +78,9 @@ struct TimelineHomeView: View {
     /// the last post clears the overlaid tab bar while the timeline still fills edge to edge — and
     /// the strip the tab bar vacates on scroll is filled by content, not a blank band.
     let bottomContentInset: CGFloat
+    /// Overlaid tab bar height (incl. bottom safe area) so floating timeline controls
+    /// such as the long-post collapse pill align cleanly above the tab bar.
+    let floatingTabBarHeight: CGFloat
     @StateObject var postMenuActionCenter: PostMenuActionCenter
 
     /// Thread contexts for timeline statuses
@@ -142,6 +150,7 @@ struct TimelineHomeView: View {
         usesSystemNavigationBar: Bool = false,
         isActive: Bool = true,
         bottomContentInset: CGFloat = 0,
+        floatingTabBarHeight: CGFloat = 0,
         homeViewModel: TimelineViewModel? = nil
     ) {
         self.apiClient = apiClient
@@ -156,6 +165,7 @@ struct TimelineHomeView: View {
         self.usesSystemNavigationBar = usesSystemNavigationBar
         self.isActive = isActive
         self.bottomContentInset = bottomContentInset
+        self.floatingTabBarHeight = floatingTabBarHeight
         _postMenuActionCenter = StateObject(
             wrappedValue: PostMenuActionCenter(apiClient: apiClient))
         _homeViewModel = StateObject(
@@ -359,7 +369,9 @@ struct TimelineHomeView: View {
             guard let _ = activeListPollingKey else { return }
             let target = viewModel
             while !Task.isCancelled {
-                if case .loaded = target.initialLoadState,
+                if !ProcessInfo.processInfo.isLowPowerModeEnabled,
+                    !NetworkMonitor.shared.isOffline,
+                    case .loaded = target.initialLoadState,
                     Date().timeIntervalSince(target.lastLatestCheckAt ?? .distantPast) >= 60 {
                     await target.refresh(trigger: .foreground)
                 }
@@ -627,6 +639,10 @@ struct TimelineHomeView: View {
                 context: wrapper.context,
                 apiClient: apiClient,
                 currentUserID: appState.currentAccount?.id,
+                accountSwitching: ComposeAccountSwitching.live(
+                    sessions: settingsContext.accountSessions,
+                    activeSessionID: settingsContext.activeSessionID
+                ),
                 initialDraft: wrapper.draft,
                 onDismiss: { actionSurface.composeContext = nil }
             ) { _ in }
@@ -793,6 +809,7 @@ struct TimelineHomeView: View {
                             timelineScrollView(viewModel: homeViewModel, timelineType: .home)
                         }
                         .environment(\.threadSplitSelection, threadSplitSelection)
+                        .environment(\.postSwipeDrawerGate, postSwipeDrawerGate)
                     )
                 ),
                 .init(
@@ -803,6 +820,7 @@ struct TimelineHomeView: View {
                             timelineScrollView(viewModel: localViewModel, timelineType: .local)
                         }
                         .environment(\.threadSplitSelection, threadSplitSelection)
+                        .environment(\.postSwipeDrawerGate, postSwipeDrawerGate)
                     )
                 ),
                 .init(
@@ -816,6 +834,7 @@ struct TimelineHomeView: View {
                             )
                         }
                         .environment(\.threadSplitSelection, threadSplitSelection)
+                        .environment(\.postSwipeDrawerGate, postSwipeDrawerGate)
                     )
                 ),
             ]
@@ -833,6 +852,7 @@ struct TimelineHomeView: View {
                             timelineScrollView(viewModel: pageViewModel, timelineType: type)
                         }
                         .environment(\.threadSplitSelection, threadSplitSelection)
+                        .environment(\.postSwipeDrawerGate, postSwipeDrawerGate)
                     )
                 )
             }

@@ -15,6 +15,8 @@ struct BookmarksView: View {
     @StateObject private var interactionService: PostInteractionService
     @StateObject private var actionSurface = PostActionSurfaceCenter()
     @StateObject private var postMenuActionCenter: PostMenuActionCenter
+    @StateObject private var swipeCoordinator = PostSwipeListCoordinator()
+    @StateObject private var textCollapseCoordinator = PostTextCollapseCoordinator()
     @Environment(\.moroTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.cacheManager) private var cacheManager
@@ -78,8 +80,9 @@ struct BookmarksView: View {
         let items = viewModel.filteredStatuses
         let isSearching = !viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
-        return ScrollView {
-            LazyVStack(spacing: 0) {
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
                 if let error = viewModel.transientErrorMessage {
                     MoroInlineNoticeBanner(
                         message: error,
@@ -115,16 +118,26 @@ struct BookmarksView: View {
                 } else {
                     ForEach(items.indexed(), id: \.element.id) { index, status in
                         let isNearBottom = !isSearching && items.count - index <= 3
-                        VStack(spacing: 0) {
+                        let rowActions = buildPostActions(for: status)
+                        PostSwipeRow(
+                            rowID: status.id,
+                            previousRowID: index > 0 ? items[index - 1].id : nil,
+                            nextRowID: index + 1 < items.count ? items[index + 1].id : nil,
+                            status: status,
+                            actions: rowActions,
+                            coordinator: swipeCoordinator
+                        ) {
                             TimelinePostRow(
                                 status: status,
                                 threadContext: .none,
                                 translationAPIClient: apiClient,
                                 accountCache: cacheManager.accountCache,
-                                actions: buildPostActions(for: status)
+                                actions: rowActions
                             )
+                        } divider: {
                             MoroDivider()
                         }
+                        .id(status.id)
                         .transition(.opacity)
                         .onAppear {
                             if isNearBottom {
@@ -148,9 +161,23 @@ struct BookmarksView: View {
             .animation(reduceMotion ? nil : AnimationTokens.easing.easeOutMD, value: items.isEmpty && isSearching)
             .moroReadableColumn()
         }
+        .postTextCollapseContainer(
+            coordinator: textCollapseCoordinator,
+            bottomOverlayPadding: 12,
+            onScrollToRow: { rowID in
+                if reduceMotion {
+                    proxy.scrollTo(rowID, anchor: .top)
+                } else {
+                    withAnimation(.easeInOut(duration: 0.44)) {
+                        proxy.scrollTo(rowID, anchor: .top)
+                    }
+                }
+            }
+        )
         .background(theme.colors.surfaceBase)
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await viewModel.refresh() }
+        }
     }
 
     private var loadMoreControl: some View {

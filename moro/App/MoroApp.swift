@@ -26,7 +26,14 @@ struct MoroApp: App {
         StorageManagementStore.configureImageCache()
         MoroTips.configure()
         let processInfo = ProcessInfo.processInfo
-        if processInfo.environment["UITEST_ISOLATED_DEFAULTS"] != "1" {
+        let isIsolatedUITest: Bool
+        #if DEBUG
+        isIsolatedUITest = processInfo.environment["UITEST_ISOLATED_DEFAULTS"] == "1"
+            || processInfo.environment[UITestDefaultsIsolation.environmentKey] != nil
+        #else
+        isIsolatedUITest = false
+        #endif
+        if !isIsolatedUITest {
             CloudSettingsSync.shared.start()
         }
         let appState = AppState()
@@ -50,6 +57,12 @@ struct MoroApp: App {
                     imagePreviewHarness.preferredColorScheme(colorScheme)
                 } else if shouldUsePublishingHarness {
                     publishingHarness.preferredColorScheme(colorScheme)
+                } else if shouldUseComposeAccountSwitchHarness {
+                    composeAccountSwitchHarness.preferredColorScheme(colorScheme)
+                } else if shouldUsePostSwipeHarness {
+                    postSwipeHarness.preferredColorScheme(colorScheme)
+                } else if shouldUsePostTextCollapseHarness {
+                    postTextCollapseHarness.preferredColorScheme(colorScheme)
                 } else if shouldUseSharedComposeHarness {
                     sharedComposeHarness.preferredColorScheme(colorScheme)
                 } else if shouldUsePushHarness {
@@ -207,6 +220,20 @@ struct MoroApp: App {
     @ViewBuilder private var publishingHarness: some View {
         #if DEBUG
         ComposePublishingHarnessView().moroTheme(MoroTheme(accent: .monochrome))
+        #endif
+    }
+
+    private var shouldUseComposeAccountSwitchHarness: Bool {
+        #if DEBUG
+        launchArguments.contains("UITEST_COMPOSE_ACCOUNT_SWITCH")
+        #else
+        false
+        #endif
+    }
+
+    @ViewBuilder private var composeAccountSwitchHarness: some View {
+        #if DEBUG
+        ComposeAccountSwitchingHarnessView().moroTheme(MoroTheme(accent: .monochrome))
         #endif
     }
 
@@ -509,6 +536,38 @@ struct MoroApp: App {
     @ViewBuilder private var composeCounterHarness: some View {
         #if DEBUG
         ComposeCounterHarnessView()
+        #endif
+    }
+
+    private var shouldUsePostSwipeHarness: Bool {
+        #if DEBUG
+        launchArguments.contains("UITEST_POST_SWIPE")
+            || launchEnvironment["UITEST_POST_SWIPE"] == "1"
+        #else
+        false
+        #endif
+    }
+
+    @ViewBuilder
+    private var postSwipeHarness: some View {
+        #if DEBUG
+        PostSwipeHarnessView()
+        #endif
+    }
+
+    private var shouldUsePostTextCollapseHarness: Bool {
+        #if DEBUG
+        launchArguments.contains("UITEST_POST_TEXT_COLLAPSE")
+            || launchEnvironment["UITEST_POST_TEXT_COLLAPSE"] == "1"
+        #else
+        false
+        #endif
+    }
+
+    @ViewBuilder
+    private var postTextCollapseHarness: some View {
+        #if DEBUG
+        PostTextCollapseHarnessView()
         #endif
     }
 

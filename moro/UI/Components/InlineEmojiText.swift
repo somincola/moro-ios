@@ -27,10 +27,24 @@ struct InlineTextStyle {
     var linksAreInteractive: Bool = true
 }
 
+/// Clickable inline action appended directly after rich text (e.g. `… Show more` or ` Show less`).
+struct RichTextInlineAction: Equatable {
+    let prefix: String
+    let title: String
+    let url: URL
+    let color: Color
+    let font: Font
+    var accessibilityIdentifier: String? = nil
+}
+
 enum InlineTextRunBuilder {
     /// Groups the parsed content into as few runs as possible: neighbouring text, links,
     /// mentions and hashtags share one `AttributedString`, broken only at an emoji.
-    static func runs(for elements: [ContentElement], style: InlineTextStyle) -> [InlineTextRun] {
+    static func runs(
+        for elements: [ContentElement],
+        style: InlineTextStyle,
+        trailingAction: RichTextInlineAction? = nil
+    ) -> [InlineTextRun] {
         var runs: [InlineTextRun] = []
         var current = AttributedString()
 
@@ -77,6 +91,18 @@ enum InlineTextRunBuilder {
             case .lineBreak:
                 current += AttributedString("\n")
             }
+        }
+        if let trailingAction {
+            if !trailingAction.prefix.isEmpty {
+                var prefixText = AttributedString(trailingAction.prefix)
+                prefixText.foregroundColor = style.textColor
+                current += prefixText
+            }
+            var actionText = AttributedString(trailingAction.title)
+            actionText.link = trailingAction.url
+            actionText.foregroundColor = trailingAction.color
+            actionText.font = trailingAction.font
+            current += actionText
         }
         flush()
         return runs
@@ -262,6 +288,7 @@ enum InlineEmojiRendering {
     private static let scaledImages: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.countLimit = 400
+        cache.totalCostLimit = 8 * 1024 * 1024
         return cache
     }()
     private static var inFlight: [URL: Task<UIImage?, Never>] = [:]
@@ -329,7 +356,14 @@ enum InlineEmojiRendering {
         let key = "\(size)|\(url.absoluteString)" as NSString
         if let cached = scaledImages.object(forKey: key) { return cached }
         let scaled = image.aspectFittedCanvas(size: CGSize(width: size, height: size))
-        scaledImages.setObject(scaled, forKey: key)
+        let bytes = scaled.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+        scaledImages.setObject(scaled, forKey: key, cost: bytes)
         return scaled
+    }
+
+    static func clearMemoryCaches() {
+        imageCache.removeAllObjects()
+        scaledImages.removeAllObjects()
+        placeholders.removeAll()
     }
 }

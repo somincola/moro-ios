@@ -38,6 +38,7 @@ struct ProfileView: View {
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .subheadline) private var bioLineSpacing: CGFloat = 2
     @ScaledMetric(relativeTo: .subheadline) private var bioParagraphSpacing: CGFloat = 6
     @Environment(\.cacheManager) private var cacheManager
@@ -49,6 +50,7 @@ struct ProfileView: View {
     @EnvironmentObject private var appState: AppState
 
     @StateObject private var viewModel: ProfileViewModel
+    @StateObject private var textCollapseCoordinatorStore = PostTextCollapseCoordinatorStore()
 
     let account: Account?
     let accountID: String?
@@ -193,6 +195,7 @@ struct ProfileView: View {
 
                 ForEach(pages, id: \.self) { page in
                     profileScrollPage(page, profileEmoji: emoji, isActive: page == contentID, topSafeInset: topSafeInset,
+                                      topChromeHeight: topChromeHeight,
                                       chromeLayout: chromeLayout, pinThreshold: pin, initialOffset: firstOffset)
                 }
 
@@ -327,69 +330,88 @@ struct ProfileView: View {
     }
 
     private func profileScrollPage(_ id: ProfileViewModel.TabContentID, profileEmoji: ProfileAccountEmoji, isActive: Bool, topSafeInset: CGFloat,
+                                   topChromeHeight: CGFloat,
                                    chromeLayout: ProfileChromeLayout, pinThreshold: CGFloat,
                                    initialOffset: CGFloat) -> some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                if isActive {
-                    profileHeaderRow(topSafeInset: topSafeInset, profileEmoji: profileEmoji)
-                        .background {
-                            GeometryReader { proxy in
-                                Color.clear.preference(key: ProfileHeaderHeightKey.self, value: proxy.size.height)
+        let textCollapseCoordinator = textCollapseCoordinatorStore.coordinator(forKey: "\(id.tab.rawValue)")
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    if isActive {
+                        profileHeaderRow(topSafeInset: topSafeInset, profileEmoji: profileEmoji)
+                            .background {
+                                GeometryReader { proxy in
+                                    Color.clear.preference(key: ProfileHeaderHeightKey.self, value: proxy.size.height)
+                                }
                             }
-                        }
-                } else {
-                    Color.clear.frame(height: chromeState.headerHeight)
-                }
-                if isActive {
-                    naturalTabBarSection(isHidden: chromeLayout.hidesNaturalTab)
-                        .background {
-                            GeometryReader { proxy in
-                                Color.clear.preference(key: ProfileTabBarHeightKey.self, value: proxy.size.height)
+                    } else {
+                        Color.clear.frame(height: chromeState.headerHeight)
+                    }
+                    if isActive {
+                        naturalTabBarSection(isHidden: chromeLayout.hidesNaturalTab)
+                            .background {
+                                GeometryReader { proxy in
+                                    Color.clear.preference(key: ProfileTabBarHeightKey.self, value: proxy.size.height)
+                                }
                             }
-                        }
-                } else {
-                    Color.clear.frame(height: chromeState.tabBarHeight)
-                }
+                    } else {
+                        Color.clear.frame(height: chromeState.tabBarHeight)
+                    }
 
-                ProfileContentStream(viewModel: viewModel, tab: id.tab, apiClient: apiClient, postActions: postActions)
-                    .equatable()
-                    .moroReadableColumn()
-                    .frame(minHeight: chromeLayout.pinnedContentHeight, alignment: .top)
-                    .background(theme.colors.surfaceBase)
+                    ProfileContentStream(viewModel: viewModel, tab: id.tab, apiClient: apiClient, postActions: postActions)
+                        .equatable()
+                        .moroReadableColumn()
+                        .frame(minHeight: chromeLayout.pinnedContentHeight, alignment: .top)
+                        .background(theme.colors.surfaceBase)
+                }
             }
-        }
-        .modifier(ProfileTabScrollPosition(
-            initialOffset: initialOffset,
-            isActive: isActive,
-            currentScrollOffset: chromeState.scrollOffset,
-            currentPlacement: chromeLayout.tabPlacement,
-            pinThreshold: pinThreshold,
-            scrollToTopRequest: scrollToTopRequest
-        ) { offset in
-            if id == viewModel.selectedContentID { updateScrollState(offset) }
-        })
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.always, axes: .vertical)
-        .scrollDisabled(!isActive)
-        .modifier(ProfileDisableTopScrollEdgeEffect())
-        .ignoresSafeArea(.container, edges: .top)
-        .environment(\.animatesPostEmoji, true)
-        .modifier(PostEmojiScrollPlayback(isActive: isActive) { oldPhase, newPhase in
-            if id == viewModel.selectedContentID, chromeState.didReleasePull(oldPhase: oldPhase, newPhase: newPhase) {
-                startPullRefreshIfNeeded()
+            .modifier(ProfileTabScrollPosition(
+                initialOffset: initialOffset,
+                isActive: isActive,
+                currentScrollOffset: chromeState.scrollOffset,
+                currentPlacement: chromeLayout.tabPlacement,
+                pinThreshold: pinThreshold,
+                scrollToTopRequest: scrollToTopRequest
+            ) { offset in
+                if id == viewModel.selectedContentID { updateScrollState(offset) }
+            })
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.always, axes: .vertical)
+            .scrollDisabled(!isActive)
+            .modifier(ProfileDisableTopScrollEdgeEffect())
+            .ignoresSafeArea(.container, edges: .top)
+            .postTextCollapseContainer(
+                coordinator: textCollapseCoordinator,
+                isActive: isActive,
+                topExtraInset: topChromeHeight + chromeState.tabBarHeight,
+                bottomOverlayPadding: 12,
+                onScrollToRow: { rowID in
+                    if reduceMotion {
+                        proxy.scrollTo(rowID, anchor: .top)
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.44)) {
+                            proxy.scrollTo(rowID, anchor: .top)
+                        }
+                    }
+                }
+            )
+            .environment(\.animatesPostEmoji, true)
+            .modifier(PostEmojiScrollPlayback(isActive: isActive) { oldPhase, newPhase in
+                if id == viewModel.selectedContentID, chromeState.didReleasePull(oldPhase: oldPhase, newPhase: newPhase) {
+                    startPullRefreshIfNeeded()
+                }
+            })
+            .onPreferenceChange(ProfileHeaderHeightKey.self) { height in
+                if id == viewModel.selectedContentID { chromeState.updateHeaderHeight(height) }
             }
-        })
-        .onPreferenceChange(ProfileHeaderHeightKey.self) { height in
-            if id == viewModel.selectedContentID { chromeState.updateHeaderHeight(height) }
+            .onPreferenceChange(ProfileTabBarHeightKey.self) { height in
+                if id == viewModel.selectedContentID { chromeState.updateTabBarHeight(height) }
+            }
+            .environment(\.moroPlaybackScope, isActive ? playbackScope : inactivePlayback)
+            .opacity(isActive ? 1 : 0)
+            .accessibilityHidden(!isActive)
+            .allowsHitTesting(isActive)
         }
-        .onPreferenceChange(ProfileTabBarHeightKey.self) { height in
-            if id == viewModel.selectedContentID { chromeState.updateTabBarHeight(height) }
-        }
-        .environment(\.moroPlaybackScope, isActive ? playbackScope : inactivePlayback)
-        .opacity(isActive ? 1 : 0)
-        .accessibilityHidden(!isActive)
-        .allowsHitTesting(isActive)
     }
 
     private var sceneCanvasColor: Color {

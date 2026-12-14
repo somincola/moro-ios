@@ -1153,11 +1153,23 @@ struct moroTests {
         switch PostActionAnimationSchedule.standard.preset(for: .bookmark).effect {
         case .bookmarkDrop:
             usesDropFeedback = true
-        case .symbolBounce, .heartBloom:
+        case .symbolBounce, .boostSpin, .heartBloom:
             usesDropFeedback = false
         }
 
         #expect(usesDropFeedback)
+    }
+
+    @Test func standardBoostAnimationUsesSpinFeedback() {
+        let usesSpinFeedback: Bool
+        switch PostActionAnimationSchedule.standard.preset(for: .boost).effect {
+        case .boostSpin:
+            usesSpinFeedback = true
+        case .symbolBounce, .bookmarkDrop, .heartBloom:
+            usesSpinFeedback = false
+        }
+
+        #expect(usesSpinFeedback)
     }
 
     @Test func heartBloomTimelineFinishesWithStableHeartAndNoDecoration() {
@@ -8650,6 +8662,7 @@ final class MockMastodonAPI: MastodonAPI {
     var searchCallTypes: [MastodonSearchType?] = []
     var searchCallLimits: [Int] = []
     var uploadMediaHandler: ((Data, String, String?) async throws -> Status.Attachment)?
+    var updateMediaHandler: ((String, String?, String?) async throws -> Status.Attachment)?
     var fetchStatusDetailCallIDs: [String] = []
     var fetchStatusContextCallIDs: [String] = []
     var fetchNotificationsHandler:
@@ -8789,7 +8802,11 @@ final class MockMastodonAPI: MastodonAPI {
         if let fetchAccountHandler { return try await fetchAccountHandler(id) }
         throw MockError.unimplemented
     }
-    func lookupAccount(acct: String) async throws -> Account { throw MockError.unimplemented }
+    var lookupAccountHandler: ((String) async throws -> Account)?
+    func lookupAccount(acct: String) async throws -> Account {
+        if let lookupAccountHandler { return try await lookupAccountHandler(acct) }
+        throw MockError.unimplemented
+    }
     func fetchAccountStatuses(
         id: String,
         maxID: String?,
@@ -9357,7 +9374,13 @@ final class MockMastodonAPI: MastodonAPI {
         }
         throw MockError.unimplemented
     }
-    func bookmarkStatus(id: String) async throws -> Status { throw MockError.unimplemented }
+    var bookmarkStatusHandler: ((String) async throws -> Status)?
+    func bookmarkStatus(id: String) async throws -> Status {
+        if let bookmarkStatusHandler {
+            return try await bookmarkStatusHandler(id)
+        }
+        throw MockError.unimplemented
+    }
     func unbookmarkStatus(id: String) async throws -> Status {
         unbookmarkStatusCallIDs.append(id)
         if let unbookmarkStatusHandler {
@@ -9379,7 +9402,8 @@ final class MockMastodonAPI: MastodonAPI {
     func updateMedia(id: String, description: String?, focus: String?) async throws
         -> Status.Attachment
     {
-        throw MockError.unimplemented
+        guard let updateMediaHandler else { throw MockError.unimplemented }
+        return try await updateMediaHandler(id, description, focus)
     }
     func fetchCustomEmojis() async throws -> [CustomEmoji] { throw MockError.unimplemented }
     func postStatus(

@@ -35,10 +35,13 @@ struct RichTextContentView: View {
     /// Opt-in native spacing for the parser's double-break paragraph boundaries.
     var paragraphSpacing: CGFloat? = nil
     var lineLimit: Int? = nil
+    var codeBlockLineLimit: Int? = nil
     var truncationMode: Text.TruncationMode = .tail
     var trailingSystemImage: String? = nil
     var trailingSystemImageColor: Color? = nil
     var trailingSystemImageSize: CGFloat = 11
+    var inlineTrailingAction: RichTextInlineAction? = nil
+    var onInlineActionTap: (() -> Void)? = nil
 
     @Environment(\.moroTheme) private var theme
     @Environment(\.animatesPostEmoji) private var animatesEmoji
@@ -64,6 +67,7 @@ struct RichTextContentView: View {
         lineSpacing: CGFloat = 4,
         paragraphSpacing: CGFloat? = nil,
         lineLimit: Int? = nil,
+        codeBlockLineLimit: Int? = nil,
         truncationMode: Text.TruncationMode = .tail,
         trailingSystemImage: String? = nil,
         trailingSystemImageColor: Color? = nil,
@@ -87,6 +91,7 @@ struct RichTextContentView: View {
         self.lineSpacing = lineSpacing
         self.paragraphSpacing = paragraphSpacing
         self.lineLimit = lineLimit
+        self.codeBlockLineLimit = codeBlockLineLimit
         self.truncationMode = truncationMode
         self.trailingSystemImage = trailingSystemImage
         self.trailingSystemImageColor = trailingSystemImageColor
@@ -105,10 +110,13 @@ struct RichTextContentView: View {
         lineSpacing: CGFloat = 4,
         paragraphSpacing: CGFloat? = nil,
         lineLimit: Int? = nil,
+        codeBlockLineLimit: Int? = nil,
         truncationMode: Text.TruncationMode = .tail,
         trailingSystemImage: String? = nil,
         trailingSystemImageColor: Color? = nil,
         trailingSystemImageSize: CGFloat = 11,
+        inlineTrailingAction: RichTextInlineAction? = nil,
+        onInlineActionTap: (() -> Void)? = nil,
         onLinkTap: ((LinkAction) -> Void)? = nil
     ) {
         self.elements = elements
@@ -122,23 +130,30 @@ struct RichTextContentView: View {
         self.lineSpacing = lineSpacing
         self.paragraphSpacing = paragraphSpacing
         self.lineLimit = lineLimit
+        self.codeBlockLineLimit = codeBlockLineLimit
         self.truncationMode = truncationMode
         self.trailingSystemImage = trailingSystemImage
         self.trailingSystemImageColor = trailingSystemImageColor
         self.trailingSystemImageSize = trailingSystemImageSize
+        self.inlineTrailingAction = inlineTrailingAction
+        self.onInlineActionTap = onInlineActionTap
         self.onLinkTap = onLinkTap
     }
 
     @ViewBuilder
     var body: some View {
-        if !elements.isEmpty {
+        if !elements.isEmpty || inlineTrailingAction != nil {
             if elements.contains(where: { element in
                 if case .codeBlock = element { return true }
                 return false
             }) {
                 buildBlockView()
             } else {
-                buildInterleavedView(elements: elements, showsTrailingSystemImage: true)
+                buildInterleavedView(
+                    elements: elements,
+                    showsTrailingSystemImage: true,
+                    showsInlineTrailingAction: true
+                )
             }
         }
     }
@@ -153,18 +168,37 @@ struct RichTextContentView: View {
                 case .inline(let id, let inlineElements):
                     buildInterleavedView(
                         elements: inlineElements,
-                        showsTrailingSystemImage: id == blocks.last?.id
+                        showsTrailingSystemImage: id == blocks.last?.id,
+                        showsInlineTrailingAction: id == blocks.last?.id
                     )
                 case .code(_, let code):
                     codeBlockView(code)
                 }
             }
 
-            if case .code = blocks.last, let trailingSystemImage {
-                Image(systemName: trailingSystemImage)
-                    .font(.system(size: trailingSystemImageSize, weight: .semibold))
-                    .foregroundStyle(resolvedTrailingSystemImageColor)
-                    .fixedSize()
+            if case .code = blocks.last {
+                if let trailingSystemImage {
+                    Image(systemName: trailingSystemImage)
+                        .font(.system(size: trailingSystemImageSize, weight: .semibold))
+                        .foregroundStyle(resolvedTrailingSystemImageColor)
+                        .fixedSize()
+                }
+                if let inlineTrailingAction {
+                    Button {
+                        onInlineActionTap?()
+                    } label: {
+                        Text(inlineTrailingAction.title)
+                            .font(inlineTrailingAction.font)
+                            .foregroundStyle(inlineTrailingAction.color)
+                            .padding(.top, 2)
+                            .padding(.bottom, 4)
+                            .padding(.trailing, 14)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(inlineTrailingAction.title)
+                    .accessibilityIdentifier(inlineTrailingAction.accessibilityIdentifier ?? "")
+                }
             }
         }
         .font(resolvedFont)
@@ -196,14 +230,14 @@ struct RichTextContentView: View {
             }
                 .font(
                     .system(
-                        size: max(13, resolvedUIFont.pointSize * 0.94),
+                        size: max(11, resolvedUIFont.pointSize * 0.94),
                         weight: .regular,
                         design: .monospaced
                     )
                 )
                 .foregroundStyle(resolvedTextColor)
                 .lineSpacing(2)
-                .lineLimit(nil)
+                .lineLimit(codeBlockLineLimit)
                 .fixedSize(horizontal: true, vertical: true)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
@@ -246,9 +280,11 @@ struct RichTextContentView: View {
     @ViewBuilder
     private func buildInterleavedView(
         elements: [ContentElement],
-        showsTrailingSystemImage: Bool
+        showsTrailingSystemImage: Bool,
+        showsInlineTrailingAction: Bool = false
     ) -> some View {
         let trailingIcon = showsTrailingSystemImage ? trailingSystemImage : nil
+        let trailingAction = showsInlineTrailingAction ? inlineTrailingAction : nil
         let hasEmojis = elements.contains {
             if case .emoji = $0 { return true }
             return false
@@ -284,7 +320,11 @@ struct RichTextContentView: View {
                 }
             } else if hasEmojis {
                 InlineEmojiText(
-                    runs: InlineTextRunBuilder.runs(for: elements, style: inlineTextStyle),
+                    runs: InlineTextRunBuilder.runs(
+                        for: elements,
+                        style: inlineTextStyle,
+                        trailingAction: trailingAction
+                    ),
                     emojiSize: emojiSize,
                     trailingSystemImage: trailingIcon,
                     trailingSystemImageColor: resolvedTrailingSystemImageColor,
@@ -292,14 +332,14 @@ struct RichTextContentView: View {
                 )
             } else if let trailingIcon {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(buildAttributedStringForTextOnly(elements: elements))
+                    Text(buildAttributedStringForTextOnly(elements: elements, trailingAction: trailingAction))
                     Image(systemName: trailingIcon)
                         .font(.system(size: trailingSystemImageSize, weight: .semibold))
                         .foregroundStyle(resolvedTrailingSystemImageColor)
                         .fixedSize()
                 }
             } else {
-                Text(buildAttributedStringForTextOnly(elements: elements))
+                Text(buildAttributedStringForTextOnly(elements: elements, trailingAction: trailingAction))
             }
         }
                 .font(resolvedFont)
@@ -373,14 +413,23 @@ struct RichTextContentView: View {
     }
 
     private func buildAttributedStringForTextOnly(
-        elements: [ContentElement]
+        elements: [ContentElement],
+        trailingAction: RichTextInlineAction? = nil
     ) -> AttributedString {
         InlineTextRunBuilder.flattened(
-            InlineTextRunBuilder.runs(for: elements, style: inlineTextStyle)
+            InlineTextRunBuilder.runs(
+                for: elements,
+                style: inlineTextStyle,
+                trailingAction: trailingAction
+            )
         )
     }
 
     private func handleURL(_ url: URL) {
+        if let inlineTrailingAction, url == inlineTrailingAction.url {
+            onInlineActionTap?()
+            return
+        }
         let action = linkAction(for: url)
         if let onLinkTap {
             onLinkTap(action)

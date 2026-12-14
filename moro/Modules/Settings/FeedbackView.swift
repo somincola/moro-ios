@@ -101,9 +101,17 @@ struct FeedbackView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $draft) { draft in
             if let apiClient {
-                ComposeView(context: .newPost, apiClient: apiClient,
-                            currentUserID: appState.currentAccount?.id, initialDraft: draft,
-                            onDismiss: { self.draft = nil })
+                ComposeView(
+                    context: .newPost,
+                    apiClient: apiClient,
+                    currentUserID: appState.currentAccount?.id,
+                    accountSwitching: ComposeAccountSwitching.live(
+                        sessions: settingsContext.accountSessions,
+                        activeSessionID: settingsContext.activeSessionID
+                    ),
+                    initialDraft: draft,
+                    onDismiss: { self.draft = nil }
+                )
                     .environmentObject(appState)
                     .moroNavigationSheetSurface(detents: [.large])
             }

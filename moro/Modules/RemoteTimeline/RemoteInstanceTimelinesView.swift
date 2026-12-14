@@ -247,12 +247,24 @@ struct RemoteInstanceTimelineView: View {
     @StateObject private var viewModel: RemoteInstanceTimelineViewModel
     @StateObject private var interactionService: PostInteractionService
     @StateObject private var actionSurface = PostActionSurfaceCenter()
+    private struct RemoteSyncOverlayState: Identifiable, Equatable {
+        let id = UUID()
+        let title: String
+        let target: String?
+    }
+
     @StateObject private var postMenuActionCenter: PostMenuActionCenter
+    @StateObject private var swipeCoordinator = PostSwipeListCoordinator()
+    @StateObject private var textCollapseCoordinator = PostTextCollapseCoordinator()
     @ObservedObject private var settings = AppSettings.shared
     @Environment(\.moroTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.cacheManager) private var cacheManager
     @Environment(\.appRouter) private var router
     @EnvironmentObject private var appState: AppState
+    @State private var activeSyncOverlay: RemoteSyncOverlayState?
+    @State private var activeNavigationTask: Task<Void, Never>?
+    @State private var inFlightActionStatusIDs: Set<String> = []
 
     init(domain: String, apiClient: MastodonAPI) {
         self.domain = RemoteInstanceTimelineClient.normalizeDomain(domain) ?? domain
@@ -319,6 +331,25 @@ struct RemoteInstanceTimelineView: View {
         .task {
             await viewModel.loadInitial()
         }
+        .overlay {
+            if let overlay = activeSyncOverlay {
+                RemoteSyncLoadingOverlay(
+                    title: overlay.title,
+                    target: overlay.target,
+                    hint: MoroL10n.RemoteTimeline.syncingHint,
+                    onCancel: cancelActiveNavigationSync
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .zIndex(50)
+            }
+        }
+        .animation(
+            reduceMotion ? nil : .smooth(duration: 0.2),
+            value: activeSyncOverlay?.id
+        )
+        .onDisappear {
+            cancelActiveNavigationSync()
+        }
     }
 
     private var isLoadingMore: Bool {
@@ -356,8 +387,9 @@ struct RemoteInstanceTimelineView: View {
 
     @ViewBuilder
     private var timelineList: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
                 if viewModel.feedKind == .trendingFallback {
                     HStack(spacing: 8) {
                         Image(systemName: "flame")
@@ -381,20 +413,31 @@ struct RemoteInstanceTimelineView: View {
 
                 ForEach(viewModel.statuses.indexed(), id: \.element.id) { index, status in
                     let isNearBottom = viewModel.statuses.count - index <= 3
-                    TimelinePostRow(
+                    let rowActions = buildRemotePostActions(for: status)
+                    PostSwipeRow(
+                        rowID: status.id,
+                        previousRowID: index > 0 ? viewModel.statuses[index - 1].id : nil,
+                        nextRowID: index + 1 < viewModel.statuses.count ? viewModel.statuses[index + 1].id : nil,
                         status: status,
-                        threadContext: .none,
-                        translationAPIClient: apiClient,
-                        accountCache: cacheManager.accountCache,
-                        actions: buildRemotePostActions(for: status)
-                    )
+                        actions: rowActions,
+                        coordinator: swipeCoordinator
+                    ) {
+                        TimelinePostRow(
+                            status: status,
+                            threadContext: .none,
+                            translationAPIClient: apiClient,
+                            accountCache: cacheManager.accountCache,
+                            actions: rowActions
+                        )
+                    } divider: {
+                        MoroDivider()
+                    }
+                    .id(status.id)
                     .onAppear {
                         if isNearBottom {
                             Task { await viewModel.loadMore() }
                         }
                     }
-
-                    MoroDivider()
                 }
 
                 PaginationFooter(
@@ -405,8 +448,22 @@ struct RemoteInstanceTimelineView: View {
             }
             .moroReadableColumn()
         }
+        .postTextCollapseContainer(
+            coordinator: textCollapseCoordinator,
+            bottomOverlayPadding: 12,
+            onScrollToRow: { rowID in
+                if reduceMotion {
+                    proxy.scrollTo(rowID, anchor: .top)
+                } else {
+                    withAnimation(.easeInOut(duration: 0.44)) {
+                        proxy.scrollTo(rowID, anchor: .top)
+                    }
+                }
+            }
+        )
         .refreshable {
             await viewModel.refresh()
+        }
         }
     }
 
@@ -417,20 +474,20 @@ struct RemoteInstanceTimelineView: View {
             onUsernameTap: { openRemoteAccount(status.displayStatus.account) },
             onImageTap: { url in router.navigate(to: .mediaPreview(url: url)) },
             onMentionTap: { _, url in
-                router.navigate(to: .accountLookup(url.absoluteString))
+                openRemoteAccountLookup(url)
                 return true
             },
             onHashtagTap: { tag, _ in router.navigate(to: .hashtag(tag)) },
             onQuotedStatusTap: { quoted in openRemoteStatus(quoted) },
             onBoostUserTap: { openRemoteAccount(status.account) },
-            onReplyToUserTap: { mention in router.navigate(to: .accountLookup(mention.url.absoluteString)) },
+            onReplyToUserTap: { mention in openRemoteAccountLookup(mention.url) },
             onTapDetail: { openRemoteStatus(status) }
         )
 
         return PostActions(
             navigation: navHandlers,
             onLike: {
-                performResolvedAction(for: status) { resolved in
+                performResolvedAction(for: status, showsBlockingOverlay: false) { resolved in
                     let updated: Status
                     if resolved.favourited {
                         updated = try await apiClient.unfavouriteStatus(id: resolved.id)
@@ -442,7 +499,7 @@ struct RemoteInstanceTimelineView: View {
                 }
             },
             onBoost: {
-                performResolvedAction(for: status) { resolved in
+                performResolvedAction(for: status, showsBlockingOverlay: false) { resolved in
                     let updated: Status
                     if resolved.reblogged {
                         updated = try await apiClient.unreblogStatus(id: resolved.id)
@@ -454,12 +511,12 @@ struct RemoteInstanceTimelineView: View {
                 }
             },
             onQuote: {
-                performResolvedAction(for: status) { resolved in
+                performResolvedAction(for: status, showsBlockingOverlay: true) { resolved in
                     actionSurface.startQuote(from: resolved)
                 }
             },
             onBookmark: {
-                performResolvedAction(for: status) { resolved in
+                performResolvedAction(for: status, showsBlockingOverlay: false) { resolved in
                     let updated: Status
                     if resolved.bookmarked {
                         updated = try await apiClient.unbookmarkStatus(id: resolved.id)
@@ -471,7 +528,7 @@ struct RemoteInstanceTimelineView: View {
                 }
             },
             onReply: {
-                performResolvedAction(for: status) { resolved in
+                performResolvedAction(for: status, showsBlockingOverlay: true) { resolved in
                     actionSurface.startReply(to: resolved)
                 }
             },
@@ -481,9 +538,48 @@ struct RemoteInstanceTimelineView: View {
         )
     }
 
+    private func cancelActiveNavigationSync() {
+        activeNavigationTask?.cancel()
+        activeNavigationTask = nil
+        activeSyncOverlay = nil
+    }
+
+    private func openRemoteAccountLookup(_ url: URL) {
+        guard activeNavigationTask == nil else { return }
+        router.navigate(to: .accountLookup(url.absoluteString))
+    }
+
+    private func remoteHandleLabel(for account: Account) -> String {
+        if account.acct.contains("@") {
+            return "@\(account.acct)"
+        }
+        return "@\(account.username)@\(domain)"
+    }
+
     private func openRemoteStatus(_ status: Status) {
-        Task {
-            if let resolved = await viewModel.resolveStatus(status) {
+        guard activeNavigationTask == nil else { return }
+        if let cached = viewModel.cachedResolvedStatus(for: status) {
+            router.navigate(to: .statusDetail(cached))
+            return
+        }
+
+        let overlay = RemoteSyncOverlayState(
+            title: MoroL10n.RemoteTimeline.syncingPost,
+            target: domain
+        )
+        activeSyncOverlay = overlay
+        activeNavigationTask = Task { @MainActor in
+            defer {
+                if activeSyncOverlay?.id == overlay.id {
+                    activeSyncOverlay = nil
+                    activeNavigationTask = nil
+                }
+            }
+            let resolved = await viewModel.resolveStatus(status)
+            guard !Task.isCancelled, activeSyncOverlay?.id == overlay.id else { return }
+            activeSyncOverlay = nil
+            activeNavigationTask = nil
+            if let resolved {
                 router.navigate(to: .statusDetail(resolved))
             } else if let url = status.displayStatus.url {
                 router.navigate(to: .webPreview(url))
@@ -494,8 +590,29 @@ struct RemoteInstanceTimelineView: View {
     }
 
     private func openRemoteAccount(_ account: Account) {
-        Task {
-            if let resolved = await viewModel.resolveAccount(account) {
+        guard activeNavigationTask == nil else { return }
+        if let cached = viewModel.cachedResolvedAccount(for: account) {
+            router.navigate(to: .userProfile(cached))
+            return
+        }
+
+        let overlay = RemoteSyncOverlayState(
+            title: MoroL10n.RemoteTimeline.syncingAccount,
+            target: remoteHandleLabel(for: account)
+        )
+        activeSyncOverlay = overlay
+        activeNavigationTask = Task { @MainActor in
+            defer {
+                if activeSyncOverlay?.id == overlay.id {
+                    activeSyncOverlay = nil
+                    activeNavigationTask = nil
+                }
+            }
+            let resolved = await viewModel.resolveAccount(account)
+            guard !Task.isCancelled, activeSyncOverlay?.id == overlay.id else { return }
+            activeSyncOverlay = nil
+            activeNavigationTask = nil
+            if let resolved {
                 router.navigate(to: .userProfile(resolved))
             } else if let urlString = account.url, let url = URL(string: urlString) {
                 router.navigate(to: .webPreview(url))
@@ -507,9 +624,59 @@ struct RemoteInstanceTimelineView: View {
 
     private func performResolvedAction(
         for status: Status,
+        showsBlockingOverlay: Bool,
         action: @escaping @MainActor (Status) async throws -> Void
     ) {
-        Task {
+        let remoteID = status.displayStatus.id
+        if showsBlockingOverlay {
+            guard activeNavigationTask == nil else { return }
+            if let cached = viewModel.cachedResolvedStatus(for: status) {
+                Task { @MainActor in
+                    do {
+                        try await action(cached)
+                    } catch {
+                        AppFeedbackCenter.shared.showError(MoroErrorCopy.message(for: error))
+                    }
+                }
+                return
+            }
+
+            let overlay = RemoteSyncOverlayState(
+                title: MoroL10n.RemoteTimeline.syncingPost,
+                target: domain
+            )
+            activeSyncOverlay = overlay
+            activeNavigationTask = Task { @MainActor in
+                defer {
+                    if activeSyncOverlay?.id == overlay.id {
+                        activeSyncOverlay = nil
+                        activeNavigationTask = nil
+                    }
+                }
+                let resolved = await viewModel.resolveStatus(status)
+                guard !Task.isCancelled, activeSyncOverlay?.id == overlay.id else { return }
+                activeSyncOverlay = nil
+                activeNavigationTask = nil
+                guard let resolved else {
+                    AppFeedbackCenter.shared.showError(MoroL10n.RemoteTimeline.resolveFailed)
+                    return
+                }
+                do {
+                    try await action(resolved)
+                } catch {
+                    AppFeedbackCenter.shared.showError(MoroErrorCopy.message(for: error))
+                }
+            }
+            return
+        }
+
+        guard inFlightActionStatusIDs.insert(remoteID).inserted else { return }
+        let isUncached = viewModel.cachedResolvedStatus(for: status) == nil
+        if isUncached {
+            AppFeedbackCenter.shared.showInfo(MoroL10n.RemoteTimeline.syncingPost)
+        }
+        Task { @MainActor in
+            defer { inFlightActionStatusIDs.remove(remoteID) }
             guard let resolved = await viewModel.resolveStatus(status) else {
                 AppFeedbackCenter.shared.showError(MoroL10n.RemoteTimeline.resolveFailed)
                 return
