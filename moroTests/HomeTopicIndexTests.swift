@@ -181,6 +181,67 @@ struct HomeTopicIndexTests {
         #expect(index.tags(for: status(), currentAccountID: "self").isEmpty)
         api.fetchFollowedTagsHandler = { _, _ in throw URLError(.notConnectedToInternet) }
         await index.refresh()
-        #expect(index.followed.isEmpty)
+        #expect(index.needsRefresh && index.followed == ["读书"])
+    }
+
+    @Test func repeatedOfflineFirstPagesKeepLastCompleteSetUntilAnEmptySuccess() async {
+        let store = RelationshipStore(), api = MockMastodonAPI(), feed = FeedCoordinator()
+        store.activeScope = "a"
+        let index = HomeTopicIndex(scope: "a", api: api, feed: feed, relationships: store)
+        api.fetchFollowedTagsHandler = { _, _ in
+            .init(tags: [SearchTag(name: "Swift", url: url, history: nil)], nextMaxID: nil)
+        }
+        await index.refresh()
+        api.fetchFollowedTagsHandler = { _, _ in throw URLError(.timedOut) }
+        await index.refresh()
+        #expect(index.followed == ["swift"] && index.needsRefresh)
+        store.activeScope = "b"
+        let other = HomeTopicIndex(scope: "b", api: api, feed: feed, relationships: store)
+        await other.refresh()
+        #expect(other.followed.isEmpty && other.needsRefresh)
+        store.activeScope = "a"
+        await index.refresh()
+        #expect(index.followed == ["swift"] && index.needsRefresh)
+        api.fetchFollowedTagsHandler = { _, _ in .init(tags: [], nextMaxID: nil) }
+        await index.refresh()
+        #expect(index.followed.isEmpty && !index.needsRefresh)
+    }
+
+    @Test func managementRefreshReloadsOnlyItsHomeAndNeverPublishesAPartialPage() async throws {
+        let store = RelationshipStore(), api = MockMastodonAPI(), feed = FeedCoordinator(sessionID: "a")
+        store.activeScope = "a"
+        let index = HomeTopicIndex(scope: "a", api: api, feed: feed, relationships: store)
+        let manager = FollowedTopicsViewModel(apiClient: api, feed: feed)
+        var calls = 0
+        api.fetchFollowedTagsHandler = { cursor, _ in
+            calls += 1
+            let tag = SearchTag(name: cursor == nil ? "Swift" : "读书", url: url, history: nil)
+            return .init(tags: [tag], nextMaxID: cursor == nil ? "two" : nil)
+        }
+        await manager.load(refresh: true)
+        #expect(calls == 1 && index.followed.isEmpty)
+        await manager.load(refresh: true)
+        for _ in 0..<100 where index.needsRefresh { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(index.followed == ["swift", "读书"] && calls == 4)
+        store.activeScope = "b"
+        await manager.load(refresh: true)
+        await Task.yield()
+        #expect(calls == 5 && index.followed == ["swift", "读书"])
+    }
+
+    @Test func confirmedRelationshipDuringFailedFirstLookupStillUpdatesHome() async {
+        let store = RelationshipStore(), api = MockMastodonAPI()
+        store.activeScope = "a"
+        let index = HomeTopicIndex(scope: "a", api: api, feed: FeedCoordinator(), relationships: store)
+        api.fetchFollowedTagsHandler = { _, _ in
+            .init(tags: [SearchTag(name: "Swift", url: url, history: nil)], nextMaxID: nil)
+        }
+        await index.refresh()
+        api.fetchRelationshipsHandler = { _ in
+            store.store(relationship(following: false), scope: "a")
+            throw URLError(.notConnectedToInternet)
+        }
+        await index.resolveAuthors(in: [status()], currentAccountID: "me")
+        #expect(index.tags(for: status(), currentAccountID: "me") == ["#Swift"])
     }
 }

@@ -316,7 +316,6 @@ extension TimelineHomeView {
         case .loaded:
             if case .list = timelineType, case .failed = viewModel.refreshState {
                 TimelineCachedContentNotice {
-                    if viewModel.homeTopics?.needsRefresh == true { topicRefreshRevision &+= 1 }
                     Task { await viewModel.refresh() }
                 }
             }

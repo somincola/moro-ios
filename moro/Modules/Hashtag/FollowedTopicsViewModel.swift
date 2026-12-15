@@ -17,9 +17,14 @@ final class FollowedTopicsViewModel: ObservableObject {
     private var visitedCursors = Set<String>()
     private var failedRefresh = false
     private let apiClient: MastodonAPI
-    private let scope = RelationshipStore.shared.activeScope
+    private let scope: String
+    private let feed: FeedCoordinator
 
-    init(apiClient: MastodonAPI) { self.apiClient = apiClient }
+    init(apiClient: MastodonAPI, feed: FeedCoordinator = .shared) {
+        self.apiClient = apiClient
+        self.feed = feed
+        self.scope = feed.currentSession
+    }
 
     func load(refresh: Bool = false) async {
         guard !isLoading, removing.isEmpty, refresh || !hasLoaded || nextMaxID != nil else { return }
@@ -36,6 +41,7 @@ final class FollowedTopicsViewModel: ObservableObject {
             tags.append(contentsOf: page.tags.filter { seen.insert($0.id).inserted })
             if let cursor { visitedCursors.insert(cursor) }
             nextMaxID = page.nextMaxID.flatMap { visitedCursors.contains($0) ? nil : $0 }
+            if refresh, hasLoaded { feed.topicListRefreshes.send(scope) }
             hasLoaded = true
         } catch is CancellationError {
         } catch { self.error = error; failedRefresh = refresh }
@@ -53,7 +59,7 @@ final class FollowedTopicsViewModel: ObservableObject {
             try Task.checkCancellation()
             guard result.following == false else { throw URLError(.cannotParseResponse) }
             tags.removeAll { $0.id == tag.id }
-            FeedCoordinator.shared.topicChanges.send((scope, tag.name, false))
+            feed.topicChanges.send((scope, tag.name, false))
         } catch is CancellationError {
         } catch { removalError = error }
     }

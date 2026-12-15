@@ -17,6 +17,7 @@ final class HomeTopicIndex: ObservableObject {
     private var pendingAuthors = Set<String>()
     private var changes: AnyCancellable?
     private var authorChanges: AnyCancellable?
+    private var listRefreshes: AnyCancellable?
     private(set) var needsRefresh = true
     private var revalidateAuthors = false
 
@@ -25,8 +26,15 @@ final class HomeTopicIndex: ObservableObject {
         self.api = (api as? MastodonClient)?.sessionSnapshot() ?? api
         self.relationships = relationships
         authorChanges = relationships.followingChanges.sink { [weak self] event in
-            guard let self, event.scope == scope, self.followingByAuthor[event.relationship.id] != nil else { return }
+            guard let self, event.scope == scope,
+                  self.followingByAuthor[event.relationship.id] != nil || self.pendingAuthors.contains(event.relationship.id)
+            else { return }
             self.updateRelationship(event.relationship)
+        }
+        listRefreshes = feed.topicListRefreshes.sink { [weak self] owner in
+            guard owner == scope else { return }
+            // A management page may be incomplete. Fetch the full index before replacing it.
+            Task { @MainActor [weak self] in await self?.refresh() }
         }
         changes = feed.topicChanges.sink { [weak self] change in
             guard let self, change.scope == scope else { return }
@@ -51,10 +59,7 @@ final class HomeTopicIndex: ObservableObject {
             pages += 1
             await model.load()
             guard !Task.isCancelled, token == refreshID, scope == relationships.activeScope else { return }
-            if model.error != nil {
-                if pages == 1 { followed = [] }
-                return
-            }
+            guard model.error == nil else { return }
             if model.lastPageWasEmpty { break }
         } while model.nextMaxID != nil
 
