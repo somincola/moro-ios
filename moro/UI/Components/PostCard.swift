@@ -37,6 +37,12 @@ struct PostCard: View {
     var allowsTimelineAvatarAnimation = false
     var followedTags: [String] = []
 
+    static func topicSummary(_ tags: [String], accessibility: Bool) -> (visible: String, remainder: String) {
+        let displayed = tags.prefix(accessibility ? 1 : 2)
+        let hidden = tags.count - displayed.count
+        return (displayed.joined(separator: "  "), hidden > 0 ? "  +\(hidden)" : "")
+    }
+
     /// Optional account cache for looking up avatar URLs
     var accountCache: AccountCache? = nil
 
@@ -74,9 +80,7 @@ struct PostCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !followedTags.isEmpty {
-                let limit = theme.dynamicTypeSize.isAccessibilitySize ? 1 : 2
-                let visible = followedTags.prefix(limit).joined(separator: "  ")
-                let more = followedTags.count > limit ? "  +\(followedTags.count - limit)" : ""
+                let (visible, more) = Self.topicSummary(followedTags, accessibility: theme.dynamicTypeSize.isAccessibilitySize)
                 (Text(MoroL10n.Topics.title + "  ") + Text(verbatim: visible).fontWeight(.semibold) + Text(verbatim: more))
                     .font(readingMetrics.contextHeaderFont)
                     .foregroundStyle(theme.colors.textSecondary)

@@ -7,6 +7,15 @@ import Testing
 struct HomeTopicIndexTests {
     private let url = URL(string: "https://fixture.invalid/tags/swift")!
 
+    @Test func visualTopicSummaryKeepsTheFirstTagsAndCountsAllOthers() {
+        let tags = ["#Swift", "#读书"] + (1...6).map { "#Topic\($0)" }
+        let normal = PostCard.topicSummary(tags, accessibility: false)
+        #expect(normal.visible == "#Swift  #读书" && normal.remainder == "  +6")
+        let large = PostCard.topicSummary(tags, accessibility: true)
+        #expect(large.visible == "#Swift" && large.remainder == "  +7")
+        #expect(PostCard.topicSummary(["#Swift"], accessibility: true).remainder.isEmpty)
+    }
+
     private func status(_ id: String = "1", author: Account? = nil,
                         tags: [String]? = ["Swift", "swift", "读书", "unrelated"],
                         reply: Bool = false, boost: Status? = nil, visibility: String? = "public",

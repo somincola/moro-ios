@@ -20,7 +20,8 @@ final class FollowedTopicsViewModel: ObservableObject {
     private let scope: String
     private let feed: FeedCoordinator
 
-    init(apiClient: MastodonAPI, feed: FeedCoordinator = .shared) {
+    init(apiClient: MastodonAPI, feed: FeedCoordinator? = nil) {
+        let feed = feed ?? .shared
         self.apiClient = apiClient
         self.feed = feed
         self.scope = feed.currentSession
