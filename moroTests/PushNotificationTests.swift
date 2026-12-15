@@ -64,6 +64,18 @@ struct PushNotificationTests {
         }
     }
 
+    @Test func removalPrunesInactiveBadgeAndRejectsSubsequentPush() async {
+        let (store, defaults, suite) = makeStore()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        await store.activate(sessionID: "a", availableSessionIDs: ["a", "b"], apiClient: MockMastodonAPI())
+        store.recordIncomingNotification(sessionID: "b", notificationID: "1")
+        #expect(store.unreadCount(for: "b") == 1)
+        store.removeSession("b")
+        #expect(!store.receiveRemoteNotification(PushNotificationPayload(userInfo: ["x": "b", "notification_id": "2"])))
+        #expect(store.unreadCount(for: "b") == 0)
+        #expect(store.activeSessionID == "a")
+    }
+
     @Test func coldLaunchRequestSurvivesActivationAndOldConsumption() async throws {
         let (store, defaults, suite) = makeStore()
         defer { defaults.removePersistentDomain(forName: suite) }

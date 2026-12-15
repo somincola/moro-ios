@@ -30,7 +30,6 @@ struct NotificationSettingsView: View {
 
 private struct NotificationSettingsContentView: View {
     @Environment(\.moroTheme) private var theme
-    @StateObject private var settings = AppSettings.shared
     @StateObject private var pushRegistration = PushRegistrationCenter.shared
     @ObservedObject private var pushSync = PushSubscriptionCoordinator.shared
     @StateObject private var policyController: NotificationPolicyController
@@ -70,7 +69,7 @@ private struct NotificationSettingsContentView: View {
         .accessibilityIdentifier("notificationSettings.page")
         .task {
             if let pushClient, PushRegistrationCenter.isPushCapabilityEnabled {
-                pushSync.resumeSettings(apiClient: pushClient, sessionKey: accountKey)
+                await pushSync.refreshSettings(apiClient: pushClient, accountKey: accountKey)
                 await pushRegistration.refreshAuthorizationStatus()
             }
             guard let apiClient else {
@@ -78,10 +77,6 @@ private struct NotificationSettingsContentView: View {
                 return
             }
             await policyController.refresh(using: apiClient)
-        }
-        .onChange(of: pushRegistration.deviceTokenHex) { _, _ in
-            guard let pushClient else { return }
-            pushSync.resumeSettings(apiClient: pushClient, sessionKey: accountKey)
         }
     }
 
@@ -221,30 +216,33 @@ private struct NotificationSettingsContentView: View {
     private var pushPreferencesSection: some View {
         Section {
             if PushRegistrationCenter.isPushCapabilityEnabled {
-                NavigationLink {
-                    PushSourceChoiceView(pushClient: pushClient, accountKey: accountKey)
-                } label: {
-                    LabeledContent(MoroL10n.NotificationSettings.receiveFrom) {
-                        Text(settings.notificationPolicy.localizedName)
-                            .foregroundStyle(theme.colors.textSecondary)
+                Group {
+                    NavigationLink {
+                        PushSourceChoiceView(pushClient: pushClient, accountKey: accountKey)
+                    } label: {
+                        LabeledContent(MoroL10n.NotificationSettings.receiveFrom) {
+                            Text(pushSync.preferences(for: accountKey).source.localizedName)
+                                .foregroundStyle(theme.colors.textSecondary)
+                        }
                     }
-                }
-                .accessibilityIdentifier("notificationSettings.push.receiveFrom")
+                    .accessibilityIdentifier("notificationSettings.push.receiveFrom")
 
-                Toggle(
-                    MoroL10n.NotificationSettings.typeMentions,
-                    isOn: pushBinding(\.receiveMentionsAndReplies))
-                    .accessibilityIdentifier("notificationSettings.push.mentions")
-                Toggle(MoroL10n.NotificationSettings.typeBoosts, isOn: pushBinding(\.receiveBoosts))
-                    .accessibilityIdentifier("notificationSettings.push.boosts")
-                Toggle(
-                    MoroL10n.NotificationSettings.typeFavourites,
-                    isOn: pushBinding(\.receiveFavourites))
-                    .accessibilityIdentifier("notificationSettings.push.favourites")
-                Toggle(
-                    MoroL10n.NotificationSettings.typeNewFollowers,
-                    isOn: pushBinding(\.receiveNewFollowers))
-                    .accessibilityIdentifier("notificationSettings.push.followers")
+                    Toggle(
+                        MoroL10n.NotificationSettings.typeMentions,
+                        isOn: pushBinding(.mentions, \.mentions))
+                        .accessibilityIdentifier("notificationSettings.push.mentions")
+                    Toggle(MoroL10n.NotificationSettings.typeBoosts, isOn: pushBinding(.boosts, \.boosts))
+                        .accessibilityIdentifier("notificationSettings.push.boosts")
+                    Toggle(
+                        MoroL10n.NotificationSettings.typeFavourites,
+                        isOn: pushBinding(.favourites, \.favourites))
+                        .accessibilityIdentifier("notificationSettings.push.favourites")
+                    Toggle(
+                        MoroL10n.NotificationSettings.typeNewFollowers,
+                        isOn: pushBinding(.followers, \.followers))
+                        .accessibilityIdentifier("notificationSettings.push.followers")
+                }
+                .disabled(pushClient == nil || pushSync.missingPushScope.contains(accountKey))
 
                 NavigationLink(MoroL10n.PushLayout.settingsTitle) {
                     PushNotificationLayoutSettingsView()
@@ -367,13 +365,15 @@ private struct NotificationSettingsContentView: View {
         )
     }
 
-    private func pushBinding<Value>(_ keyPath: ReferenceWritableKeyPath<AppSettings, Value>) -> Binding<Value> {
+    private func pushBinding(
+        _ field: PushSubscriptionCoordinator.Preferences.Field,
+        _ keyPath: WritableKeyPath<PushSubscriptionCoordinator.Preferences, Bool>
+    ) -> Binding<Bool> {
         Binding(
-            get: { settings[keyPath: keyPath] },
+            get: { pushSync.preferences(for: accountKey)[keyPath: keyPath] },
             set: { value in
-                settings[keyPath: keyPath] = value
                 guard let pushClient else { return }
-                pushSync.saveSettings(.init(settings: settings), apiClient: pushClient, accountKey: accountKey)
+                pushSync.edit(field, accountKey: accountKey, apiClient: pushClient) { $0[keyPath: keyPath] = value }
             }
         )
     }
@@ -402,7 +402,6 @@ private struct PolicyRuleChoiceView: View {
 }
 
 private struct PushSourceChoiceView: View {
-    @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var pushSync = PushSubscriptionCoordinator.shared
     let pushClient: MastodonAPI?
     let accountKey: String
@@ -417,12 +416,11 @@ private struct PushSourceChoiceView: View {
             options: AppSettings.NotificationPolicy.allCases.map {
                 MoroChoiceOption(value: $0, title: $0.localizedName)
             },
-            selection: settings.notificationPolicy,
+            selection: pushSync.preferences(for: accountKey).source,
             accessibilityPrefix: "notificationSettings.push.source"
         ) { policy in
-            settings.notificationPolicy = policy
             guard let pushClient else { return }
-            pushSync.saveSettings(.init(settings: settings), apiClient: pushClient, accountKey: accountKey)
+            pushSync.edit(.policy, accountKey: accountKey, apiClient: pushClient) { $0.source = policy }
         }
     }
 }

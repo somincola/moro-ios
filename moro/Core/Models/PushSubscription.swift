@@ -20,6 +20,8 @@ public struct PushSubscription: Codable, Equatable, Sendable {
         public var adminSignUp: Bool
         public var adminReport: Bool
 
+        private var extensions: [String: Bool] = [:]
+
         enum CodingKeys: String, CodingKey {
             case mention
             case status
@@ -36,16 +38,32 @@ public struct PushSubscription: Codable, Equatable, Sendable {
         // Older servers omit alert types they do not implement. Never enable an
         // omitted switch when carrying this subscription across a token change.
         public init(from decoder: Decoder) throws {
-            let values = try decoder.container(keyedBy: CodingKeys.self)
-            func flag(_ key: CodingKeys) throws -> Bool {
-                try values.decodeIfPresent(Bool.self, forKey: key) ?? false
+            let values = try [String: Bool](from: decoder)
+            func flag(_ key: CodingKeys) -> Bool {
+                values[key.rawValue] ?? false
             }
-            try self.init(
+            self.init(
                 mention: flag(.mention), status: flag(.status), reblog: flag(.reblog),
                 follow: flag(.follow), followRequest: flag(.followRequest),
                 favourite: flag(.favourite), poll: flag(.poll), update: flag(.update),
                 adminSignUp: flag(.adminSignUp), adminReport: flag(.adminReport)
             )
+            extensions = values.filter { CodingKeys(rawValue: $0.key) == nil }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var values = extensions
+            values["mention"] = mention
+            values["status"] = status
+            values["reblog"] = reblog
+            values["follow"] = follow
+            values["follow_request"] = followRequest
+            values["favourite"] = favourite
+            values["poll"] = poll
+            values["update"] = update
+            values["admin.sign_up"] = adminSignUp
+            values["admin.report"] = adminReport
+            try values.encode(to: encoder)
         }
 
         public init(

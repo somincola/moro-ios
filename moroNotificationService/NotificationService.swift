@@ -33,14 +33,27 @@ final class NotificationService: UNNotificationServiceExtension {
         _ request: UNNotificationRequest,
         withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
     ) {
-        let delivery = PushNotificationDelivery(fallback: request.content, handler: contentHandler)
+        let sessionID = (request.content.userInfo["x"] as? String)?.removingPercentEncoding
+        let fallback = UNMutableNotificationContent()
+        fallback.title = "Moro"
+        if let sessionID { fallback.userInfo["x"] = sessionID }
+        let delivery = PushNotificationDelivery(fallback: fallback) { [self] content in
+            // Recheck at delivery too: the user may have logged out during an avatar download.
+            guard let sessionID, let valid = storedIDs(), valid.contains(sessionID) else {
+                applyUnreadBadge(to: fallback)
+                contentHandler(fallback)
+                return
+            }
+            contentHandler(content)
+        }
         let previous = deliveryLock.withLock {
             let previous = activeDelivery
             activeDelivery = delivery
             return previous
         }
         previous?.finish()
-        guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else {
+        guard let sessionID, storedIDs()?.contains(sessionID) == true,
+              let content = request.content.mutableCopy() as? UNMutableNotificationContent else {
             delivery.finish()
             return
         }
@@ -76,14 +89,16 @@ final class NotificationService: UNNotificationServiceExtension {
         static let recentIDsBySession = "notification_unread_recent_ids_by_session_v1"
     }
 
-    private func applyUnreadBadge(to content: UNMutableNotificationContent) {
-        guard let rawSessionID = content.userInfo["x"] as? String, !rawSessionID.isEmpty,
-            let defaults = PushNotificationLayout.sharedDefaults
-        else {
-            return
-        }
+    private func storedIDs() -> Set<String>? {
+        struct Entry: Decodable { let id: String }
+        guard let layoutDefaults else { return nil }
+        guard let data = layoutDefaults.data(forKey: "stored_account_sessions") else { return [] }
+        return (try? JSONDecoder().decode([Entry].self, from: data)).map { Set($0.map(\.id)) }
+    }
 
-        let sessionID = rawSessionID.removingPercentEncoding ?? rawSessionID
+    private func applyUnreadBadge(to content: UNMutableNotificationContent) {
+        guard let defaults = layoutDefaults, let valid = storedIDs() else { return }
+        let sessionID = (content.userInfo["x"] as? String)?.removingPercentEncoding ?? ""
         let notificationID: String? = {
             if let id = content.userInfo["notification_id"] as? String { return id }
             if let id = content.userInfo["notification_id"] as? NSNumber { return id.stringValue }
@@ -104,15 +119,19 @@ final class NotificationService: UNNotificationServiceExtension {
             }
         } ?? [:]
 
+        counts = counts.filter { valid.contains($0.key) }
+        recentIDs = recentIDs.filter { valid.contains($0.key) }
         let isDuplicate = notificationID.map { recentIDs[sessionID, default: []].contains($0) } ?? false
-        if !isDuplicate {
+        if valid.contains(sessionID), !isDuplicate {
             counts[sessionID, default: 0] += 1
             if let notificationID {
                 recentIDs[sessionID, default: []].append(notificationID)
                 recentIDs[sessionID] = Array(recentIDs[sessionID, default: []].suffix(200))
             }
-            defaults.set(counts, forKey: BadgeKeys.countsBySession)
-            defaults.set(recentIDs, forKey: BadgeKeys.recentIDsBySession)
+        }
+        defaults.set(counts, forKey: BadgeKeys.countsBySession)
+        defaults.set(recentIDs, forKey: BadgeKeys.recentIDsBySession)
+        if valid.contains(sessionID), !isDuplicate {
             WidgetCenter.shared.reloadTimelines(ofKind: "com.somincola.moro.widget.overview")
             WidgetCenter.shared.reloadTimelines(ofKind: "com.somincola.moro.widget.quick-actions")
         }

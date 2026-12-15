@@ -13,7 +13,8 @@ import CryptoKit
 extension OAuthTokenResponse {
     /// An omitted scope is common on older servers and conveys no denial.
     var pushScopeGranted: Bool? {
-        scope.map { $0.split(whereSeparator: \.isWhitespace).contains("push") }
+        guard let words = scope?.split(whereSeparator: \.isWhitespace), !words.isEmpty else { return nil }
+        return words.contains("push")
     }
 }
 
@@ -57,6 +58,8 @@ final class AuthService: ObservableObject {
     @Published var currentOAuthApp: OAuthApp?
 
     let keychain: KeychainService
+    private let pushCoordinator: PushSubscriptionCoordinator
+    private let pushClient: @MainActor (URL, String) -> MastodonAPI
     private let sessionStore: AccountSessionStore
     private var baseURL: URL?
     private var apiClient: MastodonClient?
@@ -70,8 +73,14 @@ final class AuthService: ObservableObject {
     init(
         keychain: KeychainService = KeychainService(),
         sessionStore: AccountSessionStore? = nil,
+        pushCoordinator: PushSubscriptionCoordinator? = nil,
+        pushClient: @escaping @MainActor (URL, String) -> MastodonAPI = {
+            MastodonClient(baseURL: $0, authInterceptor: .staticToken($1))
+        },
         verifyCredentials: CredentialVerifier? = nil
     ) {
+        self.pushCoordinator = pushCoordinator ?? .shared
+        self.pushClient = pushClient
         self.keychain = keychain
         self.sessionStore = sessionStore ?? AccountSessionStore(keychain: keychain)
         self.verifyCredentials = verifyCredentials ?? { instanceURL, token in
@@ -225,7 +234,7 @@ final class AuthService: ObservableObject {
         let account = try await authenticatedClient.verifyCredentials()
 
         // Persist account session and mark as active
-        _ = try sessionStore.saveSession(
+        _ = try saveVerifiedSession(
             token: tokenResponse.accessToken,
             account: account,
             instanceURL: baseURL,
@@ -355,7 +364,7 @@ final class AuthService: ObservableObject {
 
         do {
             let account = try await authenticatedClient.verifyCredentials()
-            _ = try sessionStore.saveSession(
+            _ = try saveVerifiedSession(
                 token: userAccessToken,
                 account: account,
                 instanceURL: baseURL,
@@ -388,7 +397,7 @@ final class AuthService: ObservableObject {
         {
             do {
                 let account = try await verifyCredentials(payload.instanceURL, payload.token)
-                _ = try sessionStore.saveSession(
+                _ = try saveVerifiedSession(
                     token: payload.token,
                     account: account,
                     instanceURL: payload.instanceURL,
@@ -401,6 +410,7 @@ final class AuthService: ObservableObject {
             } catch let error as APIError where error.requiresReauthentication {
                 // The server says this token is dead: drop it and try the next account.
                 try? sessionStore.removeSession(id: payload.session.id)
+                NotificationUnreadStore.shared.removeSession(payload.session.id)
             } catch {
                 adoptActiveClient(baseURL: payload.instanceURL, token: payload.token)
                 return RestoredSession(
@@ -416,7 +426,7 @@ final class AuthService: ObservableObject {
         {
             do {
                 let account = try await verifyCredentials(instanceURL, token)
-                _ = try sessionStore.saveSession(
+                _ = try saveVerifiedSession(
                     token: token,
                     account: account,
                     instanceURL: instanceURL,
@@ -455,8 +465,22 @@ final class AuthService: ObservableObject {
         )
     }
 
+    private func saveVerifiedSession(
+        token: String, account: Account, instanceURL: URL, activate: Bool, pushScopeGranted: Bool? = nil
+    ) throws -> StoredAccountSession {
+        let prior = storedSessions().first {
+            $0.account.id == account.id && $0.instanceURLString == instanceURL.absoluteString
+        }.flatMap { pushSession(id: $0.id) }
+        let saved = try sessionStore.saveSession(token: token, account: account, instanceURL: instanceURL,
+                                                 activate: activate, pushScopeGranted: pushScopeGranted)
+        if let prior, let current = pushSession(id: saved.id), !prior.usesSameCredential(as: current) {
+            pushCoordinator.retire(prior)
+        }
+        return saved
+    }
+
     func persistSession(token: String, account: Account, instanceURL: URL, activate: Bool = true) {
-        _ = try? sessionStore.saveSession(
+        _ = try? saveVerifiedSession(
             token: token,
             account: account,
             instanceURL: instanceURL,
@@ -485,7 +509,7 @@ final class AuthService: ObservableObject {
         let client = MastodonClient(baseURL: payload.instanceURL, authInterceptor: interceptor)
         let refreshed = try await client.verifyCredentials()
 
-        _ = try sessionStore.saveSession(
+        _ = try saveVerifiedSession(
             token: payload.token,
             account: refreshed,
             instanceURL: payload.instanceURL,
@@ -499,7 +523,7 @@ final class AuthService: ObservableObject {
     private func pushSession(id: String) -> PushSubscriptionCoordinator.Session? {
         guard let payload = try? sessionStore.payload(forSessionID: id),
               !payload.token.isEmpty, payload.instanceURL.host != nil else { return nil }
-        let client = MastodonClient(baseURL: payload.instanceURL, authInterceptor: .staticToken(payload.token))
+        let client = pushClient(payload.instanceURL, payload.token)
         return .init(id: id, instance: payload.instanceURL, token: payload.token, client: client,
                      pushScopeGranted: payload.session.pushScopeGranted)
     }
@@ -510,14 +534,17 @@ final class AuthService: ObservableObject {
 
     func removeStoredSession(id: String) {
         if let session = pushSession(id: id) {
-            PushSubscriptionCoordinator.shared.unregister(session)
+            pushCoordinator.unregister(session)
         }
         try? sessionStore.removeSession(id: id)
+        NotificationUnreadStore.shared.removeSession(id)
     }
 
     func clearAllStoredSessions() {
-        for session in pushSessions() { PushSubscriptionCoordinator.shared.unregister(session) }
+        for session in pushSessions() { pushCoordinator.unregister(session) }
+        let removed = storedSessions()
         sessionStore.clearAllSessions()
+        for session in removed { NotificationUnreadStore.shared.removeSession(session.id) }
     }
 
     func logout() throws {

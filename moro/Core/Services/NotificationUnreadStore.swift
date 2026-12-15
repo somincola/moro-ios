@@ -34,6 +34,7 @@ final class NotificationUnreadStore: ObservableObject {
     private var streamCancellable: AnyCancellable?
     private var countsBySession: [String: Int]
     private(set) var activeSessionID: String?
+    private var availableIDs: Set<String>?
     private var activeAPIClient: MastodonAPI?
     private var eventGenerationBySession: [String: Int] = [:]
     private var stateRevisionBySession: [String: Int] = [:]
@@ -77,12 +78,35 @@ final class NotificationUnreadStore: ObservableObject {
         }
     }
 
+    func removeSession(_ id: String) {
+        availableIDs?.remove(id)
+        if activeSessionID == id {
+            activeSessionID = nil
+            activeAPIClient = nil
+        }
+        stateRevisionBySession[id, default: 0] &+= 1
+        pendingSeenMarkerBySession[id] = nil
+        countsBySession = Self.loadCounts(from: userDefaults)
+        countsBySession[id] = nil
+        seenNotificationIDOrderBySession = Self.loadRecentIDs(from: userDefaults)
+        seenNotificationIDOrderBySession[id] = nil
+        seenNotificationIDsBySession = seenNotificationIDOrderBySession.mapValues(Set.init)
+        persistCounts()
+        persistRecentIDs()
+        publishActiveCount()
+        Task {
+            await refreshAppIconBadge()
+            await removeDeliveredNotifications(for: id)
+        }
+    }
+
     func activate(
         sessionID: String?,
         availableSessionIDs: [String],
         apiClient: MastodonAPI
     ) async {
         let availableSessionIDs = Set(availableSessionIDs)
+        availableIDs = availableSessionIDs
         activeSessionID = sessionID
         activeAPIClient = apiClient
 
@@ -140,6 +164,7 @@ final class NotificationUnreadStore: ObservableObject {
     func receiveRemoteNotification(_ payload: PushNotificationPayload) -> Bool {
         let sessionID = payload.sessionID ?? activeSessionID
         if let sessionID {
+            guard availableIDs?.contains(sessionID) != false else { return false }
             recordIncomingNotification(
                 sessionID: sessionID,
                 notificationID: payload.notificationID
@@ -250,6 +275,7 @@ final class NotificationUnreadStore: ObservableObject {
     }
 
     func recordIncomingNotification(sessionID: String, notificationID: String?) {
+        guard availableIDs?.contains(sessionID) != false else { return }
         synchronizeSessionStateFromDefaults(sessionID: sessionID)
         if let notificationID, hasSeen(notificationID: notificationID, sessionID: sessionID) {
             publishActiveCount()
@@ -335,6 +361,7 @@ final class NotificationUnreadStore: ObservableObject {
     }
 
     private func setCount(_ count: Int, for sessionID: String) {
+        guard availableIDs?.contains(sessionID) != false else { return }
         countsBySession[sessionID] = max(0, count)
         stateRevisionBySession[sessionID, default: 0] &+= 1
         persistCounts()

@@ -1,4 +1,6 @@
 import Foundation
+import Combine
+import UserNotifications
 import Testing
 @testable import moro
 
@@ -23,6 +25,68 @@ struct PushSessionLifecycleTests {
     private func coordinator(retryDelays: [Duration] = []) -> PushSubscriptionCoordinator {
         PushSubscriptionCoordinator(userDefaults: UserDefaults(suiteName: UUID().uuidString)!,
                                     retryDelays: retryDelays)
+    }
+
+    private final class Registration: PushRegistrationSource {
+        nonisolated deinit {}
+        var authorizationStatus: UNAuthorizationStatus = .authorized
+        @Published var deviceTokenHex: String? = "01"
+        var tokens: AnyPublisher<String?, Never> { $deviceTokenHex.eraseToAnyPublisher() }
+        func refreshAuthorizationStatus() async {}
+        func requestAuthorizationAndRegister() async { Issue.record("unexpected prompt") }
+        func registerForRemoteNotifications() {}
+    }
+
+    @Test func activationReReadsStoredCredentialsAndOnlyRetiresTheReplacedToken() async throws {
+        let name = UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        let keychain = KeychainService(service: name, accessGroup: nil)
+        defer {
+            try? keychain.deleteAll()
+            defaults.removePersistentDomain(forName: name)
+        }
+        let sessions = AccountSessionStore(keychain: keychain, userDefaults: defaults, syncBootstrapOnInit: false)
+        let registration = Registration()
+        let store = PushSubscriptionCoordinator(userDefaults: defaults, retryDelays: [], registration: registration)
+        let old = fixture(), new = fixture(), other = fixture()
+        var deleted = 0
+        old.deletePushSubscriptionHandler = { deleted += 1 }
+        new.deletePushSubscriptionHandler = { Issue.record("deleted current credential") }
+        other.deletePushSubscriptionHandler = { Issue.record("deleted unrelated session") }
+        let auth = AuthService(keychain: keychain, sessionStore: sessions, pushCoordinator: store,
+                               pushClient: { _, token in token == "old" ? old : token == "new" ? new : other })
+        let url = URL(string: "https://fixture.invalid")!
+        auth.persistSession(token: "old", account: ThreadReadingFixtures.author, instanceURL: url, activate: false)
+        auth.persistSession(token: "other", account: ThreadReadingFixtures.other, instanceURL: url, activate: false)
+        store.activate { auth.pushSessions() }
+        for _ in 0..<200 where old.pushEndpoints.isEmpty || other.pushEndpoints.isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(old.pushEndpoints.count == 1 && other.pushEndpoints.count == 1)
+        auth.persistSession(token: "new", account: ThreadReadingFixtures.author, instanceURL: url, activate: false)
+        registration.deviceTokenHex = "02"
+        for _ in 0..<200 where new.pushEndpoints.isEmpty || deleted == 0 {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(new.pushEndpoints.count == 1 && other.pushEndpoints.count == 2)
+        #expect(deleted == 1)
+        #expect(auth.pushSessions().count == 2)
+    }
+
+    @Test func permissionCooldownIsCredentialSpecificAndOnlyExplicitScopeDenialRequiresLogin() async {
+        for explicit in [true, false] {
+            let store = coordinator(), api = fixture(), fresh = fixture()
+            var attempts = 0
+            api.fetchPushSubscriptionHandler = {
+                attempts += 1
+                throw APIError.serverError(MastodonServerError(error: explicit ? "insufficient_scope" : "pending", httpCode: 403))
+            }
+            for _ in 0..<3 { await store.synchronize([session("a", api, scope: nil)], deviceToken: "01") }
+            #expect(attempts == 1)
+            #expect(store.missingPushScope.contains("a") == explicit)
+            await store.synchronize([session("a", fresh, token: "new", scope: nil)], deviceToken: "01")
+            #expect(store.missingPushScope.isEmpty && fresh.pushEndpoints.count == 1)
+        }
     }
 
     @Test func delayedTokenAndForegroundRecoverEveryEligibleAccount() async {
@@ -141,7 +205,8 @@ struct PushSessionLifecycleTests {
     @Test func removalWaitsForInflightPostAndLeavesAnotherAccountAlone() async {
         let store = coordinator()
         let a = fixture(), b = fixture()
-        let first = session("a", a), other = session("b", b)
+        // Distinct accounts on the same instance cannot share an OAuth token.
+        let first = session("a", a), other = session("b", b, token: "other")
         let (started, signal) = AsyncStream<Void>.makeStream()
         let (wait, release) = AsyncStream<Void>.makeStream()
         var order: [String] = []

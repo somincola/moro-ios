@@ -24,7 +24,7 @@ struct PushSettingsSyncTests {
     }
 
     @Test func grantedScopeIsTokenSpecificAndOmissionIsUnknown() throws {
-        for (scope, expected) in [("read push write", true), ("read push:other", false), ("", false)] {
+        for (scope, expected) in [("read push write", true), ("read push:other", false), ("", nil), ("   ", nil), ("read write", false)] {
             let data = Data(#"{"access_token":"a","token_type":"Bearer","scope":"\#(scope)"}"#.utf8)
             #expect(try JSONDecoder().decode(OAuthTokenResponse.self, from: data).pushScopeGranted == expected)
         }
@@ -69,6 +69,73 @@ struct PushSettingsSyncTests {
         #expect(updated == "followed")
         #expect(PushSubscriptionCoordinator.Preferences(subscription: subscription(.standardDefaults, policy: "following")).policy == "followed")
         #expect(PushSubscriptionCoordinator.Preferences(subscription: subscription(.standardDefaults, policy: nil)).policy == "all")
+    }
+
+    @Test func preserveOpaqueAlertKeysOnTheWire() throws {
+        let raw = Data(#"{"alerts":{"pending.reply":true,"quote":true,"pleroma:emoji_reaction":false}}"#.utf8)
+        let value = try JSONDecoder().decode(PushSubscription.self, from: raw)
+        let alerts = PushSubscriptionCoordinator.Preferences(subscription: value).applying(to: value.alerts)
+        let object = try JSONDecoder().decode([String: Bool].self, from: JSONEncoder().encode(alerts))
+        #expect(object["pending.reply"] == true)
+        #expect(object["quote"] == true)
+        #expect(object["pleroma:emoji_reaction"] == false)
+    }
+
+    @Test func pendingEditOnSlowCreationDoesNotRaceOrSendAnotherPut() async throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(Data(#"{"a":{"policy":"none","mentions":false,"boosts":false,"favourites":false,"followers":true}}"#.utf8),
+                     forKey: "push_pending_settings_v1")
+        let store = PushSubscriptionCoordinator(userDefaults: defaults)
+        let api = MockMastodonAPI()
+        var server: PushSubscription?
+        var puts = 0
+        api.fetchPushSubscriptionHandler = {
+            guard let server else { throw APIError.http(statusCode: 404, data: nil) }
+            return server
+        }
+        api.createPushSubscriptionHandler = { alerts, policy in
+            try await Task.sleep(for: .milliseconds(850))
+            #expect(store.failedSettings.isEmpty)
+            #expect(policy == "none")
+            server = subscription(alerts, policy: policy)
+            return server!
+        }
+        api.updatePushSubscriptionHandler = { alerts, policy in
+            puts += 1
+            return subscription(alerts, policy: policy)
+        }
+        await store.synchronize([session(api)], deviceToken: "00ff")
+        try await finish(store, accountKey: "a")
+        #expect(puts == 0)
+        #expect(store.failedSettings.isEmpty)
+        #expect(defaults.data(forKey: "push_pending_settings_v1") == nil)
+    }
+
+    @Test func editsUseAccountSpecificRemoteDefaultsAndDoNotLoosenNewerRestrictions() async throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PushSubscriptionCoordinator(userDefaults: defaults)
+        let api = MockMastodonAPI()
+        var server = subscription(.init(), policy: "none")
+        api.fetchPushSubscriptionHandler = { server }
+        await store.refreshSettings(apiClient: api, accountKey: "a")
+        server = subscription(.standardDefaults)
+        await store.refreshSettings(apiClient: api, accountKey: "b")
+        #expect(store.preferences(for: "a").source == .noone)
+        #expect(store.preferences(for: "b").source == .anyone)
+        store.edit(.followers, accountKey: "b", apiClient: api) { $0.followers = false }
+        server.policy = "followed"
+        server.alerts.favourite = false
+        api.updatePushSubscriptionHandler = { alerts, policy in
+            #expect(policy == "followed")
+            #expect(alerts.reblog && !alerts.favourite && !alerts.follow && alerts.followRequest)
+            return subscription(alerts, policy: policy)
+        }
+        try await finish(store, accountKey: "b")
+        let restored = PushSubscriptionCoordinator(userDefaults: defaults)
+        #expect(restored.preferences(for: "b").source == .followed)
+        #expect(restored.preferences(for: "a").source == .noone)
     }
 
     @Test func quickChangesSyncAfterCallerReturnsAndPreserveOtherAlerts() async throws {
@@ -255,6 +322,19 @@ struct PushSettingsSyncTests {
         #expect(PushSettingsURLProtocol.headers == ["Bearer account-a", "Bearer account-a"])
         _ = try await client.fetchPushSubscription()
         #expect(PushSettingsURLProtocol.headers.last == "Bearer account-b")
+        let alerts = try JSONDecoder().decode(PushSubscription.Alerts.self, from: Data(#"{"quote":true,"pending.reply":true}"#.utf8))
+        PushSettingsURLProtocol.clear()
+        _ = try await client.createPushSubscription(endpoint: "https://fixture.invalid", p256dh: "fixture",
+                                                       auth: "fixture", alerts: alerts, policy: "none")
+        _ = try await client.updatePushSubscription(alerts: alerts, policy: "none")
+        #expect(PushSettingsURLProtocol.bodies.count == 2)
+        for body in PushSettingsURLProtocol.bodies {
+            let object = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let data = try #require(object["data"] as? [String: Any])
+            #expect(data["policy"] as? String == "none")
+            let flags = try #require(data["alerts"] as? [String: Bool])
+            #expect(flags["pending.reply"] == true && flags["quote"] == true)
+        }
     }
 
     @Test func subscriptionRecreationCannotOverwriteAConcurrentSettingsSave() async throws {
@@ -274,16 +354,47 @@ struct PushSettingsSyncTests {
         api.createPushSubscriptionHandler = { alerts, policy in
             settings.receiveMentionsAndReplies = false
             store.saveSettings(.init(settings: settings), apiClient: api, accountKey: "a")
-            try await finish(store, accountKey: "a")
-            #expect(!server.alerts.mention)
+            try await Task.sleep(for: .milliseconds(700))
+            #expect(saves == 0)
             server = subscription(alerts, policy: policy)
             return server
         }
         await store.synchronize([session(api)], deviceToken: "00ff")
         try await finish(store, accountKey: "a")
-        #expect(saves == 2)
+        #expect(saves == 1)
         #expect(!server.alerts.mention)
         #expect(store.failedSettings.isEmpty)
+    }
+
+    @Test func sameValueEditDuringRotationStillWinsAgainstAnOlderPost() async throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PushSubscriptionCoordinator(userDefaults: defaults)
+        let api = MockMastodonAPI()
+        var server = subscription(.standardDefaults, policy: "none")
+        api.fetchPushSubscriptionHandler = { server }
+        await store.refreshSettings(apiClient: api, accountKey: "a")
+        server.policy = "all"
+        var writes: [String] = []
+        api.createPushSubscriptionHandler = { alerts, policy in
+            writes.append(policy ?? "")
+            for choice in [AppSettings.NotificationPolicy.followers, .noone] {
+                store.edit(.policy, accountKey: "a", apiClient: api) { $0.source = choice }
+            }
+            server = subscription(alerts, policy: policy)
+            return server
+        }
+        api.updatePushSubscriptionHandler = { alerts, policy in
+            writes.append(policy ?? "")
+            server = subscription(alerts, policy: policy)
+            return server
+        }
+        await store.synchronize([session(api)], deviceToken: "02")
+        try await finish(store, accountKey: "a")
+        #expect(writes == ["all", "none"])
+        #expect(server.policy == "none")
+        #expect(store.preferences(for: "a").source == .noone)
+        api.createPushSubscriptionHandler = nil
     }
 
     @Test func relaunchRecreatesSubscriptionWithTheLastConfirmedChoice() async throws {
@@ -391,11 +502,23 @@ private final class PushSettingsURLProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     private static var capturedHeaders = [String]()
     static var headers: [String] { lock.withLock { capturedHeaders } }
-    static func clear() { lock.withLock { capturedHeaders.removeAll() } }
+    private static var capturedBodies = [Data]()
+    static var bodies: [Data] { lock.withLock { capturedBodies } }
+    static func clear() { lock.withLock { capturedHeaders.removeAll(); capturedBodies.removeAll() } }
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "push-fixture.invalid" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         Self.lock.withLock { Self.capturedHeaders.append(request.value(forHTTPHeaderField: "Authorization") ?? "") }
+        if let stream = request.httpBodyStream {
+            stream.open()
+            let data = try? JSONSerialization.jsonObject(with: stream)
+            stream.close()
+            if let data, let body = try? JSONSerialization.data(withJSONObject: data) {
+                Self.lock.withLock { Self.capturedBodies.append(body) }
+            }
+        } else if let body = request.httpBody {
+            Self.lock.withLock { Self.capturedBodies.append(body) }
+        }
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
             headerFields: ["Content-Type": "application/json"])!
         let data = Data(#"{"id":1,"alerts":{"mention":true,"status":false,"reblog":true,"follow":true,"follow_request":true,"favourite":true,"poll":true,"update":false,"admin.sign_up":false,"admin.report":false},"policy":"all"}"#.utf8)

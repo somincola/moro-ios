@@ -18,7 +18,8 @@ struct PushServiceIntegrationTests {
         ])
         let original = UNMutableNotificationContent()
         original.title = "Moro"
-        original.userInfo = userInfo
+        defaults.set(Data(#"[{"id":"a"},{"id":"b"}]"#.utf8), forKey: "stored_account_sessions")
+        original.userInfo = userInfo.merging(["x": "a"]) { _, new in new }
         let request = UNNotificationRequest(identifier: "push.fixture", content: original, trigger: nil)
         var delivered: [UNNotificationContent] = []
         service.didReceive(request) { delivered.append($0) }
@@ -37,6 +38,14 @@ struct PushServiceIntegrationTests {
         #expect(last.userInfo["notification_id"] as? String == "42")
         #expect(last.userInfo["status_url"] as? String == "https://social.example/@alice/1")
         #expect(last.userInfo["access_token"] == nil)
+        defaults.set(Data(#"[{"id":"b"}]"#.utf8), forKey: "stored_account_sessions")
+        defaults.set(["a": 1, "b": 3], forKey: "notification_unread_counts_by_session_v1")
+        service.didReceive(request) { delivered.append($0) }
+        let removed = try #require(delivered.last)
+        #expect(removed.title == "Moro" && removed.body.isEmpty)
+        #expect(removed.userInfo["notification_id"] == nil)
+        #expect(removed.badge == 3)
+        #expect(defaults.dictionary(forKey: "notification_unread_counts_by_session_v1")?["a"] == nil)
     }
 
     /// Build a sender-side RFC 8291 record for this simulator's receiver.

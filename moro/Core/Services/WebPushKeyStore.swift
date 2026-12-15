@@ -26,7 +26,7 @@ enum WebPushKeyStore {
 
     /// The receiver key pair, generated once and persisted.
     static func privateKey() throws -> P256.KeyAgreement.PrivateKey {
-        if let base64 = try? keychain.get(forKey: privateKeyAccount),
+        if let base64 = try keychain.get(forKey: privateKeyAccount),
             let data = Data(base64Encoded: base64),
             let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: data)
         {
@@ -39,7 +39,7 @@ enum WebPushKeyStore {
 
     /// The 16-byte Web Push auth secret, generated once and persisted.
     static func authSecret() throws -> Data {
-        if let base64 = try? keychain.get(forKey: authSecretAccount),
+        if let base64 = try keychain.get(forKey: authSecretAccount),
             let data = Data(base64Encoded: base64),
             data.count == 16
         {
