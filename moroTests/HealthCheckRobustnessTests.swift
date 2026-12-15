@@ -54,7 +54,7 @@ struct SessionRestoreRobustnessTests {
         defer { fixture.cleanup() }
         try seedThreeAccountsAndRemoveActive(in: fixture.store)
 
-        let auth = AuthService(sessionStore: fixture.store) { _, _ in throw APIError.networkUnavailable }
+        let auth = AuthService(sessionStore: fixture.store, verifyCredentials: { _, _ in throw APIError.networkUnavailable })
         let restored = try #require(try await auth.restoreSession())
 
         #expect(restored.isVerified == false)
@@ -68,10 +68,10 @@ struct SessionRestoreRobustnessTests {
         try seedThreeAccountsAndRemoveActive(in: fixture.store)
         let account = ThreadReadingFixtures.status("1").account
 
-        let auth = AuthService(sessionStore: fixture.store) { url, _ in
+        let auth = AuthService(sessionStore: fixture.store, verifyCredentials: { url, _ in
             if url.host == "b.example" { throw APIError.authenticationRequired }
             return account
-        }
+        })
         let restored = try #require(try await auth.restoreSession())
 
         #expect(restored.isVerified)
@@ -86,7 +86,7 @@ struct SessionRestoreRobustnessTests {
 
         let forbidden = APIError.serverError(
             MastodonServerError(error: "Your login is currently disabled", httpCode: 403))
-        let auth = AuthService(sessionStore: fixture.store) { _, _ in throw forbidden }
+        let auth = AuthService(sessionStore: fixture.store, verifyCredentials: { _, _ in throw forbidden })
         let restored = try #require(try await auth.restoreSession())
 
         #expect(restored.isVerified == false)

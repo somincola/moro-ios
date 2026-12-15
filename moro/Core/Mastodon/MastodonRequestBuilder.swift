@@ -77,8 +77,16 @@ struct MastodonRequestBuilder {
             request.httpBody = encodeMultipartBody(parts: encodedParts, boundary: boundary)
             request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         } else if let formData {
-            // Form-encoded body (for OAuth)
-            let formString = formData.map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0.value)" }
+            // Form fields have narrower escaping rules than a URL query. In
+            // particular, a literal '+' in an OAuth credential is not a space.
+            let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*-._")
+            func encode(_ value: String) throws -> String {
+                guard let escaped = value.addingPercentEncoding(withAllowedCharacters: allowed) else {
+                    throw APIError.invalidURL
+                }
+                return escaped.replacingOccurrences(of: "%20", with: "+")
+            }
+            let formString = try formData.map { "\(try encode($0.key))=\(try encode($0.value))" }
                 .joined(separator: "&")
             request.httpBody = formString.data(using: .utf8)
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")

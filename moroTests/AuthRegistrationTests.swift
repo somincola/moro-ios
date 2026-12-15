@@ -10,6 +10,29 @@ import Testing
 import Foundation
 
 struct AuthRegistrationTests {
+    @Test func oauthFormDoesNotSplitOpaqueCredentialsOrTreatPlusAsSpace() throws {
+        let builder = MastodonRequestBuilder(baseURL: URL(string: "https://oauth-fixture.invalid")!)
+        let code = "opaque+code&part=2", secret = "s+%26=口令&"
+        let uri = "moro://oauth/callback"
+        let endpoint = MastodonEndpoint.oauthToken(
+            code: code, clientID: "app", clientSecret: secret, redirectURI: uri)
+        let values = ["code": code, "client_secret": secret, "redirect_uri": uri,
+                      "code_verifier": "a_b.~-", "scope": "read write follow push"]
+        let request = try builder.makeRequest(for: endpoint, formData: values)
+        #expect(request.url?.query == nil)
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded")
+        let body = String(decoding: try #require(request.httpBody), as: UTF8.self)
+        let pairs = body.components(separatedBy: "&")
+        #expect(pairs.count == values.count)
+        var decoded: [String: String] = [:]
+        for pair in pairs {
+            let fields = pair.components(separatedBy: "=")
+            try #require(fields.count == 2)
+            decoded[fields[0]] = fields[1].replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+        }
+        #expect(decoded == values)
+    }
+
     @Test func oauthTokenResponseDecodesUnixTimestampCreatedAt() throws {
         let json = """
         {

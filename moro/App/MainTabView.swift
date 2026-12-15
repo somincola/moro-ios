@@ -956,12 +956,13 @@ private struct MeTabRootView: View {
 }
 
 private struct AddAccountLoginContainer: View {
+    @StateObject private var authService = AuthService()
     let onCancel: () -> Void
     let onAuthSuccess: (String, Account, URL) -> Void
 
     var body: some View {
         NavigationStack {
-            LoginView(authService: AuthService(), onAuthSuccess: onAuthSuccess)
+            LoginView(authService: authService, onAuthSuccess: onAuthSuccess)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         MoroToolbarButton(MoroL10n.Common.cancel, kind: .close) {
