@@ -540,7 +540,7 @@ private struct ConversationRootStatusCard: View {
     private var cardText: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(messageText)
-                .font(theme.typography.body)
+                .font(Font(theme.postReadingMetrics.previewBodyUIFont))
                 .foregroundStyle(theme.colors.textPrimary)
                 .multilineTextAlignment(.leading)
                 .lineLimit(3)
@@ -548,7 +548,7 @@ private struct ConversationRootStatusCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(DateFormatting.relativeString(for: status.createdAt))
-                .font(theme.typography.caption)
+                .font(theme.postReadingMetrics.metadataFont)
                 .foregroundStyle(theme.colors.textSecondary)
                 .lineLimit(1)
         }
@@ -618,7 +618,10 @@ private struct ConversationMessageRow: View {
                     AccountDisplayNameView(
                         account: status.account,
                         typography: .captionStrong,
-                        textColor: theme.colors.textSecondary
+                        textColor: theme.colors.textSecondary,
+                        lineLimit: dynamicTypeSize.isAccessibilitySize ? 2 : 1,
+                        fontOverride: theme.postReadingMetrics.displayNameFont,
+                        uiFontOverride: theme.postReadingMetrics.displayNameUIFont
                     )
                     .padding(.leading, 2)
                 }
@@ -647,9 +650,13 @@ private struct ConversationMessageRow: View {
             if !contentElements.isEmpty {
                 RichTextContentView(
                     elements: contentElements,
+                    emojiSize: theme.postUIFont().pointSize + 1,
+                    fontOverride: Font(theme.postUIFont()),
+                    uiFontOverride: theme.postUIFont(),
                     textColorOverride: isOutgoing ? theme.colors.primaryForeground : theme.colors.textPrimary,
                     linkColorOverride: isOutgoing ? theme.colors.primaryForeground : theme.colors.contentLink,
-                    underlinesLinks: true
+                    underlinesLinks: true,
+                    lineSpacing: theme.postLineSpacing(base: 4, font: theme.postUIFont())
                 )
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("conversation.body.\(status.id)")
@@ -696,19 +703,19 @@ private struct ConversationMessageRow: View {
         Group {
             if unsupportedMediaAttachmentCount > 0 {
                 Text(unsupportedMediaAttachmentCount == 1 ? MoroL10n.Conversation.mediaCount1 : MoroL10n.Conversation.mediaCount(unsupportedMediaAttachmentCount))
-                    .font(theme.typography.caption)
+                    .font(theme.postReadingMetrics.metadataFont)
                     .foregroundStyle(isOutgoing ? theme.colors.primary300 : theme.colors.textSecondary)
             }
 
             if status.quote != nil {
                 Text(MoroL10n.Conversation.hasQuote)
-                    .font(theme.typography.caption)
+                    .font(theme.postReadingMetrics.metadataFont)
                     .foregroundStyle(isOutgoing ? theme.colors.primary300 : theme.colors.textSecondary)
             }
 
             if layout.showsTimestamp {
                 Text(DateFormatting.relativeString(for: status.createdAt))
-                    .font(theme.typography.caption)
+                    .font(theme.postReadingMetrics.metadataFont)
                     .foregroundStyle(
                         isOutgoing
                             ? theme.colors.primaryForeground.opacity(0.68)

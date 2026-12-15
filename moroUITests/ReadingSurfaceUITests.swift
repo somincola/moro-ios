@@ -4,8 +4,10 @@ import XCTest
 @MainActor
 final class ReadingSurfaceUITests: XCTestCase {
     private func launch(_ harness: String, size: Int, accessibility: Bool = false,
-                        language: String = "en", dark: Bool = false, linkedBio: Bool = false) -> XCUIApplication {
+                        language: String = "en", dark: Bool = false, linkedBio: Bool = false,
+                        relationship: String? = nil, animations: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
+        if XCUIDevice.shared.orientation.isLandscape { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         let locale = ["zh-Hans": "zh_CN", "de": "de_DE"][language] ?? "en_US"
         app.launchArguments = [harness, "UITEST_DISABLE_ANIMATIONS", "UITEST_LONG_NAME",
@@ -13,9 +15,40 @@ final class ReadingSurfaceUITests: XCTestCase {
         app.launchEnvironment = ["UITEST_USE_FULL_APP": "1", "UITEST_COLOR_SCHEME": dark ? "dark" : "light",
                                  "UITEST_PROFILE_COMPACT_INFO": "1"]
         if accessibility { app.launchEnvironment["UITEST_DYNAMIC_TYPE_SIZE"] = "accessibilityXXXL" }
+        if let relationship {
+            app.launchEnvironment["UITEST_OTHER_PROFILE"] = "1"
+            app.launchEnvironment["UITEST_PROFILE_RELATIONSHIP"] = relationship
+        }
+        if animations { app.launchArguments.removeAll { $0 == "UITEST_DISABLE_ANIMATIONS" } }
         if linkedBio { app.launchArguments.append("UITEST_PROFILE_BIO_LINK") }
         app.launch(isolatedFor: self)
         return app
+    }
+
+    func testVisitorActionsHaveFullHitAreasAtAX5() {
+        for state in ["following", "notFollowing", "requested"] {
+            let app = launch("UITEST_PROFILE_EXPERIENCE", size: 24, accessibility: true,
+                             language: "de", relationship: state, animations: true)
+            defer { app.terminate() }
+            let controls = (state == "following" ? ["notificationToggle", "reblogToggle", "follow"] : ["follow"])
+                .map { app.buttons["profile.\($0)"] }
+            XCTAssertTrue(controls.last!.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            attach(app, "visitor-ax5-\(state)")
+            for button in controls {
+                XCTAssertTrue(button.isHittable)
+                XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+                XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+                XCTAssertGreaterThanOrEqual(button.frame.minX, 15)
+                XCTAssertLessThanOrEqual(button.frame.maxX, app.frame.maxX - 15)
+            }
+            for pair in zip(controls, controls.dropFirst()) {
+                XCTAssertFalse(pair.0.frame.insetBy(dx: 1, dy: 1).intersects(pair.1.frame))
+            }
+            if state == "notFollowing" {
+                controls[0].tap()
+                XCTAssertTrue(app.buttons["profile.notificationToggle"].waitForExistence(timeout: 6))
+            }
+        }
     }
 
     func testNotificationTextGrowsAndLongIdentitiesRemainReachable() {
@@ -90,6 +123,61 @@ final class ReadingSurfaceUITests: XCTestCase {
         }
     }
 
+    func testGermanAX5TabsFitWholeWordsAcrossRotationAndRetainedPages() {
+        let app = launch("UITEST_PROFILE_EXPERIENCE", size: 24, accessibility: true,
+                         language: "de", animations: true)
+        addTeardownBlock { @MainActor in
+            XCUIDevice.shared.orientation = .portrait
+            app.terminate()
+        }
+        let tabs = ["posts", "replies", "media"].map { app.buttons["profile.tab.\($0)"].firstMatch }
+        let bar = app.navigationBars.firstMatch
+        func checkPinned(_ name: String) {
+            let aligned = NSPredicate { _, _ in
+                abs(tabs[0].frame.minY - app.navigationBars.firstMatch.frame.maxY) <= 2
+            }
+            let result = XCTWaiter.wait(for: [expectation(for: aligned, evaluatedWith: app)], timeout: 5)
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+            XCTAssertEqual(tabs[0].frame.minY, app.navigationBars.firstMatch.frame.maxY, accuracy: 2, name)
+            XCTAssertEqual(result, .completed, name)
+            let controls = app.buttons.matching(identifier: "profile.tab.posts")
+            let active = controls.firstMatch
+            if !active.wait(for: \.isHittable, toEqual: true, timeout: 3) {
+                let debug = XCTAttachment(string: app.debugDescription)
+                debug.name = "accessibility-\(name)"
+                debug.lifetime = .keepAlways
+                add(debug)
+                XCTFail("\(name) \(controls.count) \(active.frame) in \(app.frame) selected=\(active.isSelected)")
+            }
+        }
+        XCTAssertTrue(tabs[0].waitForExistence(timeout: 10))
+        for _ in 0..<10 where tabs[0].frame.minY > bar.frame.maxY + 2 { app.swipeUp() }
+        for button in tabs {
+            XCTAssertTrue(button.isHittable)
+            let font = UIFont.systemFont(ofSize: 30 * 0.78, weight: .semibold)
+            let width = (button.label as NSString).size(withAttributes: [.font: font]).width
+            XCTAssertGreaterThanOrEqual(button.frame.width + 1, width)
+            XCTAssertLessThanOrEqual(button.frame.maxX, app.frame.maxX - 15)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            XCTAssertLessThan(button.frame.height, 80)
+        }
+        checkPinned("profile-german-ax5-tabs")
+        tabs[1].tap()
+        XCTAssertTrue(tabs[1].wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        XCTAssertTrue(tabs[0].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        tabs[0].tap()
+        XCTAssertTrue(tabs[0].wait(for: \.isSelected, toEqual: true, timeout: 5))
+        checkPinned("profile-german-ax5-landscape")
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertLessThan(app.frame.width, app.frame.height)
+        checkPinned("profile-german-ax5-return")
+    }
+
     func testEditProfileFitsAndOpensAtAccessibilityXXXL() {
         checkEditProfile(language: "en", title: "Edit Profile")
         checkEditProfile(language: "de", title: "Profil bearbeiten")
@@ -109,7 +197,7 @@ final class ReadingSurfaceUITests: XCTestCase {
         XCTAssertLessThanOrEqual(frame.maxX, app.frame.maxX - 15)
         // The accessibility label is complete even if SwiftUI draws an ellipsis.
         let traits = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
-        let size = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits).pointSize
+        let size = min(26, UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits).pointSize)
         let font = UIFont.systemFont(ofSize: size, weight: .semibold)
         let required = (title as NSString).boundingRect(
             with: CGSize(width: frame.width - 40 + 2, height: .greatestFiniteMagnitude),
@@ -132,7 +220,7 @@ final class ReadingSurfaceUITests: XCTestCase {
 
     private func checkProfileHeader(accessibility: Bool) {
         let app = launch("UITEST_PROFILE_EXPERIENCE", size: 24, accessibility: accessibility,
-                         language: accessibility ? "en" : "zh-Hans", dark: true, linkedBio: true)
+                         language: accessibility ? "en" : "zh-Hans", dark: true, linkedBio: true, animations: true)
         defer { app.terminate() }
         let posts = app.buttons["profile.tab.posts"].firstMatch
         let replies = app.buttons["profile.tab.replies"].firstMatch
@@ -218,6 +306,15 @@ final class ReadingSurfaceUITests: XCTestCase {
         XCTAssertTrue(posts.isSelected)
         XCTAssertEqual(posts.frame.minY, bar.frame.maxY, accuracy: 2)
         attach(app, "profile-pinned-return-\(suffix)")
+        post.tap()
+        XCTAssertTrue(posts.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(post.waitForExistence(timeout: 5))
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.5))
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        XCTAssertTrue(posts.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(posts.frame.minY, bar.frame.maxY, accuracy: 2)
+        XCTAssertEqual(post.frame.minY, postY, accuracy: 2)
+        attach(app, "profile-pinned-edge-return-\(suffix)")
     }
 
     private func attach(_ app: XCUIApplication, _ name: String) {

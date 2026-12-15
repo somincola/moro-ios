@@ -372,7 +372,6 @@ struct CompactLinkPreviewView: View {
     
     private enum Metrics {
         static let rowSpacing: CGFloat = 8
-        static let linkIconSize: CGFloat = 14
         static let horizontalPadding: CGFloat = 12
         static let verticalPadding: CGFloat = 8
         static let cornerRadius: CGFloat = 8
@@ -388,11 +387,11 @@ struct CompactLinkPreviewView: View {
         }) {
             HStack(spacing: Metrics.rowSpacing) {
                 Image(systemName: "link")
-                    .moroScaledFont(size: Metrics.linkIconSize, weight: .medium)
+                    .font(theme.postReadingMetrics.metadataMediumFont)
                     .foregroundStyle(theme.colors.primary500)
 
                 Text(card.displayProviderName)
-                    .font(theme.typography.caption)
+                    .font(theme.postReadingMetrics.metadataFont)
                     .foregroundStyle(theme.colors.textSecondary)
                     .lineLimit(1)
 
@@ -401,7 +400,7 @@ struct CompactLinkPreviewView: View {
                         .foregroundStyle(theme.colors.textSecondary)
 
                     Text(card.title)
-                        .font(theme.typography.caption)
+                        .font(theme.postReadingMetrics.metadataFont)
                         .foregroundStyle(theme.colors.textPrimary)
                         .lineLimit(1)
                 }

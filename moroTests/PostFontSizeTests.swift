@@ -17,6 +17,11 @@ final class PostFontSizeTests: XCTestCase {
                 XCTAssertLessThanOrEqual(reading.sectionTabUIFont.pointSize, 30)
                 if typeSize == .large, size == .standard { XCTAssertEqual(points, [14, 15, 20, 15]) }
                 if typeSize == .accessibility5 { XCTAssertGreaterThan(reading.profileBodyUIFont.pointSize, 23) }
+                XCTAssertGreaterThanOrEqual(reading.profileTitleUIFont.pointSize, reading.profileBodyUIFont.pointSize + 2)
+                XCTAssertLessThanOrEqual(reading.profileActionUIFont.pointSize, 26)
+                if typeSize == .accessibility5 {
+                    XCTAssertGreaterThan(reading.profileTitleUIFont.pointSize, reading.profileActionUIFont.pointSize)
+                }
                 previous = points
             }
         }

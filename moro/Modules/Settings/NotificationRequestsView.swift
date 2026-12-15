@@ -92,10 +92,13 @@ struct NotificationRequestsView: View {
                     AccountDisplayNameView(
                         account: request.account,
                         typography: .subtitle,
-                        textColor: theme.colors.textPrimary
+                        textColor: theme.colors.textPrimary,
+                        lineLimit: theme.dynamicTypeSize.isAccessibilitySize ? 2 : 1,
+                        fontOverride: theme.postReadingMetrics.displayNameFont,
+                        uiFontOverride: theme.postReadingMetrics.displayNameUIFont
                     )
                     Text("@\(request.account.acct)")
-                        .font(theme.typography.caption)
+                        .font(theme.postReadingMetrics.handleFont)
                         .foregroundStyle(theme.colors.textSecondary)
                 }
                 Spacer()
@@ -114,7 +117,7 @@ struct NotificationRequestsView: View {
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if !plainText.isEmpty {
                     Text(plainText)
-                        .font(theme.typography.body)
+                        .font(Font(theme.postReadingMetrics.previewBodyUIFont))
                         .foregroundStyle(theme.colors.textSecondary)
                         .lineLimit(3)
                 }

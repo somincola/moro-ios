@@ -203,7 +203,7 @@ struct ScheduledStatusesView: View {
             }
 
             Text(item.previewText)
-                .font(theme.typography.body)
+                .font(Font(theme.postReadingMetrics.previewBodyUIFont))
                 .foregroundStyle(theme.colors.textPrimary)
                 .lineLimit(3)
 
@@ -212,7 +212,7 @@ struct ScheduledStatusesView: View {
                     Image(systemName: "photo.on.rectangle")
                         .moroScaledFont(size: 11, weight: .medium)
                     Text(MoroL10n.Scheduled.mediaCount(item.mediaAttachments.count))
-                        .font(theme.typography.caption)
+                        .font(theme.postReadingMetrics.metadataFont)
                 }
                 .foregroundStyle(theme.colors.textSecondary)
             }

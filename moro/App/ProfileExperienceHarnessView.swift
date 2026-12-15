@@ -162,7 +162,7 @@ final class ProfileFixtureProtocol: URLProtocol, @unchecked Sendable {
     private static var relationship: [String: Any] = [
         "id": "fixture-profile", "following": relationshipMode == "following", "showing_reblogs": true,
         "followed_by": false, "blocking": false, "blocked_by": false, "muting": false,
-        "muting_notifications": false, "requested": false, "domain_blocking": false, "endorsed": false,
+        "muting_notifications": false, "requested": relationshipMode == "requested", "domain_blocking": false, "endorsed": false,
         "notifying": false,
     ]
     private static var pushSubscription: [String: Any] = [

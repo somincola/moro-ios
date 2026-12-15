@@ -426,14 +426,19 @@ struct MoroPostReadingMetrics: Equatable {
                    maximumPointSize: CGFloat(32 + fontSize.stepIndex * 3))
     }
 
+    var profileActionUIFont: UIFont {
+        scaledFont(baseSize: 15, weight: .semibold, textStyle: .subheadline, maximumPointSize: 26)
+    }
+
     var profileTitleUIFont: UIFont {
         scaledFont(baseSize: displayNameBasePointSize + 5, weight: .semibold, textStyle: .title3,
+                   minimumPointSize: profileBodyUIFont.pointSize + 2,
                    maximumPointSize: CGFloat(36 + fontSize.stepIndex * 2))
     }
 
     var profileBodyUIFont: UIFont {
         scaledFont(baseSize: CGFloat(fontSize.rawValue) - 1, weight: .regular, textStyle: .subheadline,
-                   maximumPointSize: CGFloat(36 + fontSize.stepIndex * 3))
+                   maximumPointSize: CGFloat(34 + fontSize.stepIndex * 2))
     }
 
     /// Leave room for three localized titles on narrow screens. The row can

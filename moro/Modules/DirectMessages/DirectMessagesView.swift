@@ -380,12 +380,12 @@ private struct DirectMessageConversationRow: View {
                     headerLine
 
                     Text(metadataText)
-                        .font(theme.typography.caption)
+                        .font(theme.postReadingMetrics.metadataFont)
                         .foregroundStyle(isUnread ? theme.colors.textSecondary : theme.colors.textTertiary)
                         .lineLimit(1)
 
                     Text(previewText)
-                        .font(theme.typography.body)
+                        .font(Font(theme.postReadingMetrics.previewBodyUIFont))
                         .foregroundStyle(isUnread ? theme.colors.textPrimary : theme.colors.textSecondary)
                         .fontWeight(isUnread ? .medium : .regular)
                         .lineLimit(2)
@@ -461,11 +461,13 @@ private struct DirectMessageConversationRow: View {
                 account: account,
                 typography: isUnread ? .subtitle : .bodyStrong,
                 textColor: theme.colors.textPrimary,
-                lineLimit: lineLimit
+                lineLimit: lineLimit,
+                fontOverride: theme.postReadingMetrics.displayNameFont,
+                uiFontOverride: theme.postReadingMetrics.displayNameUIFont
             )
         } else {
             Text(titleText)
-                .font(theme.typography.subtitle)
+                .font(theme.postReadingMetrics.displayNameFont)
                 .fontWeight(isUnread ? .bold : .semibold)
                 .foregroundStyle(theme.colors.textPrimary)
                 .lineLimit(lineLimit)
@@ -481,7 +483,7 @@ private struct DirectMessageConversationRow: View {
             HStack(spacing: 6) {
                 if !timeText.isEmpty {
                     Text(timeText)
-                        .font(theme.typography.caption)
+                        .font(theme.postReadingMetrics.metadataFont)
                         .foregroundStyle(isUnread ? theme.colors.textPrimary : theme.colors.textTertiary)
                         .fontWeight(isUnread ? .semibold : .regular)
                         .lineLimit(1)

@@ -19,6 +19,31 @@ struct MoroSectionTabBar<Tab: Hashable>: View {
     }
 
     var body: some View {
+        Group {
+            if usesReadingSize {
+                ViewThatFits(in: .horizontal) {
+                    tabRow
+                    ScrollViewReader { proxy in
+                        ScrollView(.horizontal) { tabRow.fixedSize(horizontal: true, vertical: false) }
+                            .scrollIndicators(.hidden)
+                            .onChange(of: selection, initial: true) { _, tab in proxy.scrollTo(tab, anchor: .center) }
+                    }
+                }
+            } else {
+                tabRow
+            }
+        }
+        .background(theme.colors.surfaceBase)
+    }
+
+    private func minimumTitleWidth(_ tab: Tab) -> CGFloat? {
+        guard usesReadingSize else { return nil }
+        let font = UIFont.systemFont(ofSize: theme.postReadingMetrics.sectionTabUIFont.pointSize, weight: .semibold)
+        let width = (title(tab) as NSString).size(withAttributes: [.font: font]).width
+        return max(44, ceil(width * 0.78) + 8)
+    }
+
+    private var tabRow: some View {
         HStack(alignment: .bottom, spacing: 0) {
             ForEach(tabs, id: \.self) { tab in
                 let selected = selection == tab
@@ -35,6 +60,9 @@ struct MoroSectionTabBar<Tab: Hashable>: View {
                             .fontWeight(selected ? .semibold : .regular)
                             .foregroundStyle(selected ? theme.colors.textPrimary : theme.colors.textSecondary)
                             .multilineTextAlignment(.center)
+                            .lineLimit(usesReadingSize ? 1 : nil)
+                            .minimumScaleFactor(usesReadingSize ? 0.78 : 1)
+                            .padding(.horizontal, usesReadingSize ? 4 : 0)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.vertical, usesReadingSize ? theme.postReadingMetrics.previewHeaderSpacing : theme.spacing.sm)
 
@@ -49,17 +77,22 @@ struct MoroSectionTabBar<Tab: Hashable>: View {
                             }
                         }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .bottom)
+                    .frame(minWidth: minimumTitleWidth(tab), idealWidth: minimumTitleWidth(tab),
+                           maxWidth: .infinity, minHeight: 44, maxHeight: usesReadingSize ? .infinity : nil,
+                           alignment: .bottom)
                     .padding(.top, usesReadingSize && theme.dynamicTypeSize.isAccessibilitySize ? theme.spacing.xs : theme.spacing.m)
                     .contentShape(Rectangle())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: title(tab)))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityIdentifier(accessibilityIdentifier(tab))
+                .id(tab)
             }
         }
+        .fixedSize(horizontal: false, vertical: usesReadingSize)
         .animation(transitionAnimation, value: selection)
         .padding(.horizontal, theme.spacing.contentHorizontalInset)
-        .background(theme.colors.surfaceBase)
     }
 }

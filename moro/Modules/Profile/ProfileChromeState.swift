@@ -57,6 +57,18 @@ enum ProfileHeaderChromeLogic {
 enum ProfileStickyTabLogic {
     static let pinTolerance: CGFloat = 0.5
 
+    /// Preserve depth relative to the tab bar. Once layout can reach the pin,
+    /// a shorter list must settle at its new end instead of waiting forever.
+    static func adjustedOffset(_ offset: CGFloat, from oldPin: CGFloat, to newPin: CGFloat) -> CGFloat {
+        guard oldPin > 0, offset >= oldPin - pinTolerance else { return offset }
+        return max(0, newPin + max(0, offset - oldPin))
+    }
+
+    static func reachableTarget(_ target: CGFloat, maximum: CGFloat, pin: CGFloat) -> CGFloat {
+        guard maximum >= min(pin, target) - 1 else { return target }
+        return max(0, min(target, maximum))
+    }
+
     static func pinThreshold(
         headerHeight: CGFloat,
         topChromeHeight: CGFloat
@@ -142,11 +154,17 @@ struct ProfileTabScrollPosition: ViewModifier {
     private struct Measurement: Equatable {
         let offset: CGFloat
         let reachableOffset: CGFloat
+        let viewport: CGFloat
     }
 
     @State private var position = ScrollPosition(edge: .top)
     @State private var pendingScrollTarget: CGFloat?
     @State private var pendingScrollAttempts = 0
+    @State private var userScrolling = false
+    @State private var measuredOffset: CGFloat = 0
+    // A resize can clamp the UIKit offset before the new header measurement arrives.
+    // Keep the last pinned reading depth until the reader actually unpins the bar.
+    @State private var pinnedDepth: CGFloat?
     @State private var offset: CGFloat
     @State private var reachableOffset: CGFloat = 0
     let isActive: Bool
@@ -156,6 +174,7 @@ struct ProfileTabScrollPosition: ViewModifier {
     let viewportHeight: CGFloat
     let scrollToTopRequest: Int
     let reportOffset: (CGFloat) -> Void
+    let phaseChanged: (ScrollPhase, ScrollPhase) -> Void
 
     init(
         initialOffset: CGFloat,
@@ -165,6 +184,7 @@ struct ProfileTabScrollPosition: ViewModifier {
         pinThreshold: CGFloat,
         viewportHeight: CGFloat,
         scrollToTopRequest: Int,
+        phaseChanged: @escaping (ScrollPhase, ScrollPhase) -> Void,
         reportOffset: @escaping (CGFloat) -> Void
     ) {
         _pendingScrollTarget = State(initialValue: initialOffset > 0 ? initialOffset : nil)
@@ -176,34 +196,70 @@ struct ProfileTabScrollPosition: ViewModifier {
         self.viewportHeight = viewportHeight
         self.scrollToTopRequest = scrollToTopRequest
         self.reportOffset = reportOffset
+        self.phaseChanged = phaseChanged
+    }
+
+    private func restore(_ target: CGFloat) {
+        guard isActive, !userScrolling else { return }
+        pendingScrollTarget = target
+        pendingScrollAttempts = 0
+        if reachableOffset >= target - 1 { position.scrollTo(y: target) }
+    }
+
+    private func settle(_ actual: CGFloat) {
+        pendingScrollTarget = nil
+        pendingScrollAttempts = 0
+        offset = actual
+        if pinThreshold > 0, actual >= pinThreshold - ProfileStickyTabLogic.pinTolerance {
+            pinnedDepth = max(0, actual - pinThreshold)
+        } else if userScrolling {
+            pinnedDepth = nil
+        }
+        reportOffset(actual)
     }
 
     func body(content: Content) -> some View {
         content.scrollPosition($position)
+            .modifier(PostEmojiScrollPlayback(isActive: isActive) { old, new in
+                userScrolling = new == .interacting || new == .decelerating
+                if isActive, new == .interacting, pendingScrollTarget != nil { settle(measuredOffset) }
+                phaseChanged(old, new)
+            })
             .onScrollGeometryChange(for: Measurement.self) { geometry in
                 Measurement(offset: geometry.contentOffset.y + geometry.contentInsets.top,
                             reachableOffset: geometry.contentSize.height + geometry.contentInsets.top
-                                + geometry.contentInsets.bottom - geometry.containerSize.height)
-            } action: { _, geometry in
+                                + geometry.contentInsets.bottom - geometry.containerSize.height,
+                            viewport: geometry.containerSize.height)
+            } action: { old, geometry in
                 reachableOffset = geometry.reachableOffset
+                measuredOffset = geometry.offset
                 guard isActive else { return }
-                // iOS 18 can lay out a new or reactivated scroll view before scrollTo settles.
-                if let target = pendingScrollTarget {
-                    guard geometry.reachableOffset >= target - 1 else { return }
-                    if abs(geometry.offset - target) <= 1 {
-                        pendingScrollTarget = nil
-                        pendingScrollAttempts = 0
-                    } else if pendingScrollAttempts < 3 {
+                if !userScrolling, pendingScrollTarget == nil, old.viewport > 0,
+                   old.viewport != geometry.viewport, pinThreshold > 0,
+                   old.offset >= pinThreshold - 0.5, geometry.offset < pinThreshold - 1 {
+                    restore(old.offset)
+                }
+                if let goal = pendingScrollTarget, !userScrolling {
+                    let target = ProfileStickyTabLogic.reachableTarget(goal, maximum: geometry.reachableOffset, pin: pinThreshold)
+                    if abs(geometry.offset - target) > 1, pendingScrollAttempts < 3 {
                         pendingScrollAttempts += 1
-                        position.scrollTo(y: target)
+                        if geometry.reachableOffset >= target - 1 { position.scrollTo(y: target) }
                         return
-                    } else {
-                        pendingScrollTarget = nil
-                        pendingScrollAttempts = 0
                     }
                 }
-                offset = geometry.offset
-                reportOffset(geometry.offset)
+                settle(geometry.offset)
+            }
+            .task(id: pendingScrollTarget) {
+                // No geometry callback follows a request already clamped at the bottom.
+                guard let goal = pendingScrollTarget else { return }
+                for _ in 0..<3 {
+                    do { try await Task.sleep(for: .milliseconds(70)) } catch { return }
+                    guard !userScrolling, isActive, pendingScrollTarget == goal else { return }
+                    let target = ProfileStickyTabLogic.reachableTarget(goal, maximum: reachableOffset, pin: pinThreshold)
+                    if abs(measuredOffset - target) <= 1 { break }
+                    if reachableOffset >= target - 1 { position.scrollTo(y: target) }
+                }
+                if !Task.isCancelled, isActive, pendingScrollTarget == goal { settle(measuredOffset) }
             }
             .onChange(of: isActive, initial: true) { wasActive, active in
                 guard active else {
@@ -221,31 +277,33 @@ struct ProfileTabScrollPosition: ViewModifier {
                     currentPlacement: currentPlacement,
                     pinThreshold: pinThreshold
                 )
-                if abs(offset - target) > 1 {
-                    pendingScrollTarget = target
-                    pendingScrollAttempts = 0
+                pinnedDepth = pinThreshold > 0 && target >= pinThreshold ? target - pinThreshold : nil
+                if abs(measuredOffset - target) > 1 || abs(offset - target) > 1 {
                     offset = target
                     reportOffset(target)
-                    if reachableOffset >= target - 1 {
-                        position.scrollTo(y: target)
-                    }
+                    restore(target)
                 } else {
-                    pendingScrollTarget = nil
-                    pendingScrollAttempts = 0
-                    reportOffset(max(0, offset))
+                    settle(max(0, measuredOffset))
                 }
             }
+            .onChange(of: pinThreshold) { old, new in
+                guard !userScrolling, old > 0, new > 0 else { return }
+                let saved = pinnedDepth.map { old + $0 } ?? offset
+                let target = ProfileStickyTabLogic.adjustedOffset(saved, from: old, to: new)
+                guard abs(target - offset) > 1 || (isActive && abs(measuredOffset - target) > 1) else { return }
+                offset = target
+                if isActive { restore(target) }
+            }
             .onChange(of: viewportHeight) { previous, current in
-                // Returning from a detail restores the system tab bar. The shorter
-                // filler can otherwise pull a short, pinned page below the nav bar.
-                guard isActive, current < previous, currentPlacement == .topPinned,
-                      abs(currentScrollOffset - pinThreshold) <= 1 else { return }
-                position.scrollTo(y: pinThreshold)
+                guard isActive, previous > 0, current > 0, pinThreshold > 0, !userScrolling else { return }
+                if let pinnedDepth { restore(pinThreshold + pinnedDepth) }
+                else if currentPlacement == .topPinned { restore(max(currentScrollOffset, pinThreshold)) }
             }
             .onChange(of: scrollToTopRequest) { _, _ in
                 if isActive {
                     pendingScrollTarget = nil
                     pendingScrollAttempts = 0
+                    pinnedDepth = nil
                     withAnimation(.snappy) { position.scrollTo(edge: .top) }
                 }
             }

@@ -348,16 +348,13 @@ struct ProfileView: View {
                     } else {
                         Color.clear.frame(height: chromeState.headerHeight)
                     }
-                    if isActive {
-                        naturalTabBarSection(isHidden: chromeLayout.hidesNaturalTab)
-                            .background {
-                                GeometryReader { proxy in
-                                    Color.clear.preference(key: ProfileTabBarHeightKey.self, value: proxy.size.height)
-                                }
+                    // Retained tabs measure their own bar when text, width or featured tags change.
+                    naturalTabBarSection(isHidden: !isActive || chromeLayout.hidesNaturalTab, tab: id.tab)
+                        .background {
+                            GeometryReader { proxy in
+                                Color.clear.preference(key: ProfileTabBarHeightKey.self, value: proxy.size.height)
                             }
-                    } else {
-                        Color.clear.frame(height: chromeLayout.tabBarHeight)
-                    }
+                        }
 
                     ProfileContentStream(viewModel: viewModel, tab: id.tab, apiClient: apiClient, postActions: postActions)
                         .equatable()
@@ -373,7 +370,12 @@ struct ProfileView: View {
                 currentPlacement: chromeLayout.tabPlacement,
                 pinThreshold: pinThreshold,
                 viewportHeight: viewportHeight,
-                scrollToTopRequest: scrollToTopRequest
+                scrollToTopRequest: scrollToTopRequest,
+                phaseChanged: { oldPhase, newPhase in
+                    if id == viewModel.selectedContentID, chromeState.didReleasePull(oldPhase: oldPhase, newPhase: newPhase) {
+                        startPullRefreshIfNeeded()
+                    }
+                }
             ) { offset in
                 if id == viewModel.selectedContentID { updateScrollState(offset) }
             })
@@ -398,16 +400,11 @@ struct ProfileView: View {
                 }
             )
             .environment(\.animatesPostEmoji, true)
-            .modifier(PostEmojiScrollPlayback(isActive: isActive) { oldPhase, newPhase in
-                if id == viewModel.selectedContentID, chromeState.didReleasePull(oldPhase: oldPhase, newPhase: newPhase) {
-                    startPullRefreshIfNeeded()
-                }
-            })
             .onPreferenceChange(ProfileHeaderHeightKey.self) { height in
                 if id == viewModel.selectedContentID { chromeState.updateHeaderHeight(height) }
             }
             .onPreferenceChange(ProfileTabBarHeightKey.self) { height in
-                if id == viewModel.selectedContentID { chromeState.updateTabBarHeight(height, for: id.tab) }
+                chromeState.updateTabBarHeight(height, for: id.tab)
             }
             .environment(\.moroPlaybackScope, isActive ? playbackScope : inactivePlayback)
             .opacity(isActive ? 1 : 0)
@@ -654,11 +651,11 @@ struct ProfileView: View {
 
     @ViewBuilder
     private func naturalTabBarSection(
-        isHidden: Bool
+        isHidden: Bool, tab: ProfileViewModel.Tab
     ) -> some View {
         if isHidden {
             tabBarSection(
-                hidesAccessibility: true
+                hidesAccessibility: true, tab: tab
             )
             .hidden()
             .allowsHitTesting(false)
@@ -672,13 +669,13 @@ struct ProfileView: View {
 
     @ViewBuilder
     private func tabBarSection(
-        hidesAccessibility: Bool,
+        hidesAccessibility: Bool, tab: ProfileViewModel.Tab? = nil,
         placement: ProfileTabPlacement = .natural
     ) -> some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
-                tabBar(hidesAccessibility: hidesAccessibility)
-                if viewModel.showsFeaturedTags && viewModel.selectedTab == .posts {
+                tabBar(hidesAccessibility: hidesAccessibility, tab: tab ?? viewModel.selectedTab)
+                if viewModel.showsFeaturedTags && (tab ?? viewModel.selectedTab) == .posts {
                     ProfileFeaturedTagBar(tags: viewModel.featuredTags, selection: viewModel.selectedFeaturedTag) { tag in
                         Task { await viewModel.selectFeaturedTag(tag) }
                     }
@@ -934,26 +931,16 @@ struct ProfileView: View {
             )
             .shadow(color: .black.opacity(0.14), radius: 5, x: 0, y: 2)
 
-        Group {
-            if isCurrentUser {
-                // Keep the avatar on the banner edge even when the title needs its own row.
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .bottom, spacing: theme.spacing.m) {
-                        avatar
-                        Spacer(minLength: 0)
-                        editProfileButton.fixedSize()
-                    }
-                    VStack(alignment: .leading, spacing: theme.spacing.s) {
-                        avatar
-                        editProfileButton.frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                }
-            } else {
-                HStack(alignment: .bottom, spacing: theme.spacing.m) {
-                    avatar
-                    Spacer()
-                    actionButtons
-                }
+        // Keep the avatar on the banner edge if the full set of controls needs its own row.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .bottom, spacing: theme.spacing.m) {
+                avatar
+                Spacer(minLength: 0)
+                profileActions.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: theme.spacing.s) {
+                avatar
+                profileActions.frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .padding(.horizontal, theme.spacing.contentHorizontalInset)
@@ -1070,13 +1057,16 @@ struct ProfileView: View {
     // MARK: - Action Buttons
 
     @ViewBuilder
+    private var profileActions: some View {
+        if isCurrentUser { editProfileButton } else { actionButtons }
+    }
+
     private var editProfileButton: some View {
         Button {
             router.navigate(to: .editProfile)
         } label: {
             Text(MoroL10n.Profile.editProfileButton)
-                .font(theme.typography.body)
-                .fontWeight(.semibold)
+                .font(Font(reading.profileActionUIFont))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(theme.colors.textPrimary)
@@ -1346,11 +1336,11 @@ struct ProfileView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(MoroL10n.AccountNote.badgeTitle)
-                                .font(.system(.caption, weight: .medium))
+                                .font(Font(reading.metadataMediumUIFont))
                                 .foregroundStyle(theme.colors.textSecondary)
                             Spacer(minLength: 0)
                             Image(systemName: "pencil")
-                                .moroScaledFont(size: 11, weight: .medium)
+                                .font(Font(reading.metadataMediumUIFont))
                                 .foregroundStyle(theme.colors.textTertiary)
                                 .accessibilityHidden(true)
                         }
@@ -1358,7 +1348,7 @@ struct ProfileView: View {
                         Text(rawNote)
                             .font(Font(reading.profileBodyUIFont))
                             .foregroundStyle(theme.colors.textPrimary)
-                            .lineSpacing(2)
+                            .lineSpacing(theme.postLineSpacing(base: 2, font: reading.profileBodyUIFont))
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -1422,10 +1412,10 @@ struct ProfileView: View {
                         textColorOverride: theme.colors.textPrimary,
                         linkColorOverride: theme.colors.contentLink,
                         underlinesLinks: false,
-                        lineSpacing: 3,
+                        lineSpacing: theme.postLineSpacing(base: 3, font: reading.profileBodyUIFont),
                         trailingSystemImage: field.isVerified ? "checkmark.seal.fill" : nil,
                         trailingSystemImageColor: theme.colors.success,
-                        trailingSystemImageSize: 11
+                        trailingSystemImageSize: max(11, reading.metadataUIFont.pointSize - 1)
                     )
                     .multilineTextAlignment(.leading)
 
@@ -1441,11 +1431,11 @@ struct ProfileView: View {
 
     @ViewBuilder
     private func tabBar(
-        hidesAccessibility: Bool
+        hidesAccessibility: Bool, tab: ProfileViewModel.Tab
     ) -> some View {
         MoroSectionTabBar(
             tabs: viewModel.availableTabs,
-            selection: viewModel.selectedTab,
+            selection: tab,
             usesReadingSize: true,
             title: { $0.localizedTitle },
             accessibilityIdentifier: { "profile.tab.\($0.rawValue.lowercased())" },

@@ -279,6 +279,7 @@ struct ListsView: View {
             MoroScrollableTabBar(
                 tabs: viewModel.lists.map(\.id),
                 selection: selectedListID,
+                usesReadingSize: true,
                 title: { id in viewModel.lists.first { $0.id == id }?.title ?? "" },
                 accessibilityIdentifier: { "lists.tab.\($0)" },
                 onSelect: { selectList(id: $0) }

@@ -121,14 +121,14 @@ struct AnnouncementsView: View {
                         .frame(width: 7, height: 7)
 
                     Text(DateFormatting.dateTimeString(from: announcement.publishedAt))
-                        .font(theme.typography.caption)
+                        .font(theme.postReadingMetrics.metadataFont)
                         .foregroundStyle(theme.colors.textSecondary)
 
                     Spacer()
                 }
 
                 Text(announcementSummary(announcement))
-                    .font(theme.typography.body)
+                    .font(Font(theme.postReadingMetrics.previewBodyUIFont))
                     .foregroundStyle(theme.colors.textPrimary)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
@@ -231,12 +231,13 @@ struct AnnouncementDetailView: View {
                             staticURL: $0.staticURL
                         )
                     },
-                    emojiSize: 20,
+                    emojiSize: theme.postUIFont().pointSize + 1,
                     isSelectable: true,
-                    fontOverride: theme.typography.body,
+                    fontOverride: Font(theme.postUIFont()),
+                    uiFontOverride: theme.postUIFont(),
                     textColorOverride: theme.colors.textPrimary,
                     linkColorOverride: theme.colors.contentLink,
-                    lineSpacing: 5
+                    lineSpacing: theme.postLineSpacing(base: 5, font: theme.postUIFont())
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

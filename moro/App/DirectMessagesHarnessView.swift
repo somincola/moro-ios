@@ -49,7 +49,7 @@ struct DirectMessagesHarnessView: View {
 
     private var theme: MoroTheme {
         let color: ColorScheme = ProcessInfo.processInfo.environment["UITEST_COLOR_SCHEME"] == "dark" ? .dark : .light
-        return MoroTheme(colorScheme: color, dynamicTypeSize: dynamicTypeSize)
+        return MoroTheme(colorScheme: color, postFontSize: AppSettings.shared.postFontSize, dynamicTypeSize: dynamicTypeSize)
     }
 }
 

@@ -4,6 +4,22 @@ import Testing
 
 @MainActor
 struct ProfilePresentationTests {
+    @Test func shorterRetainedPageClampsAndHeaderResizePreservesDepth() {
+        #expect(ProfileStickyTabLogic.reachableTarget(900, maximum: 420, pin: 400) == 420)
+        #expect(ProfileStickyTabLogic.reachableTarget(410, maximum: 400, pin: 400) == 400)
+        #expect(ProfileStickyTabLogic.reachableTarget(410, maximum: 350, pin: 400) == 410)
+        #expect(ProfileStickyTabLogic.adjustedOffset(410, from: 400, to: 250) == 260)
+        #expect(ProfileStickyTabLogic.adjustedOffset(1800, from: 400, to: 600) == 2000)
+        #expect(ProfileStickyTabLogic.adjustedOffset(100, from: 400, to: 600) == 100)
+        var state = ProfileChromeState()
+        state.updateHeaderHeight(500)
+        state.updateTabBarHeight(130, for: .posts)
+        state.updateTabBarHeight(58, for: .replies)
+        state.updateTabBarHeight(64, for: .posts)
+        #expect(state.layout(for: .posts, viewportHeight: 700, topChromeHeight: 100).pinnedContentHeight == 536)
+        #expect(state.layout(for: .replies, viewportHeight: 700, topChromeHeight: 100).tabBarHeight == 58)
+    }
+
     @Test @MainActor func featuredTagsNeedBothVisibilityAndContent() {
         let tags = [FeaturedTag(id: "1", name: "moro")]
         #expect(ProfilePresentationPreferences.shouldShowTags(enabled: true, tags: tags))

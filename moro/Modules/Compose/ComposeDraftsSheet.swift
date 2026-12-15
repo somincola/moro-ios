@@ -70,6 +70,7 @@ struct ComposeDraftsSheet: View {
                     MoroSectionTabBar(
                         tabs: [DraftScope.currentAccount, .allAccounts],
                         selection: scope,
+                        usesReadingSize: true,
                         title: \.title,
                         accessibilityIdentifier: \.accessibilityID
                     ) { selected in

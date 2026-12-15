@@ -105,16 +105,16 @@ struct PinnedStatusSection: View {
     private var sectionHeader: some View {
         HStack(spacing: theme.spacing.s) {
             Image(systemName: "pin.fill")
-                .moroScaledFont(size: 14)
+                .font(theme.postReadingMetrics.metadataMediumFont)
                 .foregroundStyle(theme.colors.primary500)
 
             Text(MoroL10n.PinnedPosts.title)
-                .font(theme.typography.subtitle)
+                .font(theme.postReadingMetrics.displayNameFont)
                 .fontWeight(.semibold)
                 .foregroundStyle(theme.colors.textPrimary)
 
             Text("\(stablePinnedStatuses.count)")
-                .font(theme.typography.caption)
+                .font(theme.postReadingMetrics.metadataFont)
                 .monospacedDigit()
                 .foregroundStyle(theme.colors.textSecondary)
                 .padding(.horizontal, theme.spacing.hairline)
@@ -143,13 +143,13 @@ struct PinnedStatusSection: View {
             } label: {
                 HStack(spacing: theme.spacing.s) {
                     Text(MoroL10n.PinnedPosts.viewAll)
-                        .font(theme.typography.bodyStrong)
+                        .font(Font(theme.postReadingMetrics.sectionTabUIFont).weight(.semibold))
 
                     Image(systemName: "chevron.down")
-                        .moroScaledFont(size: 11, weight: .semibold)
+                        .font(theme.postReadingMetrics.metadataMediumFont)
                 }
                 .foregroundStyle(theme.colors.primary500)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.horizontal, theme.spacing.m)
                 .padding(.vertical, theme.spacing.sm)
                 .contentShape(Rectangle())

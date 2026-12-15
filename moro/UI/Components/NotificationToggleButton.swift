@@ -27,7 +27,7 @@ struct NotificationToggleButton: View {
         Button(action: onToggle) {
             ZStack {
                 Image(systemName: Self.systemImage(isNotifying: isNotifying))
-                    .moroScaledFont(size: 17, weight: .medium)
+                    .font(.system(size: min(19, theme.postReadingMetrics.profileActionUIFont.pointSize + 2), weight: .medium))
                     .contentTransition(.symbolEffect(.replace))
                     // Turning alerts on rings the bell once.
                     .symbolEffect(.wiggle, options: .nonRepeating, value: ringCount)
@@ -42,6 +42,8 @@ struct NotificationToggleButton: View {
             .foregroundStyle(theme.colors.textPrimary)
             .frame(width: 36, height: 36)
             .moroRelationshipControlSurface(.secondary, theme: theme)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .sensoryFeedback(.selection, trigger: isNotifying)

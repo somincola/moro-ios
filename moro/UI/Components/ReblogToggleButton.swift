@@ -15,7 +15,7 @@ struct ReblogToggleButton: View {
 
     @Environment(\.moroTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var slashBoxSize: CGFloat = 20
+    private var slashBoxSize: CGFloat { min(24, theme.postReadingMetrics.profileActionUIFont.pointSize + 5) }
     @State private var slashProgress: CGFloat
     @State private var enableSpinCount = 0
 
@@ -58,6 +58,8 @@ struct ReblogToggleButton: View {
             }
             .frame(width: 36, height: 36)
             .moroRelationshipControlSurface(.secondary, theme: theme)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .sensoryFeedback(.selection, trigger: isShowingReblogs)
@@ -91,7 +93,7 @@ struct ReblogToggleButton: View {
         return ZStack {
             ZStack {
                 Image(systemName: "arrow.2.squarepath")
-                    .moroScaledFont(size: 16, weight: .medium)
+                    .font(.system(size: slashBoxSize * 0.8, weight: .medium))
                     .foregroundStyle(iconTint)
                     .symbolEffect(.rotate, options: .nonRepeating, value: enableSpinCount)
 

@@ -30097,55 +30097,55 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beitragsschriftgröße"
+            "value" : "Schriftgröße beim Lesen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Post text size"
+            "value" : "Reading text size"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tamaño del texto de las publicaciones"
+            "value" : "Tamaño del texto de lectura"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Taille du texte des publications"
+            "value" : "Taille du texte de lecture"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dimensione del testo dei post"
+            "value" : "Dimensione testo di lettura"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "投稿の文字サイズ"
+            "value" : "閲覧時の文字サイズ"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tamanho do texto das publicações"
+            "value" : "Tamanho do texto de leitura"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "嘟文字号"
+            "value" : "阅读字号"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "貼文字號"
+            "value" : "閱讀字號"
           }
         }
       }
@@ -30156,55 +30156,55 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Passt den Text beim Lesen von Beiträgen an. Die Systemtextgröße gilt weiterhin."
+            "value" : "Gilt für Beiträge, Mitteilungen, Profile und Nachrichten. Die Systemtextgröße gilt weiterhin."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adjust post reading text. System text size still applies."
+            "value" : "Adjust text in posts, notifications, profiles and messages. System text size still applies."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ajusta el texto al leer publicaciones. Se sigue aplicando el tamaño del texto del sistema."
+            "value" : "Ajusta el texto de publicaciones, notificaciones, perfiles y mensajes. También se aplica el tamaño de texto del sistema."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ajuste le texte pour la lecture des publications. La taille du texte du système reste prise en compte."
+            "value" : "Ajuste le texte des publications, notifications, profils et messages. La taille du texte du système reste prise en compte."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Regola il testo durante la lettura dei post. Si applica anche la dimensione del testo di sistema."
+            "value" : "Regola il testo di post, notifiche, profili e messaggi. Si applica anche la dimensione del testo di sistema."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "投稿を読むときの文字サイズを調整します。システムの文字サイズ設定も反映されます。"
+            "value" : "投稿、通知、プロフィール、メッセージの文字サイズを調整します。システムの文字サイズ設定も反映されます。"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ajusta o texto durante a leitura das publicações. O tamanho do texto do sistema continua a aplicar-se."
+            "value" : "Ajusta o texto das publicações, notificações, perfis e mensagens. O tamanho do texto do sistema continua a aplicar-se."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "调整嘟文阅读文字，仍跟随系统文字大小。"
+            "value" : "调整嘟文、通知、个人资料和私信等内容的字号，同时跟随系统文字大小。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "調整貼文閱讀文字，仍跟隨系統文字大小。"
+            "value" : "調整貼文、通知、個人資料和私訊等內容的字號，同時跟隨系統文字大小。"
           }
         }
       }

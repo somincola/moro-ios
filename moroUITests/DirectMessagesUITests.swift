@@ -2,6 +2,26 @@ import XCTest
 
 final class DirectMessagesUITests: XCTestCase {
     @MainActor
+    func testReadingSizeGrowsBothConversationPreviewAndMessage() {
+        var previous = (row: CGFloat.zero, body: CGFloat.zero)
+        for size in [12, 24] {
+            let app = launch(readingSize: size)
+            defer { app.terminate() }
+            let row = app.buttons["directMessages.conversation.dm-alice"]
+            XCTAssertTrue(row.waitForExistence(timeout: 8))
+            let height = row.frame.height
+            attach(app, name: "messages-list-\(size)")
+            row.tap()
+            let body = app.descendants(matching: .any)["conversation.body.dm-root"].firstMatch
+            XCTAssertTrue(body.waitForExistence(timeout: 6))
+            attach(app, name: "messages-body-\(size)")
+            XCTAssertGreaterThan(body.frame.height, previous.body)
+            XCTAssertGreaterThan(height, previous.row)
+            previous = (height, body.frame.height)
+        }
+    }
+
+    @MainActor
     func testFirstMessagePreservesLinkAndOpensNativeDetail() {
         let app = launch()
         let conversation = app.buttons["directMessages.conversation.dm-alice"]
@@ -97,10 +117,11 @@ final class DirectMessagesUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch(dark: Bool = false, large: Bool = false) -> XCUIApplication {
+    private func launch(dark: Bool = false, large: Bool = false, readingSize: Int? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["UITEST_DIRECT_MESSAGES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if let readingSize { app.launchArguments += ["-postFontSize", String(readingSize)] }
         app.launchEnvironment["UITEST_USE_FULL_APP"] = "1"
         app.launchEnvironment["UITEST_COLOR_SCHEME"] = dark ? "dark" : "light"
         if large {

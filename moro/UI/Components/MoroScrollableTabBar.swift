@@ -9,6 +9,7 @@ struct MoroScrollableTabBar<Tab: Hashable>: View {
 
     let tabs: [Tab]
     let selection: Tab?
+    var usesReadingSize = false
     let title: (Tab) -> String
     let accessibilityIdentifier: (Tab) -> String
     let onSelect: (Tab) -> Void
@@ -33,7 +34,7 @@ struct MoroScrollableTabBar<Tab: Hashable>: View {
                             } label: {
                                 VStack(spacing: 0) {
                                     Text(verbatim: title(tab))
-                                        .font(theme.typography.body)
+                                        .font(usesReadingSize ? Font(theme.postReadingMetrics.sectionTabUIFont) : theme.typography.body)
                                         .fontWeight(selected ? .semibold : .regular)
                                         .foregroundStyle(
                                             selected ? theme.colors.textPrimary : theme.colors.textSecondary

@@ -36,9 +36,9 @@ extension View {
         theme: MoroTheme
     ) -> some View {
         background(tone.backgroundColor(theme: theme))
-            .clipShape(Capsule())
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay {
-                Capsule()
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .strokeBorder(tone.borderColor(theme: theme), lineWidth: 0.75)
             }
     }
@@ -81,12 +81,13 @@ struct FollowButton: View {
     /// nothing around it moves when the state arrives.
     private var placeholder: some View {
         Text(MoroL10n.Profile.follow)
-            .font(theme.typography.body)
-            .fontWeight(.semibold)
+            .font(Font(theme.postReadingMetrics.profileActionUIFont))
             .hidden()
             .padding(.horizontal, 20)
-            .frame(height: 36)
+            .padding(.vertical, theme.spacing.xs)
+            .frame(minHeight: 36)
             .background(Capsule().fill(theme.colors.textTertiary.opacity(0.14)))
+            .frame(minHeight: 44)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(MoroL10n.Profile.followChecking)
             .accessibilityIdentifier("profile.follow.placeholder")
@@ -111,12 +112,13 @@ struct FollowButton: View {
                 HStack(spacing: 6) {
                     if buttonState == .requested {
                         Image(systemName: "clock")
-                            .moroScaledFont(size: 13, weight: .semibold)
+                            .font(.system(size: min(20, theme.postReadingMetrics.profileActionUIFont.pointSize), weight: .semibold))
                     }
 
                     Text(buttonState.title)
-                        .font(theme.typography.body)
-                        .fontWeight(.semibold)
+                        .font(Font(theme.postReadingMetrics.profileActionUIFont))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .opacity(isLoading ? 0 : 1)
 
@@ -128,8 +130,11 @@ struct FollowButton: View {
             }
             .foregroundStyle(buttonState.foregroundColor(theme: theme))
             .padding(.horizontal, 20)
-            .frame(height: 36)
+            .padding(.vertical, theme.spacing.xs)
+            .frame(minHeight: 36)
             .moroRelationshipControlSurface(buttonState.surfaceTone, theme: theme)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(MoroCapsulePressStyle())
         .disabled(buttonState == .domainBlocked || isLoading || isInteractionDisabled)

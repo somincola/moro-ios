@@ -784,11 +784,11 @@ final class SearchResultLineCell: UITableViewCell {
 
         backgroundColor = .clear
         contentView.backgroundColor = palette.surfaceBase
-        titleLabel.font = palette.font(forTextStyle: .subheadline, weight: .semibold)
+        titleLabel.font = theme.postReadingMetrics.displayNameUIFont
         titleLabel.textColor = palette.textPrimary
-        subtitleLabel.font = palette.font(forTextStyle: .caption2)
+        subtitleLabel.font = theme.postReadingMetrics.metadataUIFont
         subtitleLabel.textColor = palette.textSecondary
-        bodyLabel.font = palette.font(forTextStyle: .subheadline)
+        bodyLabel.font = theme.postReadingMetrics.previewBodyUIFont
         bodyLabel.textColor = palette.textSecondary
         chevronImageView.tintColor = palette.textTertiary
         separatorLine.backgroundColor = palette.divider
@@ -984,14 +984,16 @@ struct SearchAccountRowContentView: View {
                     account: account,
                     typography: .bodyStrong,
                     textColor: theme.colors.textPrimary,
-                    lineLimit: 1,
+                    lineLimit: theme.dynamicTypeSize.isAccessibilitySize ? 2 : 1,
                     truncationMode: .tail,
                     minimumScaleFactor: 0.9,
-                    allowsTightening: true
+                    allowsTightening: true,
+                    fontOverride: theme.postReadingMetrics.displayNameFont,
+                    uiFontOverride: theme.postReadingMetrics.displayNameUIFont
                 )
 
                 Text("@\(account.acct.isEmpty ? account.username : account.acct)")
-                    .font(theme.typography.caption)
+                    .font(theme.postReadingMetrics.handleFont)
                     .foregroundStyle(theme.colors.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -1030,13 +1032,13 @@ struct SearchAccountNotePreviewView: View {
                         textColor: theme.colors.textSecondary,
                         linkColor: theme.colors.textSecondary,
                         codeBackgroundColor: theme.colors.surfaceSubtle,
-                        codeFontSize: theme.uiKitPalette.font(forTextStyle: .subheadline).pointSize,
+                        codeFontSize: theme.postReadingMetrics.previewBodyUIFont.pointSize,
                         linksAreInteractive: false
                     )
                 ),
-                emojiSize: 14
+                emojiSize: theme.postReadingMetrics.previewBodyUIFont.pointSize + 1
             )
-            .font(theme.typography.body)
+            .font(Font(theme.postReadingMetrics.previewBodyUIFont))
             .foregroundStyle(theme.colors.textSecondary)
             .lineLimit(2)
             .truncationMode(.tail)
@@ -1044,7 +1046,7 @@ struct SearchAccountNotePreviewView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             Text(elements.plainTextValue)
-                .font(theme.typography.body)
+                .font(Font(theme.postReadingMetrics.previewBodyUIFont))
                 .foregroundStyle(theme.colors.textSecondary)
                 .lineLimit(2)
                 .truncationMode(.tail)
