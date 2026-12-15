@@ -21,7 +21,7 @@ final class MediaPreviewPost: ObservableObject {
         self.theme = theme
         interactions = actions.mediaHandlers?.forMediaPreview()
         self.isFocused = isFocused
-        subscription = FeedCoordinator.shared.updates.sink { [weak self] update in
+        subscription = FeedCoordinator.shared.sessionUpdates().sink { [weak self] update in
             if let self, case .interaction(let change) = update, change.id == self.status.id {
                 self.status = change.applying(to: self.status)
                 return

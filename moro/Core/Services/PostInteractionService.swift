@@ -180,6 +180,7 @@ final class PostInteractionService: ObservableObject {
     // MARK: - Claim & Execution Helpers
 
     private struct FavouriteClaim {
+        let session: String
         let originalStatus: Status
         let targetStatusID: String
         let isCurrentlyFavourited: Bool
@@ -189,6 +190,7 @@ final class PostInteractionService: ObservableObject {
     }
 
     private struct BoostClaim {
+        let session: String
         let originalStatus: Status
         let targetStatusID: String
         let isCurrentlyBoosted: Bool
@@ -198,6 +200,7 @@ final class PostInteractionService: ObservableObject {
     }
 
     private struct BookmarkClaim {
+        let session: String
         let originalStatus: Status
         let targetStatusID: String
         let isCurrentlyBookmarked: Bool
@@ -205,6 +208,7 @@ final class PostInteractionService: ObservableObject {
     }
 
     private func claimToggleFavourite(_ status: Status) -> FavouriteClaim? {
+        let session = feedCoordinator.currentSession
         let targetStatus = status.displayStatus
         let targetStatusID = targetStatus.id
         guard inFlightActions[targetStatusID] == nil else { return nil }
@@ -226,6 +230,7 @@ final class PostInteractionService: ObservableObject {
         feedCoordinator.publishUpdate(.post(optimisticStatus), transient: true)
 
         return FavouriteClaim(
+            session: session,
             originalStatus: status,
             targetStatusID: targetStatusID,
             isCurrentlyFavourited: isCurrentlyFavourited,
@@ -237,8 +242,9 @@ final class PostInteractionService: ObservableObject {
 
     @discardableResult
     private func executeToggleFavourite(_ claim: FavouriteClaim) async -> Status? {
-        let session = feedCoordinator.currentSession
+        let session = claim.session
         defer { releaseInFlight(statusID: claim.targetStatusID, token: claim.token) }
+        guard session == feedCoordinator.currentSession else { return nil }
 
         do {
             let result = try await (claim.isCurrentlyFavourited
@@ -264,15 +270,18 @@ final class PostInteractionService: ObservableObject {
     }
 
     private func presentBoostConfirmation(for status: Status) {
+        let session = feedCoordinator.currentSession
         activeAlert = .confirmBoost { [weak self] confirmed in
             guard confirmed else { return }
             Task { @MainActor in
-                await self?.toggleBoost(status, askFirst: false)
+                guard let self, self.feedCoordinator.currentSession == session else { return }
+                await self.toggleBoost(status, askFirst: false)
             }
         }
     }
 
     private func claimToggleBoost(_ status: Status) -> BoostClaim? {
+        let session = feedCoordinator.currentSession
         let targetStatus = status.displayStatus
         let targetStatusID = targetStatus.id
         guard inFlightActions[targetStatusID] == nil else { return nil }
@@ -294,6 +303,7 @@ final class PostInteractionService: ObservableObject {
         feedCoordinator.publishUpdate(.post(optimisticStatus), transient: true)
 
         return BoostClaim(
+            session: session,
             originalStatus: status,
             targetStatusID: targetStatusID,
             isCurrentlyBoosted: isCurrentlyBoosted,
@@ -305,8 +315,9 @@ final class PostInteractionService: ObservableObject {
 
     @discardableResult
     private func executeToggleBoost(_ claim: BoostClaim) async -> Status? {
-        let session = feedCoordinator.currentSession
+        let session = claim.session
         defer { releaseInFlight(statusID: claim.targetStatusID, token: claim.token) }
+        guard session == feedCoordinator.currentSession else { return nil }
 
         do {
             let result = try await (claim.isCurrentlyBoosted
@@ -332,6 +343,7 @@ final class PostInteractionService: ObservableObject {
     }
 
     private func claimToggleBookmark(_ status: Status) -> BookmarkClaim? {
+        let session = feedCoordinator.currentSession
         let targetStatus = status.displayStatus
         let targetStatusID = targetStatus.id
         guard inFlightActions[targetStatusID] == nil else { return nil }
@@ -347,6 +359,7 @@ final class PostInteractionService: ObservableObject {
         feedCoordinator.publishUpdate(.post(optimisticStatus), transient: true)
 
         return BookmarkClaim(
+            session: session,
             originalStatus: status,
             targetStatusID: targetStatusID,
             isCurrentlyBookmarked: isCurrentlyBookmarked,
@@ -357,15 +370,18 @@ final class PostInteractionService: ObservableObject {
     private func executeToggleBookmark(_ claim: BookmarkClaim) async {
         defer { releaseInFlight(statusID: claim.targetStatusID, token: claim.token) }
 
+        guard claim.session == feedCoordinator.currentSession else { return }
         do {
             let result = try await (claim.isCurrentlyBookmarked
                 ? apiClient.unbookmarkStatus(id: claim.targetStatusID)
                 : apiClient.bookmarkStatus(id: claim.targetStatusID))
 
+            guard claim.session == feedCoordinator.currentSession else { return }
             feedCoordinator.publishUpdate(
                 .post(result.displayStatus.updating(bookmarked: !claim.isCurrentlyBookmarked)), transient: true
             )
         } catch {
+            guard claim.session == feedCoordinator.currentSession else { return }
             feedCoordinator.publishUpdate(.post(claim.originalStatus), transient: true)
             AppFeedbackCenter.shared.showError(MoroL10n.StatusAction.failureToastBookmark)
             AppLogger.error("Failed to toggle bookmark: \(error)")

@@ -37,7 +37,7 @@ final class BookmarksViewModel: ObservableObject {
         coordinator = feedCoordinator ?? .shared
         statuses = library?.cachedStatuses ?? []
         rebuildSearchIndex()
-        updates = coordinator.updates.sink { [weak self] in self?.incorporate($0) }
+        updates = coordinator.sessionUpdates().sink { [weak self] in self?.incorporate($0) }
     }
 
     var isLoading: Bool {

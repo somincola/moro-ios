@@ -45,7 +45,7 @@ final class FavouritesViewModel: ObservableObject {
     init(apiClient: MastodonAPI, feedCoordinator: FeedCoordinator? = nil) {
         self.apiClient = apiClient
         coordinator = feedCoordinator ?? .shared
-        updates = coordinator.updates.sink { [weak self] in self?.incorporate($0) }
+        updates = coordinator.sessionUpdates().sink { [weak self] in self?.incorporate($0) }
     }
 
     var isLoading: Bool {
@@ -134,6 +134,7 @@ final class FavouritesViewModel: ObservableObject {
         AppFeedbackCenter.shared.showSuccess(MoroL10n.FavouritesVM.unfavourited, autoDismissAfter: 3.0)
         defer { removingIDs.remove(targetID) }
 
+        let session = coordinator.currentSession
         do {
             let result = try await apiClient.unfavouriteStatus(id: targetID)
             try Task.checkCancellation()
@@ -143,7 +144,8 @@ final class FavouritesViewModel: ObservableObject {
                     : result.displayStatus.favouritesCount,
                 favourited: false
             )
-            coordinator.publishUpdate(.post(normalized))
+            guard session == coordinator.currentSession, normalized.id == targetID else { return }
+            coordinator.publishUpdate(.post(normalized), interaction: .init(normalized, action: .favourite))
             transientErrorMessage = nil
         } catch {
             removedDuringPaging.remove(targetID)

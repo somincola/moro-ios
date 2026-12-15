@@ -295,8 +295,7 @@ final class ProfileViewModel: ObservableObject {
         }
         
         // Listen to feed coordinator updates for real-time state sync
-        self.feedCoordinator.$mostRecentUpdate
-            .compactMap { $0 }
+        self.feedCoordinator.sessionUpdates()
             .sink { [weak self] update in
                 self?.incorporateUpdate(update)
             }

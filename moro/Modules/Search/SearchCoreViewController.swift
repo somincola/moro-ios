@@ -223,7 +223,7 @@ final class SearchCoreViewController: UIViewController {
         setupTableView()
         setupScopeSwipeGestures()
         apply(theme: appliedTheme)
-        feedSubscription = FeedCoordinator.shared.updates.sink { [weak self] update in
+        feedSubscription = FeedCoordinator.shared.sessionUpdates().sink { [weak self] update in
             self?.incorporatePostUpdate(update)
         }
         searchState.onStateChange = { [weak self] in

@@ -36,11 +36,23 @@ final class FeedCoordinator: ObservableObject {
     
     // Persistence consumers must not see optimistic frames or rollback snapshots.
     let committedPosts = PassthroughSubject<(session: String, event: UpdatedElement), Never>()
-    private let sessionID: String?
-    var currentSession: String { sessionID ?? RelationshipStore.shared.activeScope }
+    private let session: () -> String
+    var currentSession: String { session() }
 
-    init(sessionID: String? = nil) { self.sessionID = sessionID }
-    
+    init(sessionID: String? = nil) {
+        session = { sessionID ?? RelationshipStore.shared.activeScope }
+    }
+
+    init(session: @escaping () -> String) { self.session = session }
+
+    /// Retained screens belong to the account they were created for. A new
+    /// subscriber must not replay a previous account's last whole-post event.
+    func sessionUpdates(for sessionID: String? = nil) -> AnyPublisher<UpdatedElement, Never> {
+        let captured = currentSession
+        let owner = captured.isEmpty ? captured : (sessionID ?? captured)
+        return updates.filter { [weak self] _ in self?.currentSession == owner }.eraseToAnyPublisher()
+    }
+
     /// Publish an update to all listening ViewModels
     func publishUpdate(_ update: UpdatedElement, transient: Bool = false,
                        interaction: NotificationInteractionUpdate? = nil) {
@@ -53,8 +65,11 @@ final class FeedCoordinator: ObservableObject {
         }
         guard !transient else { return }
         switch update {
-        case .post, .deletedPost:
-            committedPosts.send((session, interaction.map(UpdatedElement.interaction) ?? update))
+        case .post:
+            // A vote, edit or bookmark snapshot is not confirmation of either button.
+            if let interaction { committedPosts.send((session, .interaction(interaction))) }
+        case .deletedPost:
+            committedPosts.send((session, update))
         default: break
         }
     }

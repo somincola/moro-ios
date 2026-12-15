@@ -107,10 +107,6 @@ final class NotificationFeedStore: ObservableObject {
         switch event {
         case .interaction(let update):
             commit(update)
-        case .post(let status):
-            for action in [NotificationPostAction.favourite, .boost] {
-                commit(.init(status.displayStatus, action: action))
-            }
         case .deletedPost(let id):
             deleted.insert(id)
             settled[id] = nil

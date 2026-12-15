@@ -338,7 +338,7 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
         }
 
         // Listen to feed coordinator updates
-        self.feedCoordinator.updates
+        self.feedCoordinator.sessionUpdates(for: cacheClientID == "active-session" ? nil : cacheClientID)
             .sink { [weak self] update in
                 self?.incorporateUpdate(update)
             }

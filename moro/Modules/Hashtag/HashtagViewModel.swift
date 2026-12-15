@@ -49,7 +49,7 @@ final class HashtagViewModel: ObservableObject, FeedCoordinatorUpdatable {
         // Use provided cache or fall back to shared instance
         self.accountCache = accountCache ?? CacheManager.shared.accountCache
 
-        self.feedCoordinator.updates
+        self.feedCoordinator.sessionUpdates()
             .sink { [weak self] update in
                 self?.incorporateUpdate(update)
             }

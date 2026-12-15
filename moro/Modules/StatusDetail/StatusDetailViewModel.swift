@@ -71,8 +71,7 @@ final class StatusDetailViewModel: ObservableObject, FeedCoordinatorUpdatable {
         self.accountCache = accountCache ?? CacheManager.shared.accountCache
         
         // Listen to feed coordinator updates
-        self.feedCoordinator.$mostRecentUpdate
-            .compactMap { $0 }
+        self.feedCoordinator.sessionUpdates()
             .sink { [weak self] update in
                 self?.incorporateUpdate(update)
             }

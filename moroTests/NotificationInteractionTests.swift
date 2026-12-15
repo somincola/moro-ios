@@ -154,6 +154,8 @@ struct NotificationInteractionTests {
         let status = post(), current = status.updating(bookmarked: true, reblogged: true)
         let home = TimelineViewModel(apiClient: api, feedCoordinator: bus, cacheClientID: "a")
         home.statuses = [current]
+        let foreignHome = TimelineViewModel(apiClient: api, feedCoordinator: bus, cacheClientID: "b")
+        foreignHome.statuses = [status]
         let detail = StatusDetailViewModel(status: current, apiClient: api, feedCoordinator: bus)
         let store = NotificationFeedStore(apiClient: api, sessionID: "a", snapshotStore: disk, feedCoordinator: bus)
         let other = NotificationFeedStore(apiClient: api, sessionID: "b", snapshotStore: disk, feedCoordinator: bus)
@@ -167,6 +169,7 @@ struct NotificationInteractionTests {
         for value in [try #require(home.statuses.first), detail.focusedStatus] {
             #expect(value.favourited && value.bookmarked && value.reblogged)
         }
+        #expect(foreignHome.statuses.first?.favourited == false)
         let interactions = PostInteractionService(apiClient: api, feedCoordinator: bus)
         api.unfavouriteStatusHandler = { _ in current }
         await interactions.toggleFavourite(detail.focusedStatus)
@@ -176,6 +179,13 @@ struct NotificationInteractionTests {
             let value = try #require(model.notifications.first?.status)
             #expect(!value.favourited && value.reblogged)
         }
+        // A subsequent vote or bookmark can carry an older boost bit.
+        bus.publishUpdate(.post(status.updating(bookmarked: true)))
+        for model in [all, mentions] {
+            #expect(model.notifications.first?.status?.reblogged == true)
+            let snapshot = await disk.load(for: disk.session(for: "a"), scope: model.scope)
+            #expect(snapshot?.notifications.first?.status?.reblogged == true)
+        }
         #expect(b.notifications.first?.status?.reblogged == false)
         bus.publishUpdate(.deletedPost(status.id))
         for model in [all, mentions] {
@@ -184,7 +194,30 @@ struct NotificationInteractionTests {
             #expect(snapshot?.notifications.first?.status == nil)
         }
         #expect(b.notifications.first?.status != nil)
+        #expect(foreignHome.statuses.first?.id == status.id)
         #expect(await !store.perform(.favourite, on: first, scope: .everything))
+    }
+
+    @Test func switchAfterDispatchCannotUseNewCredentialsOrUpdateARetainedDetail() async {
+        let accounts = RelationshipStore()
+        accounts.activeScope = "a"
+        let bus = FeedCoordinator(session: { accounts.activeScope })
+        let api = MockMastodonAPI(), status = post()
+        let detail = StatusDetailViewModel(status: status, apiClient: api, feedCoordinator: bus)
+        let service = PostInteractionService(apiClient: api, feedCoordinator: bus)
+        var calls = 0
+        api.favouriteStatusHandler = { _ in calls += 1; return status.updating(favourited: true) }
+        #expect(service.beginToggleFavourite(status))
+        accounts.activeScope = "b"
+        for _ in 0..<100 where service.isPerformingAction(for: status.id) { await Task.yield() }
+        #expect(!service.isPerformingAction(for: status.id))
+        #expect(calls == 0)
+        let update = NotificationInteractionUpdate(status.updating(reblogged: true), action: .boost)
+        bus.publishUpdate(.interaction(update))
+        #expect(!detail.focusedStatus.reblogged)
+        let current = StatusDetailViewModel(status: status, apiClient: api, feedCoordinator: bus)
+        bus.publishUpdate(.interaction(update))
+        #expect(current.focusedStatus.reblogged)
     }
 
     @Test func cancelledOrFailedBoostDoesNotCommitOrEmitOldValues() async throws {

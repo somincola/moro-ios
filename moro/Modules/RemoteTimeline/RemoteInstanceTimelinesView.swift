@@ -488,26 +488,32 @@ struct RemoteInstanceTimelineView: View {
             navigation: navHandlers,
             onLike: {
                 performResolvedAction(for: status, showsBlockingOverlay: false) { resolved in
+                    let session = FeedCoordinator.shared.currentSession
                     let updated: Status
                     if resolved.favourited {
                         updated = try await apiClient.unfavouriteStatus(id: resolved.id)
                     } else {
                         updated = try await apiClient.favouriteStatus(id: resolved.id)
                     }
+                    guard session == FeedCoordinator.shared.currentSession,
+                          updated.displayStatus.id == resolved.id else { return }
                     viewModel.applyUpdatedStatus(updated, forRemoteStatusID: remoteID)
-                    FeedCoordinator.shared.publishUpdate(.post(updated))
+                    FeedCoordinator.shared.publishUpdate(.post(updated), interaction: .init(updated.displayStatus, action: .favourite))
                 }
             },
             onBoost: {
                 performResolvedAction(for: status, showsBlockingOverlay: false) { resolved in
+                    let session = FeedCoordinator.shared.currentSession
                     let updated: Status
                     if resolved.reblogged {
                         updated = try await apiClient.unreblogStatus(id: resolved.id)
                     } else {
                         updated = try await apiClient.reblogStatus(id: resolved.id)
                     }
+                    guard session == FeedCoordinator.shared.currentSession,
+                          updated.displayStatus.id == resolved.id else { return }
                     viewModel.applyUpdatedStatus(updated, forRemoteStatusID: remoteID)
-                    FeedCoordinator.shared.publishUpdate(.post(updated))
+                    FeedCoordinator.shared.publishUpdate(.post(updated), interaction: .init(updated.displayStatus, action: .boost))
                 }
             },
             onQuote: {
