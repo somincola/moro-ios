@@ -87,6 +87,18 @@ private final class ComposePublishingFixtureState: ObservableObject {
         self.context = context
         let model = ComposeViewModel(context: context, apiClient: client, currentUserID: author.id)
         model.content = "Publish once :cat:\n\n" + String(repeating: "长文测试，文字应该立即出现，发布只需要一次。😀\n", count: 130)
+        if scenario.hasPrefix("paste") {
+            model.content = scenario == "paste-text" ? "Replace" : "Hello 👋"
+            ProfileMediaFixture.prepare()
+            let item = scenario.contains("reply")
+                ? ["public.png": UIGraphicsImageRenderer(size: CGSize(width: 40, height: 80)).pngData { context in
+                    UIColor.blue.setFill()
+                    context.fill(CGRect(x: 0, y: 0, width: 40, height: 80))
+                }]
+                : ["com.compuserve.gif": ProfileMediaFixture.gifData()]
+            let contents: [String: Any] = scenario == "paste-text" ? ["public.utf8-plain-text": "粘贴 text"] : item
+            UIPasteboard.general.setItems([contents], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(90)])
+        }
         model.visibility = .public
         draft = model.makeDraft(category: .manual)
     }
@@ -152,6 +164,12 @@ final class ComposePublishingFixtureProtocol: URLProtocol, @unchecked Sendable {
                     Self.states[url.host!] = state
                     return stored
                 }
+            } else if url.path == "/api/v2/media" || url.path == "/api/v1/media" {
+                let gif = requestBody().range(of: Data("image/gif".utf8)) != nil
+                data = try JSONSerialization.data(withJSONObject: [
+                    "id": gif ? "fixture-gif" : "fixture-photo", "type": "image",
+                    "url": gif ? ProfileMediaFixture.avatarURL.absoluteString : ProfileMediaFixture.staticAvatarURL.absoluteString
+                ])
             } else if url.path == "/api/v1/statuses/refresh" {
                 data = try JSONSerialization.data(withJSONObject: DirectMessagesFixtureProtocol.root)
             } else if url.path.contains("/instance") {

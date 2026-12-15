@@ -769,7 +769,7 @@ private struct RouteMediaPreviewView: View {
     }
 }
 
-private struct RoutedVideoPreview: View {
+struct RoutedVideoPreview: View {
     let attachment: Status.Attachment
     @State private var session: NativeVideoSession?
 

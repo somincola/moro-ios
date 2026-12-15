@@ -352,9 +352,13 @@ nonisolated struct InstanceConfiguration: Codable {
     nonisolated struct MediaAttachments: Codable {
         /// Largest video upload in bytes (Mastodon's default is 99 MB).
         var videoSizeLimit: Int? = nil
+        var imageSizeLimit: Int? = nil
+        var supportedMimeTypes: [String]? = nil
 
         nonisolated enum CodingKeys: String, CodingKey {
             case videoSizeLimit = "video_size_limit"
+            case imageSizeLimit = "image_size_limit"
+            case supportedMimeTypes = "supported_mime_types"
         }
     }
 

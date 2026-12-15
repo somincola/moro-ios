@@ -179,6 +179,8 @@ final class ComposeViewModel: ObservableObject {
     /// Attachments per post on this instance (4 on standard Mastodon).
     @Published var maxMediaAttachments = ComposeMediaSelectionPolicy.maximumAttachmentCount
     var hasLoadedInstanceLimits = false
+    var imageLimits: InstanceConfiguration.MediaAttachments?
+    var pendingPasteIDs = Set<String>()
 
     /// Largest video upload this instance accepts; bigger ones are re-encoded first.
     @Published var videoSizeLimit = ComposeMediaSelectionPolicy.defaultVideoSizeLimit
@@ -296,6 +298,10 @@ final class ComposeViewModel: ObservableObject {
 
     enum MediaImportFailure: Equatable, Sendable {
         case imageProcessing
+        case imageNotAccepted
+        case duplicateImage
+        case attachmentLimit
+        case pollConflict
         case fileAccess
         case fileRead
         case upload
@@ -407,6 +413,12 @@ final class ComposeViewModel: ObservableObject {
     }
 
     func cancelTransientAccountTasks() {
+        // Providers still decoding belong to the previous editor/account. Already
+        // attached media follows the normal explicit account-switch reupload flow.
+        for id in pendingPasteIDs where mediaAttachment(id: id)?.hasLocalReuploadSource == false {
+            cancelPhotoImportReservation(id: id)
+        }
+        pendingPasteIDs.removeAll()
         mediaReuploadTask?.cancel()
         mediaReuploadTask = nil
         mediaReuploadTaskID = nil
@@ -678,6 +690,7 @@ final class ComposeViewModel: ObservableObject {
     }
 
     func applyInstanceConfiguration(_ configuration: InstanceConfiguration?) {
+        imageLimits = configuration?.mediaAttachments
         let statuses = configuration?.statuses
         if let limit = statuses?.maxCharacters, limit > 0, maxCharacters != limit {
             maxCharacters = limit
@@ -1486,6 +1499,11 @@ final class ComposeViewModel: ObservableObject {
         client: MastodonAPI? = nil,
         generation: UUID? = nil
     ) async -> MediaUploadResult {
+        if mediaAttachment(id: tempID)?.pasteDigest != nil, !acceptsPastedImage(data, mimeType: mimeType) {
+            updateMediaUploadState(id: tempID, state: .failed(error: nil))
+            accountSwitchMediaFeedback = .imageNotAccepted
+            return .failed
+        }
         let uploadClient = client ?? apiClient
         let uploadGeneration = generation ?? accountSwitchGeneration
         do {
@@ -1525,6 +1543,7 @@ final class ComposeViewModel: ObservableObject {
                 sourceUploadData: nil,
                 sourceMimeType: nil
             )
+            uploaded.pasteDigest = existing.pasteDigest
             uploaded.sharedImportItemID = existing.sharedImportItemID
             uploaded.sharedImportAttachmentID = existing.sharedImportAttachmentID
             uploaded.localSourceURL = existing.localSourceURL
@@ -2095,6 +2114,7 @@ struct MediaAttachment: Identifiable {
     var localSourceURL: URL? = nil
     var localSourceMimeType: String? = nil
     var originalVideoURL: URL? = nil
+    var pasteDigest: Data? = nil
     var sharedImportItemID: String? = nil
     var sharedImportAttachmentID: String? = nil
 

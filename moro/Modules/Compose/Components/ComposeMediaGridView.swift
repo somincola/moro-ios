@@ -13,6 +13,7 @@ struct ComposeMediaGridView: View {
     let onEditAlt: (String) -> Void
     let onRetry: (String) -> Void
     var showsEditingControls = true
+    @State private var preview: Status.Attachment?
     
     @Environment(\.moroTheme) private var theme
 
@@ -25,6 +26,14 @@ struct ComposeMediaGridView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .contentShape(RoundedRectangle(cornerRadius: 12))
                 .clipped()
+                .fullScreenCover(item: $preview) { item in
+                    if item.type == "image" {
+                        let photos = attachments.compactMap(\.previewAttachment).filter { $0.type == "image" }
+                        ImagePreviewView(attachments: photos, initialIndex: photos.firstIndex { $0.id == item.id } ?? 0)
+                    } else {
+                        RoutedVideoPreview(attachment: item)
+                    }
+                }
         }
     }
     
@@ -150,6 +159,8 @@ struct ComposeMediaGridView: View {
         ComposeMediaTileView(
             attachment: attachment,
             showsEditingControls: showsEditingControls,
+            position: (attachments.firstIndex { $0.id == attachment.id } ?? 0) + 1,
+            onPreview: { preview = attachment.previewAttachment },
             onRemove: { onRemove(attachment.id) },
             onEditAlt: { onEditAlt(attachment.id) },
             onRetry: { onRetry(attachment.id) }
@@ -158,11 +169,20 @@ struct ComposeMediaGridView: View {
     }
 }
 
+extension MediaAttachment {
+    var previewAttachment: Status.Attachment? {
+        guard uploadState.isUploaded, url.scheme != "temp" else { return nil }
+        return Status.Attachment(id: id, type: type, url: url, previewURL: previewURL, description: description)
+    }
+}
+
 // MARK: - Compose Media Tile View
 
 private struct ComposeMediaTileView: View {
     let attachment: MediaAttachment
     let showsEditingControls: Bool
+    let position: Int
+    let onPreview: () -> Void
     let onRemove: () -> Void
     let onEditAlt: () -> Void
     let onRetry: () -> Void
@@ -215,6 +235,19 @@ private struct ComposeMediaTileView: View {
                 }
                 .allowsHitTesting(false)
                 
+                .accessibilityHidden(true)
+
+                // Sibling controls stay above the bounded target, including ALT and removal.
+                if showsEditingControls, attachment.previewAttachment != nil {
+                    Button(action: onPreview) {
+                        Color.clear.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(MoroL10n.ComposeMedia.preview(position))
+                    .accessibilityValue(attachment.description ?? "")
+                    .accessibilityIdentifier("compose.media.preview.\(attachment.id)")
+                }
+
                 // Upload state overlay
                 uploadStateOverlay
                 
@@ -314,13 +347,10 @@ private struct ComposeMediaTileView: View {
                         .moroScaledFont(size: 24)
                         .foregroundStyle(.white)
                         .background(Circle().fill(.black.opacity(0.5)))
+                        .frame(width: MoroUtilityButtonMetrics.hitTargetSize, height: MoroUtilityButtonMetrics.hitTargetSize)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .frame(
-                    width: MoroUtilityButtonMetrics.hitTargetSize,
-                    height: MoroUtilityButtonMetrics.hitTargetSize
-                )
-                .contentShape(Rectangle())
                 .padding(2)
                 .accessibilityLabel(Text(MoroL10n.ComposeMedia.removeAttachment))
                 .accessibilityIdentifier("compose.media.remove.\(attachment.id)")

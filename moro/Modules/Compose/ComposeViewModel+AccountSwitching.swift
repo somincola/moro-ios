@@ -52,6 +52,7 @@ extension ComposeViewModel {
 
     func resetInstanceLimitsToDefaults() {
         hasLoadedInstanceLimits = false
+        imageLimits = nil
         maxCharacters = 500
         maxMediaAttachments = ComposeMediaSelectionPolicy.maximumAttachmentCount
         videoSizeLimit = ComposeMediaSelectionPolicy.defaultVideoSizeLimit
@@ -390,6 +391,7 @@ extension ComposeViewModel {
                 sourceUploadData: existing.sourceUploadData,
                 sourceMimeType: existing.sourceMimeType
             )
+            next.pasteDigest = existing.pasteDigest
             next.localSourceURL = existing.localSourceURL
             next.localSourceMimeType = existing.localSourceMimeType
             next.originalVideoURL = existing.originalVideoURL

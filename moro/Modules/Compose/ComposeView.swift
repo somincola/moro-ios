@@ -730,13 +730,25 @@ struct ComposeView: View {
             theme: theme,
             textColor: UIColor(theme.colors.textPrimary),
             placeholder: placeholderText,
-            placeholderColor: UIColor(theme.colors.textSecondary)
+            placeholderColor: UIColor(theme.colors.textSecondary),
+            onPasteImages: pasteImages
         )
         .onGeometryChange(for: CGRect.self) { proxy in
             let bounds = CGRect(origin: .zero, size: proxy.size)
             return bounds.intersection(proxy.bounds(of: .scrollView) ?? bounds)
         } action: { rect in
             emojiInput.editor?.setEmojiViewport(rect)
+        }
+    }
+
+    private func pasteImages(_ images: [ComposePastedImage]) {
+        let generation = viewModel.accountSwitchGeneration
+        mediaImportFeedback = nil
+        Task {
+            guard generation == viewModel.accountSwitchGeneration else { return }
+            let outcome = await viewModel.importPastedImages(images)
+            guard generation == viewModel.accountSwitchGeneration else { return }
+            showMediaImportFeedback(outcome)
         }
     }
 
@@ -1485,6 +1497,14 @@ struct ComposeView: View {
         let message: String = switch failure {
         case .imageProcessing:
             MoroL10n.Compose.toastImageProcessFailed
+        case .attachmentLimit:
+            MoroL10n.ComposeMedia.pasteLimit(viewModel.maxMediaAttachments)
+        case .pollConflict:
+            MoroL10n.Compose.toastPollMediaConflict
+        case .imageNotAccepted:
+            MoroL10n.ComposeMedia.imageNotAccepted
+        case .duplicateImage:
+            MoroL10n.ComposeMedia.duplicateImage
         case .fileAccess:
             MoroL10n.Compose.toastFileAccessFailed
         case .fileRead:
@@ -1696,10 +1716,12 @@ private struct ComposeTextViewRepresentable: UIViewRepresentable {
     let textColor: UIColor
     let placeholder: String
     let placeholderColor: UIColor
+    let onPasteImages: ([ComposePastedImage]) -> Void
 
     func makeUIView(context: Context) -> ComposeUIKitTextView {
         let textView = ComposeUIKitTextView(emojiLayout: ComposeEmojiLayoutManager())
         emojiInput.editor = textView
+        textView.onPasteImages = onPasteImages
         textView.backgroundColor = .clear
         textView.isOpaque = false
         textView.textColor = textColor
@@ -1725,6 +1747,7 @@ private struct ComposeTextViewRepresentable: UIViewRepresentable {
 
     func updateUIView(_ textView: ComposeUIKitTextView, context: Context) {
         context.coordinator.parent = self
+        textView.onPasteImages = onPasteImages
         context.coordinator.updateFont(textView)
         if textView.isScrollEnabled != isExpanded {
             textView.isScrollEnabled = isExpanded
@@ -1919,6 +1942,28 @@ private struct ComposeTextViewRepresentable: UIViewRepresentable {
 final class ComposeUIKitTextView: UITextView {
     // Avoid synthesized isolated teardown on the iOS 26.0–26.2 concurrency runtime.
     nonisolated deinit {}
+
+    var onPasteImages: (([ComposePastedImage]) -> Void)?
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(paste(_:)), isEditable, onPasteImages != nil, UIPasteboard.general.hasImages {
+            return true
+        }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    override func paste(_ sender: Any?) {
+        // Inspect representations only for a user-initiated paste. Never insert
+        // an NSTextAttachment or replace the selection for a media-only paste.
+        if isEditable, let onPasteImages, UIPasteboard.general.hasImages {
+            let images = UIPasteboard.general.itemProviders.compactMap(ComposePastedImage.init)
+            if !images.isEmpty {
+                onPasteImages(images)
+                return
+            }
+        }
+        super.paste(sender)
+    }
 
     private var requestsFocus = false
     private var needsSelectionReveal = false

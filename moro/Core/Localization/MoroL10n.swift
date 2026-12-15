@@ -2178,6 +2178,10 @@ public enum MoroL10n {
     }
 
     public enum ComposeMedia {
+        public static func preview(_ index: Int) -> String { format("composeMedia.preview", Int64(index)) }
+        public static func pasteLimit(_ limit: Int) -> String { format("composeMedia.pasteLimit", Int64(limit)) }
+        public static var imageNotAccepted: String { text("composeMedia.imageNotAccepted") }
+        public static var duplicateImage: String { text("composeMedia.duplicateImage") }
         public static var uploadFailed: String { text("composeMedia.uploadFailed") }
         public static var retry: String { text("composeMedia.retry") }
         public static var addAlt: String { text("composeMedia.addAlt") }
