@@ -67,6 +67,7 @@ struct ProfileView: View {
     @State private var retainedTabs: Set<ProfileViewModel.TabContentID> = []
     @State private var inactivePlayback = MediaPlaybackScope()
     @State private var scrollToTopRequest = 0
+    @State private var collapseScrollRequest = 0
     @State private var actionPresentation = ProfileActionPresentationState()
     @State private var avatarPreview: Status.Attachment?
     @State private var isAvatarVisible = true
@@ -371,6 +372,7 @@ struct ProfileView: View {
                 pinThreshold: pinThreshold,
                 viewportHeight: viewportHeight,
                 scrollToTopRequest: scrollToTopRequest,
+                collapseScrollRequest: collapseScrollRequest,
                 phaseChanged: { oldPhase, newPhase in
                     if id == viewModel.selectedContentID, chromeState.didReleasePull(oldPhase: oldPhase, newPhase: newPhase) {
                         startPullRefreshIfNeeded()
@@ -389,6 +391,7 @@ struct ProfileView: View {
                 isActive: isActive,
                 topExtraInset: topChromeHeight + chromeLayout.tabBarHeight,
                 bottomOverlayPadding: 12,
+                onPrepareScrollBack: { _ in collapseScrollRequest &+= 1 },
                 onScrollToRow: { rowID in
                     if reduceMotion {
                         proxy.scrollTo(rowID, anchor: .top)

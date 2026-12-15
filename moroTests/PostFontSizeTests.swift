@@ -6,6 +6,15 @@ import XCTest
 
 @MainActor
 final class PostFontSizeTests: XCTestCase {
+    func testTitleDoesNotScaleTheAlreadyScaledBodyFloorAgain() {
+        let metrics = MoroTheme(postFontSize: .maximum, dynamicTypeSize: .xxLarge).postReadingMetrics
+        let traits = UITraitCollection(preferredContentSizeCategory: .extraExtraLarge)
+        let title = UIFontMetrics(forTextStyle: .title3).scaledValue(
+            for: metrics.displayNameBasePointSize + 5, compatibleWith: traits)
+        let expected = max((title * 2).rounded() / 2, metrics.profileBodyUIFont.pointSize + 2)
+        XCTAssertEqual(metrics.profileTitleUIFont.pointSize, expected)
+    }
+
     func testNotificationProfileAndTabFontsRespectBothScales() {
         for typeSize in [DynamicTypeSize.large, .accessibility5] {
             var previous = Array(repeating: CGFloat.zero, count: 4)

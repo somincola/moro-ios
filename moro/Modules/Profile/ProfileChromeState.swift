@@ -173,6 +173,7 @@ struct ProfileTabScrollPosition: ViewModifier {
     let pinThreshold: CGFloat
     let viewportHeight: CGFloat
     let scrollToTopRequest: Int
+    let collapseScrollRequest: Int
     let reportOffset: (CGFloat) -> Void
     let phaseChanged: (ScrollPhase, ScrollPhase) -> Void
 
@@ -184,6 +185,7 @@ struct ProfileTabScrollPosition: ViewModifier {
         pinThreshold: CGFloat,
         viewportHeight: CGFloat,
         scrollToTopRequest: Int,
+        collapseScrollRequest: Int,
         phaseChanged: @escaping (ScrollPhase, ScrollPhase) -> Void,
         reportOffset: @escaping (CGFloat) -> Void
     ) {
@@ -198,6 +200,7 @@ struct ProfileTabScrollPosition: ViewModifier {
         self.pinThreshold = pinThreshold
         self.viewportHeight = viewportHeight
         self.scrollToTopRequest = scrollToTopRequest
+        self.collapseScrollRequest = collapseScrollRequest
         self.reportOffset = reportOffset
         self.phaseChanged = phaseChanged
     }
@@ -228,7 +231,9 @@ struct ProfileTabScrollPosition: ViewModifier {
     func body(content: Content) -> some View {
         content.scrollPosition($position)
             .modifier(PostEmojiScrollPlayback(isActive: isActive) { old, new in
-                if isActive, userScrolling, new == .idle { rememberReadingDepth(at: measuredOffset) }
+                if isActive, new == .idle, pendingScrollTarget == nil, userScrolling || old == .animating {
+                    rememberReadingDepth(at: measuredOffset)
+                }
                 userScrolling = new == .interacting || new == .decelerating
                 if isActive, new == .interacting, pendingScrollTarget != nil { settle(measuredOffset) }
                 phaseChanged(old, new)
@@ -242,6 +247,12 @@ struct ProfileTabScrollPosition: ViewModifier {
                 reachableOffset = geometry.reachableOffset
                 measuredOffset = geometry.offset
                 guard isActive else { return }
+                // A status-bar tap can move directly to the top without a SwiftUI
+                // animation phase. Ignore temporary clamps during viewport changes.
+                if pendingScrollTarget == nil, old.offset > 0, geometry.offset == 0,
+                   old.viewport == geometry.viewport, geometry.reachableOffset >= pinThreshold {
+                    pinnedDepth = nil
+                }
                 if !userScrolling, pendingScrollTarget == nil, old.viewport > 0,
                    old.viewport != geometry.viewport, pinThreshold > 0,
                    old.offset >= pinThreshold - 0.5, geometry.offset < pinThreshold - 1 {
@@ -306,6 +317,11 @@ struct ProfileTabScrollPosition: ViewModifier {
                 guard isActive, previous > 0, current > 0, pinThreshold > 0, !userScrolling else { return }
                 if let pinnedDepth { restore(pinThreshold + pinnedDepth) }
                 else if currentPlacement == .topPinned { restore(max(currentScrollOffset, pinThreshold)) }
+            }
+            .onChange(of: collapseScrollRequest) { _, _ in
+                // A collapse can set UIKit's offset directly, with no SwiftUI phase transition.
+                // From here on the measured offset owns the position, not the old expanded row.
+                if isActive, pendingScrollTarget == nil { pinnedDepth = nil }
             }
             .onChange(of: scrollToTopRequest) { _, _ in
                 if isActive {

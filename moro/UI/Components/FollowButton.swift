@@ -77,7 +77,7 @@ struct FollowButton: View {
         .animation(.easeOut(duration: 0.2), value: buttonState)
     }
 
-    /// Same height and capsule as the real control, sized to the "Follow" label, so
+    /// Same height and corners as the real control, sized to the "Follow" label, so
     /// nothing around it moves when the state arrives.
     private var placeholder: some View {
         Text(MoroL10n.Profile.follow)
@@ -86,7 +86,7 @@ struct FollowButton: View {
             .padding(.horizontal, 20)
             .padding(.vertical, theme.spacing.xs)
             .frame(minHeight: 36)
-            .background(Capsule().fill(theme.colors.textTertiary.opacity(0.14)))
+            .background(theme.colors.textTertiary.opacity(0.14), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .frame(minHeight: 44)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(MoroL10n.Profile.followChecking)

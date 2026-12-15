@@ -123,6 +123,35 @@ final class ReadingSurfaceUITests: XCTestCase {
         }
     }
 
+    func testStatusBarReturnToTopSurvivesRotationAfterReadingPinnedPosts() {
+        let app = launch("UITEST_PROFILE_EXPERIENCE", size: 16, animations: true)
+        addTeardownBlock { @MainActor in
+            XCUIDevice.shared.orientation = .portrait
+            app.terminate()
+        }
+        let edit = app.buttons["profile.editButton"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        let y = edit.frame.minY
+        let tab = app.buttons["profile.tab.posts"].firstMatch
+        for _ in 0..<5 where !tab.exists || tab.frame.minY > app.navigationBars.firstMatch.frame.maxY + 2 {
+            app.swipeUp()
+        }
+        XCTAssertFalse(edit.isHittable)
+        app.swipeUp(velocity: .slow)
+        attach(app, "profile-reading-pinned")
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.14, dy: 0.013)).tap()
+        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(edit.frame.minY, y, accuracy: 2)
+        attach(app, "profile-statusbar-top")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertLessThan(app.frame.width, app.frame.height)
+        attach(app, "profile-statusbar-return")
+        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(edit.frame.minY, y, accuracy: 2)
+    }
+
     func testGermanAX5TabsFitWholeWordsAcrossRotationAndRetainedPages() {
         let app = launch("UITEST_PROFILE_EXPERIENCE", size: 24, accessibility: true,
                          language: "de", animations: true)

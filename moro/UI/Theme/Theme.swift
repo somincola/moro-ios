@@ -431,9 +431,9 @@ struct MoroPostReadingMetrics: Equatable {
     }
 
     var profileTitleUIFont: UIFont {
-        scaledFont(baseSize: displayNameBasePointSize + 5, weight: .semibold, textStyle: .title3,
-                   minimumPointSize: profileBodyUIFont.pointSize + 2,
-                   maximumPointSize: CGFloat(36 + fontSize.stepIndex * 2))
+        let title = scaledFont(baseSize: displayNameBasePointSize + 5, weight: .semibold, textStyle: .title3,
+                               maximumPointSize: CGFloat(36 + fontSize.stepIndex * 2))
+        return title.withSize(max(title.pointSize, profileBodyUIFont.pointSize + 2))
     }
 
     var profileBodyUIFont: UIFont {
