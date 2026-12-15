@@ -13,6 +13,8 @@ struct NotificationRowTapHarnessView: View {
 
     private let notifications = Self.makeNotifications()
 
+    init() { ProfileMediaFixture.prepare() }
+
     var body: some View {
         VStack(spacing: 0) {
             Text("tap:\(lastTap)")
@@ -58,7 +60,8 @@ struct NotificationRowTapHarnessView: View {
     private static func makeNotifications() -> [NotificationDisplayItem] {
         let actors = [
             makeAccount(id: "actor-1", name: "Hanna"),
-            makeAccount(id: "actor-2", name: "Albert"),
+            makeAccount(id: "actor-2", name: ProcessInfo.processInfo.arguments.contains("UITEST_LONG_NAME")
+                ? "爱读书的 Albert With A Very Long Display Name" : "Albert"),
             makeAccount(id: "actor-3", name: "Noah"),
             makeAccount(id: "actor-4", name: "Mina"),
         ]
@@ -76,7 +79,7 @@ struct NotificationRowTapHarnessView: View {
                 Status.Attachment(
                     id: "media-1",
                     type: "image",
-                    url: URL(string: "https://picsum.photos/200")!
+                    url: ProfileMediaFixture.staticAvatarURL
                 )
             ]
         )
@@ -171,7 +174,7 @@ struct NotificationRowTapHarnessView: View {
                 Status.Attachment(
                     id: "media-liked-1",
                     type: "image",
-                    url: URL(string: "https://picsum.photos/201")!
+                    url: ProfileMediaFixture.staticHeaderURL
                 )
             ],
             quote: Status.Quote(state: .accepted, quotedStatus: actionStatus)

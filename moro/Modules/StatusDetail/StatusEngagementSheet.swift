@@ -71,6 +71,7 @@ struct StatusEngagementSheet: View {
             MoroSectionTabBar(
                 tabs: [.favourites, .boosts],
                 selection: selection,
+                usesReadingSize: true,
                 title: tabTitle,
                 accessibilityIdentifier: { $0 == .favourites ? "engagement.tab.favourites" : "engagement.tab.boosts" },
                 onSelect: { selection = $0 }

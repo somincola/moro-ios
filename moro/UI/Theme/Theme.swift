@@ -155,8 +155,8 @@ struct MoroTheme {
 /// Anchored to `.standard` (`16pt`) so the default appearance matches the baseline layout exactly,
 /// while compact (`12pt`/`14pt`) and large (`18pt`–`24pt`) reading modes keep author display names,
 /// handles, timestamps, boost/reply headers, avatars, and gutters in clean structural proportion.
-/// Global app chrome (navigation bars, tabs, settings lists, profile headers) intentionally stays
-/// on system Dynamic Type rather than reading these metrics.
+/// Notifications, profile content and section selectors share these reading metrics.
+/// Global navigation, settings and action controls continue to use system Dynamic Type.
 struct MoroPostReadingMetrics: Equatable {
     let fontSize: MoroPostFontSize
     let dynamicTypeSize: DynamicTypeSize
@@ -419,6 +419,29 @@ struct MoroPostReadingMetrics: Equatable {
     }
 
     // MARK: - Scaled UIFonts (Dynamic Type aware with legibility floor & AX ceiling)
+
+    /// Excerpts follow the reading size more closely than metadata or controls.
+    var previewBodyUIFont: UIFont {
+        scaledFont(baseSize: CGFloat(fontSize.rawValue) - 2, weight: .regular, textStyle: .body,
+                   maximumPointSize: CGFloat(32 + fontSize.stepIndex * 3))
+    }
+
+    var profileTitleUIFont: UIFont {
+        scaledFont(baseSize: displayNameBasePointSize + 5, weight: .semibold, textStyle: .title3,
+                   maximumPointSize: CGFloat(36 + fontSize.stepIndex * 2))
+    }
+
+    var profileBodyUIFont: UIFont {
+        scaledFont(baseSize: CGFloat(fontSize.rawValue) - 1, weight: .regular, textStyle: .subheadline,
+                   maximumPointSize: CGFloat(36 + fontSize.stepIndex * 3))
+    }
+
+    /// Leave room for three localized titles on narrow screens. The row can
+    /// still wrap and the profile measures its actual height for every pinned state.
+    var sectionTabUIFont: UIFont {
+        scaledFont(baseSize: secondaryActionBasePointSize + 1, weight: .regular, textStyle: .subheadline,
+                   maximumPointSize: CGFloat(24 + fontSize.stepIndex))
+    }
 
     var displayNameUIFont: UIFont {
         scaledFont(

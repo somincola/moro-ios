@@ -729,10 +729,12 @@ private struct NotificationActorsSheet: View {
                                 AccountDisplayNameView(
                                     account: account,
                                     typography: .subtitle,
-                                    textColor: theme.colors.textPrimary
+                                    textColor: theme.colors.textPrimary,
+                                    fontOverride: theme.postReadingMetrics.detailDisplayNameFont,
+                                    uiFontOverride: theme.postReadingMetrics.detailDisplayNameUIFont
                                 )
                                 Text("@\(account.acct)")
-                                    .font(theme.typography.caption)
+                                    .font(theme.postReadingMetrics.metadataFont)
                                     .foregroundStyle(theme.colors.textSecondary)
                             }
                         }

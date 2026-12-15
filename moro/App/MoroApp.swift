@@ -117,7 +117,10 @@ struct MoroApp: App {
                     notificationTapHarness
                         .moroTheme(
                             MoroTheme(
-                                accent: .monochrome
+                                colorScheme: colorScheme ?? .light,
+                                accent: .monochrome,
+                                postFontSize: settings.postFontSize,
+                                dynamicTypeSize: uiTestDynamicTypeSizeOverride ?? systemDynamicTypeSize
                             )
                         )
                         .preferredColorScheme(colorScheme)

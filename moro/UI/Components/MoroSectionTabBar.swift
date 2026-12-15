@@ -9,6 +9,7 @@ struct MoroSectionTabBar<Tab: Hashable>: View {
 
     let tabs: [Tab]
     let selection: Tab
+    var usesReadingSize = false
     let title: (Tab) -> String
     let accessibilityIdentifier: (Tab) -> String
     let onSelect: (Tab) -> Void
@@ -30,11 +31,12 @@ struct MoroSectionTabBar<Tab: Hashable>: View {
                 } label: {
                     VStack(spacing: 0) {
                         Text(verbatim: title(tab))
-                            .font(theme.typography.body)
+                            .font(usesReadingSize ? Font(theme.postReadingMetrics.sectionTabUIFont) : theme.typography.body)
                             .fontWeight(selected ? .semibold : .regular)
                             .foregroundStyle(selected ? theme.colors.textPrimary : theme.colors.textSecondary)
                             .multilineTextAlignment(.center)
-                            .padding(.vertical, theme.spacing.sm)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, usesReadingSize ? theme.postReadingMetrics.previewHeaderSpacing : theme.spacing.sm)
 
                         ZStack {
                             Color.clear.frame(width: 36, height: 2.5)
@@ -48,7 +50,7 @@ struct MoroSectionTabBar<Tab: Hashable>: View {
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .bottom)
-                    .padding(.top, theme.spacing.m)
+                    .padding(.top, usesReadingSize && theme.dynamicTypeSize.isAccessibilitySize ? theme.spacing.xs : theme.spacing.m)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

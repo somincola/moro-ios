@@ -6,6 +6,22 @@ import XCTest
 
 @MainActor
 final class PostFontSizeTests: XCTestCase {
+    func testNotificationProfileAndTabFontsRespectBothScales() {
+        for typeSize in [DynamicTypeSize.large, .accessibility5] {
+            var previous = Array(repeating: CGFloat.zero, count: 4)
+            for size in MoroPostFontSize.allCases {
+                let reading = MoroTheme(postFontSize: size, dynamicTypeSize: typeSize).postReadingMetrics
+                let points = [reading.previewBodyUIFont, reading.profileBodyUIFont,
+                              reading.profileTitleUIFont, reading.sectionTabUIFont].map(\.pointSize)
+                for (value, last) in zip(points, previous) { XCTAssertGreaterThan(value, last) }
+                XCTAssertLessThanOrEqual(reading.sectionTabUIFont.pointSize, 30)
+                if typeSize == .large, size == .standard { XCTAssertEqual(points, [14, 15, 20, 15]) }
+                if typeSize == .accessibility5 { XCTAssertGreaterThan(reading.profileBodyUIFont.pointSize, 23) }
+                previous = points
+            }
+        }
+    }
+
     func testRetiredGlobalPreferenceIsRemovedWithoutChangingPostPreference() throws {
         let suite = "PostFontSizeTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

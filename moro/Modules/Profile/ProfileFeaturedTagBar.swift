@@ -24,7 +24,7 @@ struct ProfileFeaturedTagBar: View {
                         }
                     } label: {
                         Text("#\(tag.name)")
-                            .font(theme.typography.caption.weight(.medium))
+                            .font(theme.postReadingMetrics.metadataMediumFont)
                             .foregroundStyle(selected ? theme.colors.primaryForeground : theme.colors.textSecondary)
                             .fixedSize()
                             .padding(.horizontal, 10)

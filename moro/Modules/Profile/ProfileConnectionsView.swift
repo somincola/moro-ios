@@ -307,7 +307,7 @@ struct ProfileConnectionAccountRow: View {
                 )
 
                 VStack(alignment: .leading, spacing: 3) {
-                    let layout = !showsConnectionCounts || dynamicTypeSize.isAccessibilitySize
+                    let layout = !showsConnectionCounts || dynamicTypeSize.isAccessibilitySize || theme.postFontSize >= .extraLarge
                         ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
                         : AnyLayout(HStackLayout(spacing: theme.spacing.xs))
                     layout {
@@ -316,11 +316,13 @@ struct ProfileConnectionAccountRow: View {
                             typography: .bodyStrong,
                             textColor: theme.colors.textPrimary,
                             lineLimit: dynamicTypeSize.isAccessibilitySize ? nil : 1,
-                            fitsInlineWidth: true
+                            fitsInlineWidth: true,
+                            fontOverride: theme.postReadingMetrics.displayNameFont,
+                            uiFontOverride: theme.postReadingMetrics.displayNameUIFont
                         )
 
                         Text("@\(handle)")
-                            .font(theme.typography.caption)
+                            .font(theme.postReadingMetrics.metadataFont)
                             .foregroundStyle(theme.colors.textSecondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -335,7 +337,7 @@ struct ProfileConnectionAccountRow: View {
                                 Text(following)
                             }
                         }
-                        .font(theme.typography.caption)
+                        .font(theme.postReadingMetrics.metadataFont)
                         .foregroundStyle(theme.colors.textSecondary)
                     }
                 }

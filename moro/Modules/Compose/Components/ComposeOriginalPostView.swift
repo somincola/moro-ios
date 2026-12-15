@@ -30,7 +30,7 @@ struct ComposeOriginalPostView: View {
             if summary.showsContextLabel {
                 Label {
                     Text(summary.contextLabel)
-                        .font(theme.typography.caption)
+                        .font(theme.postReadingMetrics.metadataFont)
                         .foregroundStyle(theme.colors.textSecondary)
                         .lineLimit(1)
                 } icon: {
@@ -55,11 +55,13 @@ struct ComposeOriginalPostView: View {
                                 account: summary.status.account,
                                 typography: .bodyStrong,
                                 textColor: theme.colors.textPrimary,
-                                lineLimit: 1
+                                lineLimit: 1,
+                                fontOverride: theme.postReadingMetrics.displayNameFont,
+                                uiFontOverride: theme.postReadingMetrics.displayNameUIFont
                             )
 
                             Text(summary.accountHandle)
-                                .font(theme.typography.caption)
+                                .font(theme.postReadingMetrics.metadataFont)
                                 .foregroundStyle(theme.colors.textSecondary)
                                 .lineLimit(1)
                         }
@@ -67,13 +69,13 @@ struct ComposeOriginalPostView: View {
                         Spacer(minLength: 8)
 
                         Text(DateFormatting.relativeString(for: summary.status.createdAt))
-                            .font(theme.typography.caption)
+                            .font(theme.postReadingMetrics.metadataFont)
                             .foregroundStyle(theme.colors.textTertiary)
                             .lineLimit(1)
                     }
 
                     Text(summary.previewText)
-                        .font(theme.typography.caption)
+                        .font(Font(theme.postReadingMetrics.previewBodyUIFont))
                         .foregroundStyle(theme.colors.textSecondary)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
@@ -84,7 +86,7 @@ struct ComposeOriginalPostView: View {
                             ForEach(summary.badges) { badge in
                                 Label {
                                     Text(badge.text)
-                                        .font(theme.typography.caption)
+                                        .font(theme.postReadingMetrics.metadataFont)
                                 } icon: {
                                     Image(systemName: badge.icon)
                                         .moroScaledFont(size: 11, weight: .medium)

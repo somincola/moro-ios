@@ -51,8 +51,11 @@ struct NotificationRow: View {
 
     @Environment(\.moroTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
-    @ScaledMetric(relativeTo: .subheadline) private var identityLineHeight: CGFloat = 20
-    @ScaledMetric(relativeTo: .body) private var timestampPointSize: CGFloat = 13
+    private var reading: MoroPostReadingMetrics { theme.postReadingMetrics }
+    private var identityLineHeight: CGFloat { ceil(reading.displayNameUIFont.lineHeight) + 2 }
+    private var needsWideTextColumn: Bool {
+        theme.dynamicTypeSize.isAccessibilitySize || theme.postFontSize >= .extraLarge
+    }
 
     private enum Metrics {
         static let leadingSize: CGFloat = 44
@@ -123,7 +126,7 @@ struct NotificationRow: View {
             }
         }
         .padding(.horizontal, theme.spacing.contentHorizontalInset)
-        .padding(.vertical, 12)
+        .padding(.vertical, reading.detailSectionSpacing + 4)
     }
 
     // MARK: - Layout families
@@ -134,7 +137,7 @@ struct NotificationRow: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 trailingMediaLayout(status: effectiveStatusTarget) {
-                    VStack(alignment: .leading, spacing: 7) {
+                    VStack(alignment: .leading, spacing: reading.contextBottomSpacing + 2) {
                         actorAvatarStrip
                         postActionSummary
 
@@ -169,7 +172,7 @@ struct NotificationRow: View {
             personLeadingView
 
             trailingMediaLayout(status: effectiveStatusTarget) {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: reading.contextBottomSpacing) {
                     personHeader
                     actionLabel
 
@@ -196,7 +199,7 @@ struct NotificationRow: View {
             contentEventLeadingView
 
             trailingMediaLayout(status: effectiveStatusTarget) {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: reading.contextBottomSpacing) {
                     personHeader
                     actionLabel
 
@@ -216,14 +219,14 @@ struct NotificationRow: View {
     private var actionLabel: some View {
         eventButton(part: "action") {
             styledAction(Text(actionText))
-                .lineLimit(2)
+                .lineLimit(needsWideTextColumn ? nil : 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     private func styledAction(_ text: Text) -> some View {
         text
-            .moroScaledFont(size: 14, weight: .medium)
+            .font(reading.handleFont.weight(.medium))
             .foregroundStyle(theme.colors.textSecondary)
             .lineSpacing(1)
             .fixedSize(horizontal: false, vertical: true)
@@ -233,20 +236,20 @@ struct NotificationRow: View {
         HStack(alignment: .top, spacing: 12) {
             semanticIconColumn
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: reading.contextBottomSpacing) {
                 if kind == .adminReport {
                     reportSummary
                 } else if let fallback = notification.fallback {
                     fallbackSummary(fallback, includesTitle: true)
                 } else {
                     Text(actionText)
-                        .moroScaledFont(size: 15, weight: .semibold)
+                        .font(reading.displayNameFont)
                         .foregroundStyle(theme.colors.textPrimary)
 
                     if let account = primaryAccount {
                         HStack(spacing: 4) {
                             Text("@\(account.acct)")
-                                .moroScaledFont(size: 13)
+                                .font(reading.contextHeaderFont)
                                 .lineLimit(1)
                             metaTime
                         }
@@ -259,11 +262,11 @@ struct NotificationRow: View {
     }
 
     private var reportSummary: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: reading.contextBottomSpacing) {
             styledAction(Text("\(reportTitle) \(timestampWithSeparator)"))
             if let reason = notification.report?.notificationReason {
                 Text(verbatim: reason)
-                    .moroScaledFont(size: 14)
+                    .font(Font(reading.previewBodyUIFont))
                     .foregroundStyle(theme.colors.textSecondary)
             } else if notification.report == nil, let fallback = notification.fallback {
                 fallbackSummary(fallback, includesTitle: false)
@@ -308,7 +311,7 @@ struct NotificationRow: View {
 
     private var semanticIconColumn: some View {
         Image(systemName: resolvedIconName)
-            .moroScaledFont(size: Metrics.actionIconSize, weight: .semibold)
+            .font(.system(size: Metrics.actionIconSize, weight: .semibold))
             .foregroundStyle(iconColor)
             .frame(width: Metrics.leadingSize, height: Metrics.leadingSize, alignment: .top)
             .padding(.top, 2)
@@ -353,11 +356,12 @@ struct NotificationRow: View {
 
                 if notification.actorCount > 3 {
                     Text("+\(notification.actorCount - 3)")
-                        .moroScaledFont(size: 11, weight: .semibold)
+                        .font(reading.metadataSemiboldFont)
                         .foregroundStyle(theme.colors.textSecondary)
-                        .frame(width: Metrics.actorAvatarSize, height: Metrics.actorAvatarSize)
-                        .background(Circle().fill(theme.colors.surfaceSubtle))
-                        .overlay(Circle().stroke(theme.colors.background, lineWidth: 2))
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: Metrics.actorAvatarSize, minHeight: Metrics.actorAvatarSize)
+                        .background(Capsule().fill(theme.colors.surfaceSubtle))
+                        .overlay(Capsule().stroke(theme.colors.background, lineWidth: 2))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -378,14 +382,19 @@ struct NotificationRow: View {
     private var personHeader: some View {
         if let account = primaryAccount {
             HStack(alignment: .center, spacing: 4) {
-                // The person opens their profile; the time belongs to the post.
+                // Keep the entire identity a single profile target. Allow the
+                // handle to move below a long name before truncating either.
                 Button(action: { onAccountTap?() }) {
-                    HStack(alignment: .center, spacing: 4) {
-                        actorDisplayName(account)
-                            .layoutPriority(2)
-
-                        accountHandle(account)
-                            .layoutPriority(1)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 4) {
+                            actorDisplayName(account, usesIntrinsicWidth: true)
+                            accountHandle(account, usesIntrinsicWidth: true)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: reading.bylineLineSpacing) {
+                            actorDisplayName(account)
+                            accountHandle(account)
+                        }
                     }
                     .contentShape(Rectangle())
                 }
@@ -400,7 +409,7 @@ struct NotificationRow: View {
         } else {
             HStack(spacing: 4) {
                 Text(MoroL10n.Notifications.unknownUser)
-                    .moroScaledFont(size: 14, weight: .semibold)
+                    .font(reading.secondaryActionFont)
                 metaTime
             }
         }
@@ -470,8 +479,9 @@ struct NotificationRow: View {
             textColor: theme.colors.textPrimary,
             lineLimit: 1,
             truncationMode: .tail,
-            minimumScaleFactor: 0.9,
-            allowsTightening: true
+            allowsTightening: true,
+            fontOverride: reading.displayNameFont,
+            uiFontOverride: reading.displayNameUIFont
         )
         .frame(minHeight: identityLineHeight, alignment: .center)
 
@@ -488,7 +498,7 @@ struct NotificationRow: View {
         usesIntrinsicWidth: Bool = false
     ) -> some View {
         let handle = Text("@\(account.acct)")
-            .moroScaledFont(size: 13)
+            .font(reading.contextHeaderFont)
             .foregroundStyle(subtleMetaColor)
             .lineLimit(1)
             .truncationMode(.middle)
@@ -508,8 +518,8 @@ struct NotificationRow: View {
                 + Text(" · \(DateFormatting.relativeString(for: notification.createdAt))")
                 .foregroundColor(subtleMetaColor)
         )
-            .moroScaledFont(size: 14)
-            .lineLimit(2)
+            .font(reading.handleFont)
+            .lineLimit(needsWideTextColumn ? nil : 2)
             .lineSpacing(1)
             .multilineTextAlignment(.leading)
 
@@ -529,7 +539,7 @@ struct NotificationRow: View {
 
     private var timestampWithSeparator: Text {
         Text(verbatim: "·\u{00a0}\(DateFormatting.relativeString(for: notification.createdAt))")
-            .font(.system(size: timestampPointSize))
+            .font(reading.metadataFont)
             .foregroundStyle(subtleMetaColor)
     }
 
@@ -554,7 +564,10 @@ struct NotificationRow: View {
         status: Status?,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        let layout = needsWideTextColumn
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: reading.contextBottomSpacing))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        layout {
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -585,11 +598,11 @@ struct NotificationRow: View {
         let quotePresentation = NotificationQuotePresentation.resolve(kind: kind, status: status)
         let lineLimit = kind == .mention ? 3 : 2
 
-        let content = VStack(alignment: .leading, spacing: 5) {
+        let content = VStack(alignment: .leading, spacing: reading.contextBottomSpacing) {
             if let previewElements {
                 compactPreviewText(
                     elements: previewElements,
-                    fontSize: 14,
+                    font: reading.previewBodyUIFont,
                     textColor: theme.colors.textSecondary,
                     lineLimit: lineLimit
                 )
@@ -608,7 +621,7 @@ struct NotificationRow: View {
 
             if let metadata = statusPreviewMetadata(for: status, includesQuoteFallback: quotePresentation == .none) {
                 Text(metadata)
-                    .font(theme.typography.caption)
+                    .font(reading.metadataFont)
                     .foregroundStyle(subtleMetaColor)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -634,7 +647,7 @@ struct NotificationRow: View {
     @ViewBuilder
     private func compactPreviewText(
         elements: [ContentElement],
-        fontSize: CGFloat,
+        font: UIFont,
         textColor: Color,
         lineLimit: Int
     ) -> some View {
@@ -643,16 +656,16 @@ struct NotificationRow: View {
                 textColor: textColor,
                 linkColor: textColor,
                 codeBackgroundColor: theme.colors.surfaceSubtle,
-                codeFontSize: max(12, fontSize - 1),
+                codeFontSize: max(12, font.pointSize - 1),
                 underlinesLinks: false,
                 linksAreInteractive: false
             )
             let runs = InlineTextRunBuilder.runs(for: elements, style: style)
-            InlineEmojiText(runs: runs, emojiSize: fontSize + 2)
-                .moroScaledFont(size: fontSize)
+            InlineEmojiText(runs: runs, emojiSize: font.pointSize + 2)
+                .font(Font(font))
                 .foregroundStyle(textColor)
                 .lineLimit(lineLimit)
-                .lineSpacing(2)
+                .lineSpacing(theme.postLineSpacing(base: 2, font: font))
                 .truncationMode(.tail)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -660,10 +673,10 @@ struct NotificationRow: View {
                 .accessibilityLabel(elements.plainTextValue)
         } else {
             Text(elements.plainTextValue)
-                .moroScaledFont(size: fontSize)
+                .font(Font(font))
                 .foregroundStyle(textColor)
                 .lineLimit(lineLimit)
-                .lineSpacing(2)
+                .lineSpacing(theme.postLineSpacing(base: 2, font: font))
                 .truncationMode(.tail)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -707,7 +720,7 @@ struct NotificationRow: View {
         return HStack(alignment: .center, spacing: 6) {
             Capsule()
                 .fill(theme.colors.textTertiary.opacity(colorScheme == .dark ? 0.50 : 0.35))
-                .frame(width: 2, height: 14)
+                .frame(width: 2, height: reading.contextHeaderUIFont.lineHeight)
                 .accessibilityHidden(true)
 
             Group {
@@ -718,7 +731,7 @@ struct NotificationRow: View {
                     Text(InlineTextRunBuilder.flattened(runs))
                 }
             }
-            .moroScaledFont(size: 13)
+            .font(reading.contextHeaderFont)
             .foregroundStyle(textColor)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -772,20 +785,22 @@ struct NotificationRow: View {
                         textColor: theme.colors.textPrimary,
                         lineLimit: 1,
                         fitsInlineWidth: true,
-                        truncationMode: .tail
+                        truncationMode: .tail,
+                        fontOverride: reading.quoteDisplayNameFont,
+                        uiFontOverride: reading.quoteDisplayNameUIFont
                     )
                 }
 
                 if let quoteElements {
                     compactPreviewText(
                         elements: quoteElements,
-                        fontSize: 13,
+                        font: reading.quoteMetaUIFont,
                         textColor: theme.colors.textSecondary,
                         lineLimit: 2
                     )
                 } else if !quotedStatus.mediaAttachments.isEmpty {
                     Text(MoroL10n.Post.quoteMediaCount(quotedStatus.mediaAttachments.count))
-                        .font(theme.typography.caption)
+                        .font(reading.metadataFont)
                         .foregroundStyle(subtleMetaColor)
                         .lineLimit(1)
                 }
@@ -823,7 +838,7 @@ struct NotificationRow: View {
             Image(systemName: icon)
                 .moroScaledFont(size: 11, weight: .medium)
             Text(title)
-                .font(theme.typography.caption)
+                .font(reading.metadataFont)
                 .lineLimit(1)
         }
         .foregroundStyle(subtleMetaColor)
@@ -907,7 +922,7 @@ struct NotificationRow: View {
         VStack(alignment: .leading, spacing: 3) {
             if let name = notification.collection?.name, !name.isEmpty {
                 Text(name)
-                    .moroScaledFont(size: 14, weight: .semibold)
+                    .font(reading.secondaryActionFont)
                     .foregroundStyle(theme.colors.textPrimary)
                     .lineLimit(1)
             }
@@ -916,7 +931,7 @@ struct NotificationRow: View {
                 let plainDescription = plainText(fromHTML: description)
                 if !plainDescription.isEmpty {
                     Text(plainDescription)
-                        .moroScaledFont(size: 14)
+                        .font(Font(reading.previewBodyUIFont))
                         .foregroundStyle(theme.colors.textSecondary)
                         .lineLimit(2)
                 }
@@ -931,7 +946,7 @@ struct NotificationRow: View {
         VStack(alignment: .leading, spacing: 4) {
             if includesTitle {
                 Text(plainText(fromHTML: fallback.title))
-                    .moroScaledFont(size: 15, weight: .semibold)
+                    .font(reading.displayNameFont)
                     .foregroundStyle(theme.colors.textPrimary)
                     .lineLimit(2)
             }
@@ -940,7 +955,7 @@ struct NotificationRow: View {
                 let plainSummary = plainText(fromHTML: summary)
                 if !plainSummary.isEmpty {
                     Text(plainSummary)
-                        .moroScaledFont(size: 14)
+                        .font(Font(reading.previewBodyUIFont))
                         .foregroundStyle(theme.colors.textSecondary)
                         .lineLimit(3)
                 }
@@ -950,7 +965,7 @@ struct NotificationRow: View {
                 let plainDetails = plainText(fromHTML: details)
                 if !plainDetails.isEmpty, plainDetails != plainText(fromHTML: fallback.summary ?? "") {
                     Text(plainDetails)
-                        .font(theme.typography.caption)
+                        .font(reading.metadataFont)
                         .foregroundStyle(subtleMetaColor)
                         .lineLimit(2)
                 }
@@ -973,7 +988,10 @@ struct NotificationRow: View {
     }
 
     private var followRequestActionRow: some View {
-        HStack(spacing: theme.spacing.s) {
+        let layout = theme.dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: theme.spacing.xs))
+            : AnyLayout(HStackLayout(spacing: theme.spacing.s))
+        return layout {
             Button {
                 onAcceptFollowRequest?()
             } label: {
@@ -993,6 +1011,8 @@ struct NotificationRow: View {
                 .padding(.vertical, 6)
                 .background(theme.colors.primary50)
                 .clipShape(Capsule())
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(isAcceptingFollowRequest || isRejectingFollowRequest)
@@ -1017,12 +1037,14 @@ struct NotificationRow: View {
                 .padding(.vertical, 6)
                 .background(theme.colors.error.opacity(0.12))
                 .clipShape(Capsule())
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(isAcceptingFollowRequest || isRejectingFollowRequest)
             .accessibilityLabel(MoroL10n.Notifications.rejectAccessibility)
 
-            Spacer()
+            if !theme.dynamicTypeSize.isAccessibilitySize { Spacer() }
         }
     }
 }

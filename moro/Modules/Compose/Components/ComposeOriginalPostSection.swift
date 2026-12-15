@@ -54,11 +54,13 @@ struct ComposeOriginalPostSection: View {
                 account: displayStatus.account,
                 typography: .caption,
                 textColor: theme.colors.textSecondary,
-                lineLimit: 1
+                lineLimit: 1,
+                fontOverride: theme.postReadingMetrics.contextHeaderFont,
+                uiFontOverride: theme.postReadingMetrics.contextHeaderUIFont
             )
 
             Text(plainText)
-                .font(theme.typography.caption)
+                .font(theme.postReadingMetrics.quoteMetaFont)
                 .foregroundStyle(theme.colors.textTertiary)
                 .lineLimit(1)
                 .layoutPriority(-1)

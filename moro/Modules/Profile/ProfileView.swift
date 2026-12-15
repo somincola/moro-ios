@@ -39,8 +39,7 @@ struct ProfileView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .subheadline) private var bioLineSpacing: CGFloat = 2
-    @ScaledMetric(relativeTo: .subheadline) private var bioParagraphSpacing: CGFloat = 6
+    private var reading: MoroPostReadingMetrics { theme.postReadingMetrics }
     @Environment(\.cacheManager) private var cacheManager
     @Environment(\.appRouter) private var router
     @Environment(\.activeAccountKey) private var activeAccountKey
@@ -989,7 +988,7 @@ struct ProfileView: View {
     private var profileContent: some View {
         let acc = viewModel.account ?? account
 
-        VStack(alignment: .leading, spacing: theme.spacing.s) {
+        VStack(alignment: .leading, spacing: reading.detailSectionSpacing) {
             // Display Name
             if let acc {
                 AccountDisplayNameView(
@@ -998,8 +997,9 @@ struct ProfileView: View {
                     textColor: theme.colors.textPrimary,
                     lineLimit: 2,
                     truncationMode: .tail,
-                    minimumScaleFactor: 0.88,
-                    allowsTightening: true
+                    allowsTightening: true,
+                    fontOverride: Font(reading.profileTitleUIFont),
+                    uiFontOverride: reading.profileTitleUIFont
                 )
                 .accessibilityIdentifier("profile.displayName")
             }
@@ -1016,7 +1016,7 @@ struct ProfileView: View {
     private func profileHandleRow(account: Account) -> some View {
         HStack(spacing: theme.spacing.s) {
             Text("\u{200E}@\(account.acct.isEmpty ? account.username : account.acct)")
-                .font(.subheadline)
+                .font(reading.detailHandleFont)
                 .foregroundStyle(theme.colors.textSecondary)
                 .moroIdentityHandleLine()
                 .layoutPriority(1)
@@ -1066,8 +1066,10 @@ struct ProfileView: View {
                 .lineLimit(1)
                 .foregroundStyle(theme.colors.textPrimary)
                 .padding(.horizontal, 20)
-                .frame(height: 36)
+                .frame(minHeight: 36)
                 .moroRelationshipControlSurface(.secondary, theme: theme)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(MoroCapsulePressStyle())
         // Wait for the profile to load so the editor never opens on empty data.
@@ -1151,18 +1153,18 @@ struct ProfileView: View {
 
     @ViewBuilder
     private func statsSection(account: Account) -> some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: theme.spacing.s) {
-                    profileStats(account: account)
-                }
-            } else {
+        ViewThatFits(in: .horizontal) {
+            if !dynamicTypeSize.isAccessibilitySize {
                 HStack(spacing: theme.spacing.l) {
                     profileStats(account: account)
-                    Spacer()
                 }
+                .fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: theme.spacing.xs) {
+                profileStats(account: account)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, theme.spacing.contentHorizontalInset)
         .padding(.top, theme.spacing.xs)
         .padding(.bottom, 0)
@@ -1227,11 +1229,11 @@ struct ProfileView: View {
     ) -> some View {
         HStack(spacing: 4) {
             Text(value)
-                .font(theme.typography.body)
+                .font(Font(reading.sectionTabUIFont))
                 .fontWeight(.bold)
                 .foregroundStyle(theme.colors.textPrimary)
             Text(label)
-                .font(theme.typography.body)
+                .font(Font(reading.sectionTabUIFont))
                 .foregroundStyle(theme.colors.textSecondary)
             if showsPrivacyIndicator {
                 Image(systemName: "eye.slash")
@@ -1262,14 +1264,15 @@ struct ProfileView: View {
         if !account.note.isEmpty {
             RichTextContentView(
                 elements: account.noteContentElements,
-                emojiSize: 16,
+                emojiSize: reading.profileBodyUIFont.pointSize + 1,
                 isSelectable: true,
-                fontOverride: theme.typography.body,
+                fontOverride: Font(reading.profileBodyUIFont),
+                uiFontOverride: reading.profileBodyUIFont,
                 textColorOverride: theme.colors.textPrimary,
                 linkColorOverride: theme.colors.contentLink,
                 underlinesLinks: true,
-                lineSpacing: bioLineSpacing,
-                paragraphSpacing: bioParagraphSpacing
+                lineSpacing: theme.postLineSpacing(base: 2, font: reading.profileBodyUIFont),
+                paragraphSpacing: theme.postLineSpacing(base: 6, font: reading.profileBodyUIFont)
             )
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -1337,7 +1340,7 @@ struct ProfileView: View {
                         }
 
                         Text(rawNote)
-                            .font(theme.typography.body)
+                            .font(Font(reading.profileBodyUIFont))
                             .foregroundStyle(theme.colors.textPrimary)
                             .lineSpacing(2)
                             .multilineTextAlignment(.leading)
@@ -1376,10 +1379,10 @@ struct ProfileView: View {
         VStack(alignment: .leading, spacing: 3) {
             RichTextContentView(
                 elements: nameElements,
-                emojiSize: 13,
+                emojiSize: reading.metadataMediumUIFont.pointSize + 1,
                 isSelectable: false,
-                fontOverride: .system(.caption, weight: .medium),
-                uiFontOverride: .moroScaled(ofSize: 12, weight: .medium, relativeTo: .caption1),
+                fontOverride: reading.metadataMediumFont,
+                uiFontOverride: reading.metadataMediumUIFont,
                 textColorOverride: theme.colors.textSecondary,
                 linkColorOverride: theme.colors.contentLink,
                 lineSpacing: 2,
@@ -1396,10 +1399,10 @@ struct ProfileView: View {
                 HStack(alignment: .firstTextBaseline, spacing: theme.spacing.xs) {
                     RichTextContentView(
                         elements: valueElements,
-                        emojiSize: 16,
+                        emojiSize: reading.profileBodyUIFont.pointSize + 1,
                         isSelectable: true,
-                        fontOverride: .system(.subheadline, weight: .medium),
-                        uiFontOverride: .moroScaled(ofSize: 15, weight: .medium, relativeTo: .subheadline),
+                        fontOverride: Font(reading.profileBodyUIFont),
+                        uiFontOverride: reading.profileBodyUIFont,
                         textColorOverride: theme.colors.textPrimary,
                         linkColorOverride: theme.colors.contentLink,
                         underlinesLinks: false,
@@ -1427,6 +1430,7 @@ struct ProfileView: View {
         MoroSectionTabBar(
             tabs: viewModel.availableTabs,
             selection: viewModel.selectedTab,
+            usesReadingSize: true,
             title: { $0.localizedTitle },
             accessibilityIdentifier: { "profile.tab.\($0.rawValue.lowercased())" },
             onSelect: selectProfileTab

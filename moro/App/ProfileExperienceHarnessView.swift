@@ -96,6 +96,7 @@ struct ProfileExperienceHarnessView: View {
     private var theme: MoroTheme {
         MoroTheme(
             colorScheme: ProcessInfo.processInfo.environment["UITEST_COLOR_SCHEME"] == "dark" ? .dark : .light,
+            postFontSize: AppSettings.shared.postFontSize,
             dynamicTypeSize: dynamicTypeSize)
     }
 
@@ -200,6 +201,9 @@ final class ProfileFixtureProtocol: URLProtocol, @unchecked Sendable {
         if showsConnectionCounts {
             payload["followers_count"] = 12_458
             payload["following_count"] = 6_789
+        }
+        if ProcessInfo.processInfo.arguments.contains("UITEST_LONG_NAME") {
+            payload["display_name"] = "爱读书的 Albert With A Very Long Display Name"
         }
         if compactInfo {
             payload["note"] = "<p>Indie developer and creator of Moro for Mastodon.</p><p>Building thoughtful products for the open web.</p><p>Happy to be here—nice to meet you all! 👋</p>"
