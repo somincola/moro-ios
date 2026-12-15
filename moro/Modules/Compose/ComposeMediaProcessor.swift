@@ -29,9 +29,19 @@ actor ComposeMediaProcessor {
     private let maximumUploadPixelSize: CGFloat = 1920
     private let maximumPreviewPixelSize: CGFloat = 720
 
+    func isAnimatedGIF(_ data: Data) -> Bool {
+        guard data.starts(with: "GIF8".utf8),
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
+        return CGImageSourceGetCount(source) > 1
+    }
+
     func preparePhotoData(_ data: Data) throws -> PreparedMedia {
         try autoreleasepool {
             try Task.checkCancellation()
+            // Photos can deliver the original GIF. A JPEG conversion would keep only frame zero.
+            if isAnimatedGIF(data) {
+                return try prepareImportedData(data, mimeType: "image/gif", mediaType: "image")
+            }
             guard let uploadImage = downsampledImage(
                 from: data,
                 maximumPixelSize: maximumUploadPixelSize

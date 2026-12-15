@@ -2186,6 +2186,8 @@ public enum MoroL10n {
     }
 
     public enum ComposeMedia {
+        public static func playGIF(_ index: Int) -> String { format("composeMedia.playGIF", Int64(index)) }
+        public static func playVideo(_ index: Int) -> String { format("composeMedia.playVideo", Int64(index)) }
         public static func preview(_ index: Int) -> String { format("composeMedia.preview", Int64(index)) }
         public static func pasteLimit(_ limit: Int) -> String { format("composeMedia.pasteLimit", Int64(limit)) }
         public static var imageNotAccepted: String { text("composeMedia.imageNotAccepted") }

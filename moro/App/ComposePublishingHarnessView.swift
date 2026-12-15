@@ -197,10 +197,24 @@ final class ComposePublishingFixtureProtocol: URLProtocol, @unchecked Sendable {
                         return state.uploads == 1
                     }
                 }
-                let gif = requestBody().range(of: Data("image/gif".utf8)) != nil
+                let body = requestBody()
+                let gif = body.range(of: Data("Content-Type: image/gif".utf8)) != nil
+                let native = gif && ProcessInfo.processInfo.environment["UITEST_PUBLISH_SCENARIO"] == "paste-native"
+                var mediaURL = native ? ProfileMediaFixture.avatarURL
+                    : gif ? ProfileMediaFixture.videoURL : ProfileMediaFixture.staticAvatarURL
+                // Serve exactly the video selected in Photos, without any network access.
+                let video = body.range(of: Data("Content-Type: video/".utf8)) != nil
+                if video {
+                    guard let header = body.range(of: Data("\r\n\r\n".utf8)),
+                          let end = body.range(of: Data("\r\n--".utf8), options: .backwards),
+                          header.upperBound < end.lowerBound else { throw URLError(.cannotDecodeRawData) }
+                    mediaURL = FileManager.default.temporaryDirectory.appendingPathComponent("compose-photo-picker.mp4")
+                    try body[header.upperBound..<end.lowerBound].write(to: mediaURL, options: .atomic)
+                }
                 data = try JSONSerialization.data(withJSONObject: [
-                    "id": gif ? "fixture-gif" : "fixture-photo", "type": gif ? "gifv" : "image",
-                    "url": gif ? ProfileMediaFixture.videoURL.absoluteString : ProfileMediaFixture.staticAvatarURL.absoluteString,
+                    "id": video ? "fixture-video" : gif ? "fixture-gif" : "fixture-photo",
+                    "type": video ? "video" : gif && !native ? "gifv" : "image",
+                    "url": mediaURL.absoluteString,
                     "preview_url": ProfileMediaFixture.staticAvatarURL.absoluteString
                 ])
             } else if url.path == "/api/v1/statuses/refresh" {

@@ -248,6 +248,39 @@ struct ComposePastedImageTests {
         model.cleanupMediaStaging()
     }
 
+    @Test func galleryGIFKeepsBothFramesAndOnlyUploadedVisualURLsCanOpen() async throws {
+        let original = ProfileMediaFixture.gifData()
+        let api = MockMastodonAPI()
+        api.uploadMediaHandler = { bytes, mime, _ in
+            #expect(bytes == original)
+            #expect(mime == "image/gif")
+            return .init(id: "still-gif", type: "image", url: URL(string: "https://fixture.invalid/a.gif?original=1")!)
+        }
+        let model = ComposeViewModel(context: .newPost, apiClient: api)
+        defer { model.cleanupMediaStaging() }
+        #expect(await model.importPhotoData(original) == .uploaded)
+        let native = try #require(model.mediaAttachments.first)
+        #expect(native.previewAttachment?.url.pathExtension == "gif")
+        #expect(native.playbackKind == .gif)
+        var still = native
+        still.hasAnimatedGIFSource = false
+        #expect(still.playbackKind == nil && still.previewAttachment != nil)
+        for type in ["video", "gifv"] {
+            var movie = MediaAttachment(id: "movie", url: URL(string: "https://fixture.invalid/m.mp4")!,
+                                        previewURL: nil, type: type, uploadState: .uploaded)
+            #expect(movie.playbackKind == (type == "video" ? .video : .gif))
+            for state: MediaAttachment.UploadState in [.uploading(progress: 0.5), .pendingUpload, .failed(error: nil)] {
+                movie.uploadState = state
+                #expect(movie.playbackKind == nil && movie.previewAttachment == nil)
+            }
+        }
+        for raw in ["temp://pending", "missing/path", "about:blank", "ftp://example.invalid/movie.mp4"] {
+            let item = MediaAttachment(id: "unplayable", url: try #require(URL(string: raw)), previewURL: nil,
+                                       type: "video", uploadState: .uploaded)
+            #expect(item.previewAttachment == nil)
+        }
+    }
+
     @Test func gifvWithPhotoSendsBothIDsAndSensitiveFlagAndFreezesPreviewOrder() async throws {
         let api = MockMastodonAPI()
         let model = ComposeViewModel(context: .newPost, apiClient: api, feedCoordinator: FeedCoordinator())

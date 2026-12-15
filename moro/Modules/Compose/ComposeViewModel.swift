@@ -1532,6 +1532,10 @@ final class ComposeViewModel: ObservableObject {
                 description: nil
             )
 
+            // A .gif suffix alone cannot tell a still image from an animation.
+            let animatedGIF = attachment.type == "image" && mimeType.lowercased() == "image/gif"
+                ? await ComposeMediaProcessor.shared.isAnimatedGIF(data) : false
+
             // Shared imports intentionally keep a successful in-flight response after cancellation.
             guard !(isPastedImage && Task.isCancelled), uploadGeneration == accountSwitchGeneration else {
                 return .stale
@@ -1562,6 +1566,7 @@ final class ComposeViewModel: ObservableObject {
                 sourceUploadData: nil,
                 sourceMimeType: nil
             )
+            uploaded.hasAnimatedGIFSource = animatedGIF
             uploaded.pasteDigest = existing.pasteDigest
             uploaded.sharedImportItemID = existing.sharedImportItemID
             uploaded.sharedImportAttachmentID = existing.sharedImportAttachmentID
@@ -2134,6 +2139,7 @@ struct MediaAttachment: Identifiable {
     var localSourceMimeType: String? = nil
     var originalVideoURL: URL? = nil
     var pasteDigest: Data? = nil
+    var hasAnimatedGIFSource = false
     var isVisual: Bool { type == "image" || type == "video" || type == "gifv" }
     var sharedImportItemID: String? = nil
     var sharedImportAttachmentID: String? = nil

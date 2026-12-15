@@ -62,14 +62,15 @@ struct ComposeMediaGridView: View {
         }
         VStack(spacing: 2) {
             ForEach(rows.indices, id: \.self) { rowIndex in
+                let row = rows[rowIndex]
                 HStack(spacing: 2) {
-                    ForEach(rows[rowIndex]) { mediaTile($0) }
+                    ForEach(row) { mediaTile($0) }
                     // Keep tiles the same width in a short last row.
-                    ForEach(0..<(columns - rows[rowIndex].count), id: \.self) { _ in
+                    ForEach(0..<(columns - row.count), id: \.self) { _ in
                         Color.clear
                     }
                 }
-                .frame(height: 120)
+                .frame(height: row.contains { $0.playbackKind != nil } ? 140 : 120)
             }
         }
     }
@@ -109,7 +110,8 @@ struct ComposeMediaGridView: View {
                 mediaTile(items[2])
             }
         }
-        .frame(height: 200)
+        // Keep the center playable between the top remove control and bottom ALT target.
+        .frame(height: items.dropFirst().contains { $0.playbackKind != nil } ? 282 : 200)
     }
     
     // MARK: - Four+ Item Layout
@@ -185,10 +187,24 @@ struct ComposeMediaPreview: Identifiable {
 }
 
 extension MediaAttachment {
+    enum PlaybackKind { case video, gif }
+
+    var playbackKind: PlaybackKind? {
+        guard previewAttachment != nil else { return nil }
+        switch type {
+        case "video": return .video
+        case "gifv": return .gif
+        case "image" where hasAnimatedGIFSource && ["", "gif"].contains(url.pathExtension.lowercased()): return .gif
+        default: return nil
+        }
+    }
+
     var thumbnailURL: URL? { previewURL ?? (type == "image" ? url : nil) }
 
     var previewAttachment: Status.Attachment? {
-        guard isVisual, uploadState.isUploaded, url.scheme != "temp" else { return nil }
+        guard isVisual, uploadState.isUploaded,
+              url.isFileURL || (["https", "http"].contains(url.scheme?.lowercased()) && url.host?.isEmpty == false)
+        else { return nil }
         return Status.Attachment(id: id, type: type, url: url, previewURL: previewURL, description: description)
     }
 }
@@ -203,6 +219,8 @@ private struct ComposeMediaTileView: View {
     let onRemove: () -> Void
     let onEditAlt: () -> Void
     let onRetry: () -> Void
+    @Environment(\.accessibilityPlayAnimatedImages) private var playAnimatedImages
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     
     @Environment(\.moroTheme) private var theme
     
@@ -256,11 +274,28 @@ private struct ComposeMediaTileView: View {
 
                 // Sibling controls stay above the bounded target, including ALT and removal.
                 if attachment.previewAttachment != nil {
+                    // Match ZoomableImageView's motion preferences for native animated images.
+                    let playback = attachment.type == "image" && (!playAnimatedImages || reduceMotion)
+                        ? nil : attachment.playbackKind
                     Button(action: onPreview) {
-                        Color.clear.contentShape(Rectangle())
+                        Color.clear
+                            .overlay {
+                                if playback != nil {
+                                    Image(systemName: "play.fill")
+                                        .font(.system(size: 21, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                        .offset(x: 1)
+                                        .frame(width: 46, height: 46)
+                                        .background(Color(white: 0.28), in: Circle())
+                                        .overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1))
+                                        .accessibilityHidden(true)
+                                        .allowsHitTesting(false)
+                                }
+                            }
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(MoroL10n.ComposeMedia.preview(position))
+                    .accessibilityLabel(previewLabel(playback))
                     .accessibilityValue(attachment.description ?? "")
                     .accessibilityIdentifier("compose.media.preview.\(attachment.id)")
                 }
@@ -285,6 +320,14 @@ private struct ComposeMediaTileView: View {
     
     // MARK: - Subviews
     
+    private func previewLabel(_ playback: MediaAttachment.PlaybackKind?) -> String {
+        switch playback {
+        case .video: MoroL10n.ComposeMedia.playVideo(position)
+        case .gif: MoroL10n.ComposeMedia.playGIF(position)
+        case nil: MoroL10n.ComposeMedia.preview(position)
+        }
+    }
+
     private var placeholderView: some View {
         Rectangle()
             .fill(theme.colors.surfaceSubtle)
