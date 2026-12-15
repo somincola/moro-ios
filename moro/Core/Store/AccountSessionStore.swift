@@ -331,6 +331,14 @@ final class AccountSessionStore {
         bootstrapStore.load()
     }
 
+    /// A notification may arrive before the first active account is restored.
+    static func containsSession(_ id: String, in defaults: UserDefaults) -> Bool {
+        struct Entry: Decodable { let id: String }
+        guard let data = defaults.data(forKey: Keys.sessions),
+              let entries = try? JSONDecoder().decode([Entry].self, from: data) else { return false }
+        return entries.contains { $0.id == id }
+    }
+
     private func loadSessions() -> [StoredAccountSession] {
         guard let data = userDefaults.data(forKey: Keys.sessions) else { return [] }
         return (try? decoder.decode([StoredAccountSession].self, from: data)) ?? []

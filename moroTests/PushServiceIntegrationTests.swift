@@ -44,6 +44,7 @@ struct PushServiceIntegrationTests {
         let removed = try #require(delivered.last)
         #expect(removed.title == "Moro" && removed.body.isEmpty)
         #expect(removed.userInfo["notification_id"] == nil)
+        #expect(removed.userInfo["x"] == nil)
         #expect(removed.badge == 3)
         #expect(defaults.dictionary(forKey: "notification_unread_counts_by_session_v1")?["a"] == nil)
     }

@@ -76,6 +76,22 @@ struct PushNotificationTests {
         #expect(store.activeSessionID == "a")
     }
 
+    @Test func coldLaunchNeverRecreatesAnExpiredSessionsBadge() async {
+        let (store, defaults, suite) = makeStore()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(Data(#"[]"#.utf8), forKey: "stored_account_sessions")
+        store.handleNotificationResponse(PushNotificationPayload(userInfo: ["x": "removed"]))
+        #expect(store.unreadCount(for: "removed") == 0)
+        #expect(!store.receiveRemoteNotification(PushNotificationPayload(userInfo: ["x": "removed"])))
+        defaults.set(Data(#"[{"id":"still-here"}]"#.utf8), forKey: "stored_account_sessions")
+        store.handleNotificationResponse(PushNotificationPayload(userInfo: ["x": "still-here", "notification_id": "4"]))
+        #expect(store.unreadCount(for: "still-here") == 1)
+        await store.activate(sessionID: "still-here", availableSessionIDs: ["still-here"], apiClient: MockMastodonAPI())
+        let previous = store.unreadCount(for: "still-here")
+        store.handleNotificationResponse(PushNotificationPayload(userInfo: [:]))
+        #expect(store.unreadCount(for: "still-here") == previous)
+    }
+
     @Test func coldLaunchRequestSurvivesActivationAndOldConsumption() async throws {
         let (store, defaults, suite) = makeStore()
         defer { defaults.removePersistentDomain(forName: suite) }

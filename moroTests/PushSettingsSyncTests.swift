@@ -71,6 +71,49 @@ struct PushSettingsSyncTests {
         #expect(PushSubscriptionCoordinator.Preferences(subscription: subscription(.standardDefaults, policy: nil)).policy == "all")
     }
 
+    @Test func nullFlagsAndUnknownMetadataDoNotPoisonSubscriptionRoundTrips() throws {
+        let raw = Data(#"{"alerts":{"mention":true,"admin.sign_up":null,"quote":true,"pending.reply":false,"mode":"all","meta":{"v":2},"future":null,"limits":[1]}}"#.utf8)
+        let value = try JSONDecoder().decode(PushSubscription.self, from: raw)
+        #expect(value.alerts.mention && !value.alerts.adminSignUp && !value.alerts.follow)
+        let encoded = try JSONEncoder().encode(value.alerts)
+        let flags = try JSONDecoder().decode([String: Bool].self, from: encoded)
+        #expect(flags["quote"] == true && flags["pending.reply"] == false)
+        #expect(flags["admin.sign_up"] == false && flags.count == 12)
+        #expect(try JSONDecoder().decode(PushSubscription.Alerts.self, from: encoded) == value.alerts)
+        for malformed in [#"{"mention":1}"#, #"{"admin.report":"false"}"#, #"{"follow_request":{}}"#] {
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode(PushSubscription.Alerts.self, from: Data(malformed.utf8))
+            }
+        }
+    }
+
+    @Test func subscriptionChallengeSurvivesTransportAndRejectsOnlyProvenScopeErrors() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PushSettingsURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let url = URL(string: "https://push-fixture.invalid")!
+        let state = AppState()
+        let client = MastodonClient(baseURL: url, session: session, authInterceptor: AuthInterceptor(tokenProvider: state))
+        for (variant, denied) in [("challenge", true), ("bare", true), ("mastodon", true), ("code", true),
+                                  ("pending", false), ("basic", false), ("description", false), ("similar", false)] {
+            let (defaults, suite) = makeDefaults()
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let store = PushSubscriptionCoordinator(userDefaults: defaults, retryDelays: [])
+            state.authToken = variant
+            var account = PushSubscriptionCoordinator.Session(id: "a", instance: url, token: variant,
+                client: client.sessionSnapshot(), pushScopeGranted: nil)
+            PushSettingsURLProtocol.clear()
+            for _ in 0..<2 { await store.synchronize([account], deviceToken: "01") }
+            #expect(store.missingPushScope.contains("a") == denied, "\(variant)")
+            #expect(PushSettingsURLProtocol.headers == ["Bearer \(variant)"])
+            state.authToken = "replacement"
+            account = .init(id: "a", instance: url, token: "replacement", client: client.sessionSnapshot(), pushScopeGranted: nil)
+            await store.synchronize([account], deviceToken: nil)
+            #expect(store.missingPushScope.isEmpty)
+        }
+    }
+
     @Test func preserveOpaqueAlertKeysOnTheWire() throws {
         let raw = Data(#"{"alerts":{"pending.reply":true,"quote":true,"pleroma:emoji_reaction":false}}"#.utf8)
         let value = try JSONDecoder().decode(PushSubscription.self, from: raw)
@@ -518,6 +561,29 @@ private final class PushSettingsURLProtocol: URLProtocol, @unchecked Sendable {
             }
         } else if let body = request.httpBody {
             Self.lock.withLock { Self.capturedBodies.append(body) }
+        }
+        let token = request.value(forHTTPHeaderField: "Authorization")
+        let denial: (String?, String)?
+        switch token {
+        case "Bearer challenge":
+            denial = (#"Bearer realm="Doorkeeper", error="insufficient_scope", scope="push""#, #"{"error":"Forbidden"}"#)
+        case "Bearer bare": denial = ("bearer error=insufficient_scope", "")
+        case "Bearer mastodon": denial = (nil, #"{"error":"This action is outside the authorized scopes"}"#)
+        case "Bearer code": denial = (nil, #"{"error":"insufficient_scope"}"#)
+        case "Bearer pending": denial = (nil, #"{"error":"Your account is pending approval"}"#)
+        case "Bearer basic": denial = ("Basic error=insufficient_scope", #"{"error":"Insufficient permissions"}"#)
+        case "Bearer description": denial = (#"Bearer error_description="denied, error=insufficient_scope""#, "")
+        case "Bearer similar": denial = ("Bearer error=insufficient_scope_extra", #"{"error":"Forbidden"}"#)
+        default: denial = nil
+        }
+        if let (challenge, body) = denial {
+            var headers = ["Content-Type": "application/json"]
+            headers["WWW-Authenticate"] = challenge
+            let response = HTTPURLResponse(url: request.url!, statusCode: 403, httpVersion: nil, headerFields: headers)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
             headerFields: ["Content-Type": "application/json"])!

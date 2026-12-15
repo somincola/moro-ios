@@ -40,6 +40,7 @@ final class NotificationService: UNNotificationServiceExtension {
         let delivery = PushNotificationDelivery(fallback: fallback) { [self] content in
             // Recheck at delivery too: the user may have logged out during an avatar download.
             guard let sessionID, let valid = storedIDs(), valid.contains(sessionID) else {
+                fallback.userInfo.removeValue(forKey: "x")
                 applyUnreadBadge(to: fallback)
                 contentHandler(fallback)
                 return

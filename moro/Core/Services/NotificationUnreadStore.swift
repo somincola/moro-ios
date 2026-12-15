@@ -161,10 +161,21 @@ final class NotificationUnreadStore: ObservableObject {
         receiveRemoteNotification(PushNotificationPayload(userInfo: userInfo))
     }
 
+    private func acceptsPush(for id: String) -> Bool {
+        availableIDs?.contains(id) ?? AccountSessionStore.containsSession(id, in: userDefaults)
+    }
+
+    private func badgeSession(for payload: PushNotificationPayload) -> String? {
+        // An empty, redacted fallback may open the inbox but belongs to no account.
+        if let id = payload.sessionID { return id }
+        return payload.notificationID != nil || payload.notificationType != nil || payload.statusURL != nil
+            ? activeSessionID : nil
+    }
+
     func receiveRemoteNotification(_ payload: PushNotificationPayload) -> Bool {
-        let sessionID = payload.sessionID ?? activeSessionID
+        let sessionID = badgeSession(for: payload)
         if let sessionID {
-            guard availableIDs?.contains(sessionID) != false else { return false }
+            guard acceptsPush(for: sessionID) else { return false }
             recordIncomingNotification(
                 sessionID: sessionID,
                 notificationID: payload.notificationID
@@ -183,7 +194,7 @@ final class NotificationUnreadStore: ObservableObject {
 
     func handleNotificationResponse(_ payload: PushNotificationPayload) {
         let sessionID = payload.sessionID ?? activeSessionID
-        if let sessionID {
+        if let sessionID = badgeSession(for: payload), acceptsPush(for: sessionID) {
             recordIncomingNotification(
                 sessionID: sessionID,
                 notificationID: payload.notificationID

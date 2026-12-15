@@ -1729,6 +1729,13 @@ struct MastodonClient: MastodonAPI {
         if statusCode == 429 {
             return .rateLimited(retryAfter: retryDelay(from: response))
         }
+        if statusCode == 403, let header = response.value(forHTTPHeaderField: "WWW-Authenticate"),
+           Self.hasScopeChallenge(header) {
+            var denial = parseServerError(from: data, httpCode: statusCode)
+                ?? MastodonServerError(error: "insufficient_scope", httpCode: statusCode)
+            denial.insufficientScopeChallenge = true
+            return .serverError(denial)
+        }
         if let serverError = parseServerError(from: data, httpCode: statusCode) {
             return .serverError(serverError)
         }
@@ -1736,6 +1743,13 @@ struct MastodonClient: MastodonAPI {
             return .authenticationRequired
         }
         return .http(statusCode: statusCode, data: data)
+    }
+
+    /// Match the Bearer error parameter, never a substring of a quoted realm or description.
+    private static func hasScopeChallenge(_ header: String) -> Bool {
+        let parameter = #"(?:[\w.-]+\s*=\s*(?:"(?:[^"\\]|\\.)*"|[^\s,"]+)\s*,\s*)"#
+        let pattern = #"^\s*(?i:Bearer)\s+"# + parameter + #"*(?i:error)\s*=\s*(?:"insufficient_scope"|insufficient_scope)\s*(?:,|$)"#
+        return header.range(of: pattern, options: .regularExpression) != nil
     }
 
     static func transportFailure(_ error: Error) -> APIError {

@@ -19,6 +19,14 @@ public struct MastodonServerError: Decodable, Error, Sendable {
     /// HTTP status code (set after decoding)
     public var httpCode: Int?
 
+    // A Bearer challenge can carry a precise denial even with a localized or empty body.
+    public var insufficientScopeChallenge = false
+
+    public var reportsInsufficientScope: Bool {
+        insufficientScopeChallenge || error == "insufficient_scope"
+            || error == "This action is outside the authorized scopes"
+    }
+
     enum CodingKeys: String, CodingKey {
         case error
         case serverDescription = "error_description"

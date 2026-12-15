@@ -32,7 +32,8 @@ struct PushSessionLifecycleTests {
         var authorizationStatus: UNAuthorizationStatus = .authorized
         @Published var deviceTokenHex: String? = "01"
         var tokens: AnyPublisher<String?, Never> { $deviceTokenHex.eraseToAnyPublisher() }
-        func refreshAuthorizationStatus() async {}
+        var refresh: (() async -> Void)?
+        func refreshAuthorizationStatus() async { await refresh?() }
         func requestAuthorizationAndRegister() async { Issue.record("unexpected prompt") }
         func registerForRemoteNotifications() {}
     }
@@ -87,6 +88,54 @@ struct PushSessionLifecycleTests {
             await store.synchronize([session("a", fresh, token: "new", scope: nil)], deviceToken: "01")
             #expect(store.missingPushScope.isEmpty && fresh.pushEndpoints.count == 1)
         }
+    }
+
+    @Test func earlyRefreshBindsDenialToTheCredentialThatStartedTheRequest() async {
+        for replace in [true, false] {
+            let registration = Registration()
+            registration.deviceTokenHex = nil
+            let (gate, release) = AsyncStream<Void>.makeStream()
+            registration.refresh = { for await _ in gate { break } }
+            defer { release.finish() }
+            let store = PushSubscriptionCoordinator(userDefaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                                    retryDelays: [], registration: registration)
+            let old = fixture(), new = fixture()
+            var current = session("a", old, scope: nil)
+            store.activate { [current] }
+            old.fetchPushSubscriptionHandler = {
+                if replace { current = session("a", new, token: "other", scope: nil) }
+                throw APIError.http(statusCode: 403, data: Data(#"{"error":"insufficient_scope"}"#.utf8))
+            }
+            await store.refreshSettings(apiClient: old, accountKey: "a")
+            #expect(store.missingPushScope.contains("a") == !replace)
+            old.fetchPushSubscriptionHandler = nil
+            await store.synchronize([current], deviceToken: "01")
+            #expect(store.missingPushScope.contains("a") == !replace)
+            #expect(new.pushEndpoints.count == (replace ? 1 : 0))
+        }
+    }
+
+    @Test func scopeDenialCancelsRejectedEditsWithoutReplayingOnReplacement() async throws {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let store = PushSubscriptionCoordinator(userDefaults: defaults, retryDelays: [])
+        let old = fixture(), fresh = fixture()
+        old.fetchPushSubscriptionHandler = { PushSubscription(alerts: .standardDefaults) }
+        old.updatePushSubscriptionHandler = { _, _ in
+            throw APIError.serverError(MastodonServerError(error: "insufficient_scope", httpCode: 403))
+        }
+        await store.synchronize([session("a", old, scope: nil)], deviceToken: nil)
+        store.edit(.policy, accountKey: "a", apiClient: old) { $0.source = .noone }
+        for _ in 0..<200 where store.savingSettings.contains("a") {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(store.missingPushScope == ["a"] && store.failedSettings.isEmpty)
+        #expect(defaults.data(forKey: "push_pending_settings_v1") == nil)
+        fresh.createPushSubscriptionHandler = { alerts, policy in
+            #expect(policy == "all")
+            return PushSubscription(alerts: alerts, policy: policy)
+        }
+        await store.synchronize([session("a", fresh, token: "new")], deviceToken: "01")
+        #expect(fresh.pushEndpoints.count == 1)
     }
 
     @Test func delayedTokenAndForegroundRecoverEveryEligibleAccount() async {

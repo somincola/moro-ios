@@ -192,6 +192,10 @@ final class PushSubscriptionCoordinator: ObservableObject {
         return result
     }
 
+    func hasPreferences(for key: String) -> Bool {
+        syncedSettings[key] != nil || pendingSettings[key] != nil
+    }
+
     func preferences(for key: String) -> Preferences {
         let base = base(for: key, remote: nil)
         return pendingSettings[key]?.merging(into: base) ?? base
@@ -215,35 +219,50 @@ final class PushSubscriptionCoordinator: ObservableObject {
 
     func refreshSettings(apiClient: MastodonAPI, accountKey key: String) async {
         guard !missingPushScope.contains(key), bindings[key] == nil, settingsTasks[key] == nil else { return }
+        let session = readSessions?().first { $0.id == key }
+        guard readSessions == nil || (session != nil && session?.identity == identities[key]) else { return }
+        let client = session?.client ?? apiClient
         if pendingSettings[key] != nil {
-            resumeSettings(apiClient: apiClient, sessionKey: key)
+            resumeSettings(apiClient: client, sessionKey: key)
             return
         }
         let version = revisions[key]
         let identity = identities[key]
         do {
-            let subscription = try await apiClient.fetchPushSubscription()
-            guard !Task.isCancelled, revisions[key] == version, identities[key] == identity,
+            let subscription = try await client.fetchPushSubscription()
+            guard !Task.isCancelled, revisions[key] == version, isCurrent(identity, for: key),
                   bindings[key] == nil else { return }
             recordSynced(base(for: key, remote: subscription), for: key)
         } catch {
-            if !Task.isCancelled, identities[key] == identity, revisions[key] == version {
+            if !Task.isCancelled, isCurrent(identity, for: key), revisions[key] == version {
                 noteDenial(error, key: key)
             }
         }
     }
 
+    private func isCurrent(_ identity: SHA256.Digest?, for key: String) -> Bool {
+        guard identities[key] == identity else { return false }
+        guard let readSessions else { return true }
+        return readSessions().contains { $0.id == key && $0.identity == identity }
+    }
+
     private func noteDenial(_ error: Error, key: String) {
         guard let apiError = error as? APIError, apiError.httpStatusCode == 403 else { return }
-        let reason: String?
+        let denial: MastodonServerError?
         switch apiError {
-        case .serverError(let server): reason = server.error
-        case .http(_, let data): reason = data.flatMap { try? JSONDecoder().decode(MastodonServerError.self, from: $0).error }
-        default: reason = nil
+        case .serverError(let server): denial = server
+        case .http(_, let data): denial = data.flatMap { try? JSONDecoder().decode(MastodonServerError.self, from: $0) }
+        default: denial = nil
         }
-        if reason == "insufficient_scope", let identity = identities[key] {
+        if denial?.reportsInsufficientScope == true, let identity = identities[key] {
             denied[key] = identity
             missingPushScope.insert(key)
+            failedSettings.remove(key)
+            // A rejected edit must not be replayed silently after reauthorization.
+            if pendingSettings.removeValue(forKey: key) != nil {
+                revisions[key, default: 0] &+= 1
+                persistPendingSettings()
+            }
         } else {
             // Moderation, unverified accounts and temporary instance restrictions also use 403.
             retryAfter[key] = Date().addingTimeInterval(300)
@@ -260,7 +279,10 @@ final class PushSubscriptionCoordinator: ObservableObject {
 
     func resumeSettings(apiClient: MastodonAPI, sessionKey: String?) {
         guard let key = sessionKey, bindings[key] == nil, !missingPushScope.contains(key), pendingSettings[key] != nil, settingsTasks[key] == nil else { return }
-        let client: MastodonAPI = (apiClient as? MastodonClient)?.sessionSnapshot() ?? apiClient
+        let identity = identities[key]
+        let session = readSessions?().first { $0.id == key }
+        guard readSessions == nil || (session != nil && session?.identity == identity) else { return }
+        let client: MastodonAPI = session?.client ?? (apiClient as? MastodonClient)?.sessionSnapshot() ?? apiClient
         let workID = UUID()
         settingsWorkIDs[key] = workID
         savingSettings.insert(key)
@@ -280,22 +302,26 @@ final class PushSubscriptionCoordinator: ObservableObject {
                 while self.bindings[key] == nil, self.pendingSettings[key] != nil {
                     let subscription = try await client.fetchPushSubscription()
                     try Task.checkCancellation()
-                    guard self.bindings[key] == nil, let edit = self.pendingSettings[key] else { return }
+                    guard self.isCurrent(identity, for: key), self.bindings[key] == nil,
+                          let edit = self.pendingSettings[key] else { return }
                     let version = self.revisions[key]
                     let value = edit.merging(into: self.base(for: key, remote: subscription))
                     let updated = try await client.updatePushSubscription(
                         alerts: value.applying(to: subscription.alerts), policy: value.policy)
                     try Task.checkCancellation()
+                    guard self.isCurrent(identity, for: key) else { return }
                     self.confirm(updated, fallback: value, version: version, key: key)
                 }
             } catch {
-                guard !Task.isCancelled, self.settingsWorkIDs[key] == workID, self.bindings[key] == nil else { return }
+                guard !Task.isCancelled, self.settingsWorkIDs[key] == workID, self.bindings[key] == nil,
+                      self.isCurrent(identity, for: key) else { return }
                 if Self.isMissingSubscription(error) {
                     self.ensuredTokens[key] = nil
                     if self.readSessions != nil { Task { await self.refreshBindings() } }
                     return
                 }
                 self.noteDenial(error, key: key)
+                guard !self.missingPushScope.contains(key) else { return }
                 self.failedSettings.insert(key)
                 AppLogger.error("[Push] settings sync failed")
                 AppFeedbackCenter.shared.showError(MoroL10n.NotificationSettings.pushSaveFailed)
@@ -352,7 +378,8 @@ final class PushSubscriptionCoordinator: ObservableObject {
     func activate(readSessions: @escaping () -> [Session]) {
         guard PushRegistrationCenter.isPushCapabilityEnabled else { return }
         self.readSessions = readSessions
-        missingPushScope = Set(readSessions().filter { $0.pushScopeGranted == false || denied[$0.id] == $0.identity }.map(\.id))
+        // Settings can issue a GET while the system permission prompt is still pending.
+        _ = reconcileCredentials(readSessions())
         if tokenCancellable == nil {
             tokenCancellable = registration.tokens
                 .removeDuplicates()
@@ -391,9 +418,7 @@ final class PushSubscriptionCoordinator: ObservableObject {
         await synchronize(readSessions?() ?? [], deviceToken: token)
     }
 
-    /// All sessions are scheduled before awaiting any one instance. A slow server cannot
-    /// delay another account. A newer token supersedes queued work for the same account.
-    func synchronize(_ sessions: [Session], deviceToken: String?) async {
+    private func reconcileCredentials(_ sessions: [Session]) -> [Session] {
         missingPushScope = Set(sessions.filter {
             $0.pushScopeGranted == false || denied[$0.id] == $0.identity
         }.map(\.id))
@@ -403,13 +428,22 @@ final class PushSubscriptionCoordinator: ObservableObject {
             invalidateBinding(for: key)
         }
 
-        var scheduled: [Task<Void, Never>] = []
         for session in eligible {
             let key = session.id
             if let identity = identities[key], identity != session.identity {
                 invalidateBinding(for: key)
             }
             identities[key] = session.identity
+        }
+        return eligible
+    }
+
+    /// All sessions are scheduled before awaiting any one instance. A slow server cannot
+    /// delay another account. A newer token supersedes queued work for the same account.
+    func synchronize(_ sessions: [Session], deviceToken: String?) async {
+        var scheduled: [Task<Void, Never>] = []
+        for session in reconcileCredentials(sessions) {
+            let key = session.id
             guard let deviceToken, !deviceToken.isEmpty else {
                 stopBinding(for: key)
                 continue
@@ -511,6 +545,10 @@ final class PushSubscriptionCoordinator: ObservableObject {
                     resumeSettings(apiClient: binding.session.client, sessionKey: key)
                 } catch {
                     guard bindings[key]?.generation == binding.generation else { break }
+                    guard isCurrent(binding.session.identity, for: key) else {
+                        bindings[key] = nil
+                        break
+                    }
                     noteDenial(error, key: key)
                     let transient = (error as? APIError)?.isRetryable ?? (error is URLError)
                     guard transient, let delay = retries.next() else {

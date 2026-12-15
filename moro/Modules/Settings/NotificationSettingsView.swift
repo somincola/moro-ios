@@ -33,6 +33,7 @@ private struct NotificationSettingsContentView: View {
     @StateObject private var pushRegistration = PushRegistrationCenter.shared
     @ObservedObject private var pushSync = PushSubscriptionCoordinator.shared
     @StateObject private var policyController: NotificationPolicyController
+    @State private var finishedInitialPushRead = false
 
     /// Live client for server intake rules.
     let apiClient: MastodonAPI?
@@ -70,6 +71,7 @@ private struct NotificationSettingsContentView: View {
         .task {
             if let pushClient, PushRegistrationCenter.isPushCapabilityEnabled {
                 await pushSync.refreshSettings(apiClient: pushClient, accountKey: accountKey)
+                finishedInitialPushRead = true
                 await pushRegistration.refreshAuthorizationStatus()
             }
             guard let apiClient else {
@@ -212,6 +214,11 @@ private struct NotificationSettingsContentView: View {
         }
     }
 
+    private var awaitingPreferences: Bool {
+        pushClient != nil && !finishedInitialPushRead && !pushSync.hasPreferences(for: accountKey)
+            && !pushSync.missingPushScope.contains(accountKey)
+    }
+
     @ViewBuilder
     private var pushPreferencesSection: some View {
         Section {
@@ -242,7 +249,8 @@ private struct NotificationSettingsContentView: View {
                         isOn: pushBinding(.followers, \.followers))
                         .accessibilityIdentifier("notificationSettings.push.followers")
                 }
-                .disabled(pushClient == nil || pushSync.missingPushScope.contains(accountKey))
+                .redacted(reason: awaitingPreferences ? .placeholder : [])
+                .disabled(pushClient == nil || awaitingPreferences || pushSync.missingPushScope.contains(accountKey))
 
                 NavigationLink(MoroL10n.PushLayout.settingsTitle) {
                     PushNotificationLayoutSettingsView()

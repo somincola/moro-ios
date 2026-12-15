@@ -35,10 +35,26 @@ public struct PushSubscription: Codable, Equatable, Sendable {
             case adminReport = "admin.report"
         }
 
+        private struct AlertKey: CodingKey {
+            let stringValue: String
+            var intValue: Int? { nil }
+            init(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { return nil }
+        }
+
         // Older servers omit alert types they do not implement. Never enable an
         // omitted switch when carrying this subscription across a token change.
         public init(from decoder: Decoder) throws {
-            let values = try [String: Bool](from: decoder)
+            let container = try decoder.container(keyedBy: AlertKey.self)
+            var values: [String: Bool] = [:]
+            for key in container.allKeys {
+                if CodingKeys(rawValue: key.stringValue) != nil {
+                    values[key.stringValue] = try container.decodeIfPresent(Bool.self, forKey: key)
+                } else {
+                    // Carry opaque boolean flags forward without interpreting unrelated metadata.
+                    values[key.stringValue] = try? container.decode(Bool.self, forKey: key)
+                }
+            }
             func flag(_ key: CodingKeys) -> Bool {
                 values[key.rawValue] ?? false
             }
