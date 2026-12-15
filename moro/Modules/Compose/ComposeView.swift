@@ -392,6 +392,12 @@ struct ComposeView: View {
             if isExpandedEditor && viewModel.isEditingSourceReady {
                 VStack(spacing: theme.spacing.s) {
                     if viewModel.isContentWarningActive { contentWarningSection }
+                    if !viewModel.mediaAttachments.isEmpty {
+                        Label(MoroL10n.Compose.chipMediaCount(viewModel.mediaAttachments.count), systemImage: "paperclip")
+                            .font(theme.typography.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("compose.expanded.mediaCount")
+                    }
                     textInputSection
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -742,14 +748,12 @@ struct ComposeView: View {
     }
 
     private func pasteImages(_ images: [ComposePastedImage]) {
-        let generation = viewModel.accountSwitchGeneration
-        mediaImportFeedback = nil
-        Task {
-            guard generation == viewModel.accountSwitchGeneration else { return }
-            let outcome = await viewModel.importPastedImages(images)
-            guard generation == viewModel.accountSwitchGeneration else { return }
-            showMediaImportFeedback(outcome)
+        guard !images.isEmpty else {
+            showMediaImportFeedback(.failed(.attachmentLimit))
+            return
         }
+        mediaImportFeedback = nil
+        viewModel.startPaste(images, completion: showMediaImportFeedback)
     }
 
     // MARK: - Media Attachments Section
@@ -1525,12 +1529,7 @@ struct ComposeView: View {
     private func publish() async {
         // Check if we need to ask before posting without alt text
         if AppSettings.shared.askBeforePostingWithoutAltText {
-            let hasMediaWithoutAltText = viewModel.mediaAttachments.contains { attachment in
-                (attachment.type == "image" || attachment.type == "video") && 
-                (attachment.description?.isEmpty ?? true)
-            }
-            
-            if hasMediaWithoutAltText {
+            if viewModel.hasMediaWithoutAltText {
                 destination = .missingAltTextConfirmation
                 return
             }
@@ -1955,10 +1954,22 @@ final class ComposeUIKitTextView: UITextView {
     override func paste(_ sender: Any?) {
         // Inspect representations only for a user-initiated paste. Never insert
         // an NSTextAttachment or replace the selection for a media-only paste.
-        if isEditable, let onPasteImages, UIPasteboard.general.hasImages {
-            let images = UIPasteboard.general.itemProviders.compactMap(ComposePastedImage.init)
-            if !images.isEmpty {
-                onPasteImages(images)
+        if isEditable, let onPasteImages {
+            let providers = UIPasteboard.general.itemProviders
+            let selected = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+            if !selected.isEmpty {
+                let limit = ComposeMediaSelectionPolicy.largestSupportedAttachmentCount
+                onPasteImages(selected.count <= limit ? selected.compactMap(ComposePastedImage.init) : [])
+                // A separate text item is intentional. Ignore URLs/text renditions of an image.
+                let textItems = IndexSet(providers.indices.filter {
+                    !providers[$0].hasItemConformingToTypeIdentifier(UTType.image.identifier)
+                        && providers[$0].hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+                })
+                if !textItems.isEmpty, let strings = UIPasteboard.general.values(
+                    forPasteboardType: UTType.utf8PlainText.identifier, inItemSet: textItems
+                ) as? [String], !strings.isEmpty {
+                    insertText(strings.joined(separator: "\n"))
+                }
                 return
             }
         }

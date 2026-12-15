@@ -14,6 +14,11 @@ struct ComposePublishingHarnessView: View {
                 coordinator.composeContext = ComposeContextWrapper(context: fixture.context, draft: fixture.draft)
             }
                 .accessibilityIdentifier("publishFixture.open")
+                .task {
+                    if fixture.scenario == "paste", !FileManager.default.fileExists(atPath: ProfileMediaFixture.videoURL.path) {
+                        try? await TimelineMediaFixture.makeVideo(at: ProfileMediaFixture.videoURL, secondsPerFrame: 2)
+                    }
+                }
             if let status = fixture.publishedStatus {
                 let counts = ComposePublishingFixtureProtocol.counts(for: fixture.client)
                 Text("Published posts: \(counts.posts); requests: \(counts.requests)")
@@ -97,7 +102,8 @@ private final class ComposePublishingFixtureState: ObservableObject {
                 }]
                 : ["com.compuserve.gif": ProfileMediaFixture.gifData()]
             let contents: [String: Any] = scenario == "paste-text" ? ["public.utf8-plain-text": "粘贴 text"] : item
-            UIPasteboard.general.setItems([contents], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(90)])
+            let items = scenario == "paste-reply-mixed" ? [contents, ["public.utf8-plain-text": "Mixed text"]] : [contents]
+            UIPasteboard.general.setItems(items, options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(90)])
         }
         model.visibility = .public
         draft = model.makeDraft(category: .manual)
@@ -167,8 +173,9 @@ final class ComposePublishingFixtureProtocol: URLProtocol, @unchecked Sendable {
             } else if url.path == "/api/v2/media" || url.path == "/api/v1/media" {
                 let gif = requestBody().range(of: Data("image/gif".utf8)) != nil
                 data = try JSONSerialization.data(withJSONObject: [
-                    "id": gif ? "fixture-gif" : "fixture-photo", "type": "image",
-                    "url": gif ? ProfileMediaFixture.avatarURL.absoluteString : ProfileMediaFixture.staticAvatarURL.absoluteString
+                    "id": gif ? "fixture-gif" : "fixture-photo", "type": gif ? "gifv" : "image",
+                    "url": gif ? ProfileMediaFixture.videoURL.absoluteString : ProfileMediaFixture.staticAvatarURL.absoluteString,
+                    "preview_url": ProfileMediaFixture.staticAvatarURL.absoluteString
                 ])
             } else if url.path == "/api/v1/statuses/refresh" {
                 data = try JSONSerialization.data(withJSONObject: DirectMessagesFixtureProtocol.root)

@@ -13,7 +13,7 @@ struct ComposeMediaGridView: View {
     let onEditAlt: (String) -> Void
     let onRetry: (String) -> Void
     var showsEditingControls = true
-    @State private var preview: Status.Attachment?
+    @State private var preview: ComposeMediaPreview?
     
     @Environment(\.moroTheme) private var theme
 
@@ -27,11 +27,10 @@ struct ComposeMediaGridView: View {
                 .contentShape(RoundedRectangle(cornerRadius: 12))
                 .clipped()
                 .fullScreenCover(item: $preview) { item in
-                    if item.type == "image" {
-                        let photos = attachments.compactMap(\.previewAttachment).filter { $0.type == "image" }
-                        ImagePreviewView(attachments: photos, initialIndex: photos.firstIndex { $0.id == item.id } ?? 0)
+                    if let index = item.photoIndex {
+                        ImagePreviewView(attachments: item.photos, initialIndex: index)
                     } else {
-                        RoutedVideoPreview(attachment: item)
+                        RoutedVideoPreview(attachment: item.target)
                     }
                 }
         }
@@ -160,7 +159,7 @@ struct ComposeMediaGridView: View {
             attachment: attachment,
             showsEditingControls: showsEditingControls,
             position: (attachments.firstIndex { $0.id == attachment.id } ?? 0) + 1,
-            onPreview: { preview = attachment.previewAttachment },
+            onPreview: { preview = ComposeMediaPreview(selected: attachment.id, in: attachments) },
             onRemove: { onRemove(attachment.id) },
             onEditAlt: { onEditAlt(attachment.id) },
             onRetry: { onRetry(attachment.id) }
@@ -169,9 +168,27 @@ struct ComposeMediaGridView: View {
     }
 }
 
+/// Freeze order and identity when opening. Earlier placeholders can still finish uploading.
+struct ComposeMediaPreview: Identifiable {
+    let target: Status.Attachment
+    let photos: [Status.Attachment]
+    let photoIndex: Int?
+    var id: String { target.id }
+
+    init?(selected: String, in attachments: [MediaAttachment]) {
+        let available = attachments.compactMap(\.previewAttachment)
+        guard let target = available.first(where: { $0.id == selected }) else { return nil }
+        self.target = target
+        photos = available.filter { $0.type == "image" }
+        photoIndex = photos.firstIndex { $0.id == selected }
+    }
+}
+
 extension MediaAttachment {
+    var thumbnailURL: URL? { previewURL ?? (type == "image" ? url : nil) }
+
     var previewAttachment: Status.Attachment? {
-        guard uploadState.isUploaded, url.scheme != "temp" else { return nil }
+        guard isVisual, uploadState.isUploaded, url.scheme != "temp" else { return nil }
         return Status.Attachment(id: id, type: type, url: url, previewURL: previewURL, description: description)
     }
 }
@@ -197,14 +214,14 @@ private struct ComposeMediaTileView: View {
                 // Disabling hit-testing here prevents tall photos from stealing taps from
                 // the text editor directly above the media grid.
                 Group {
-                    if attachment.type == "video", let previewImage = attachment.previewImage {
+                    if attachment.type == "video" || attachment.type == "gifv", let previewImage = attachment.previewImage {
                         Image(uiImage: previewImage)
                             .resizable()
                             .scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height)
                             .clipped()
-                    } else if case .uploaded = attachment.uploadState, attachment.url.scheme != "temp" {
-                        CachedAsyncImage(url: attachment.previewURL ?? attachment.url) { image in
+                    } else if attachment.previewAttachment != nil, let url = attachment.thumbnailURL {
+                        CachedAsyncImage(url: url) { image in
                             image
                                 .resizable()
                                 .scaledToFill()
@@ -238,7 +255,7 @@ private struct ComposeMediaTileView: View {
                 .accessibilityHidden(true)
 
                 // Sibling controls stay above the bounded target, including ALT and removal.
-                if showsEditingControls, attachment.previewAttachment != nil {
+                if attachment.previewAttachment != nil {
                     Button(action: onPreview) {
                         Color.clear.contentShape(Rectangle())
                     }
@@ -380,9 +397,11 @@ private struct ComposeMediaTileView: View {
                         Capsule()
                             .fill(.black.opacity(0.6))
                     )
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(8)
+                .padding(.horizontal, 6)
                 .accessibilityIdentifier("compose.media.alt.\(attachment.id)")
                 
                 Spacer()

@@ -41,6 +41,7 @@ nonisolated enum ComposeMediaSelectionPolicy {
         return value
     }
 
+    // Mastodon's post validation uses audio_or_video?, distinct from video_or_gifv?.
     static func isVideo(_ mediaType: String) -> Bool { mediaType == "video" || mediaType == "audio" }
 
     /// Mastodon accepts at most one video per post, and never together with other media.
@@ -180,6 +181,7 @@ final class ComposeViewModel: ObservableObject {
     @Published var maxMediaAttachments = ComposeMediaSelectionPolicy.maximumAttachmentCount
     var hasLoadedInstanceLimits = false
     var imageLimits: InstanceConfiguration.MediaAttachments?
+    @Published var pasteTasks: [UUID: (task: Task<Void, Never>, images: [ComposePastedImage])] = [:]
     var pendingPasteIDs = Set<String>()
 
     /// Largest video upload this instance accepts; bigger ones are re-encoded first.
@@ -196,6 +198,12 @@ final class ComposeViewModel: ObservableObject {
         // A video is always the post's only attachment.
         if hasVideoAttachment { return 0 }
         return ComposeMediaSelectionPolicy.remainingSlots(existingCount: mediaAttachments.count, limit: maxMediaAttachments)
+    }
+
+    var hasMediaWithoutAltText: Bool {
+        mediaAttachments.contains {
+            $0.isVisual && ($0.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        }
     }
 
     var hasVideoAttachment: Bool {
@@ -415,6 +423,11 @@ final class ComposeViewModel: ObservableObject {
     func cancelTransientAccountTasks() {
         // Providers still decoding belong to the previous editor/account. Already
         // attached media follows the normal explicit account-switch reupload flow.
+        for batch in pasteTasks.values {
+            batch.task.cancel()
+            for image in batch.images { image.cancel() }
+        }
+        pasteTasks.removeAll()
         for id in pendingPasteIDs where mediaAttachment(id: id)?.hasLocalReuploadSource == false {
             cancelPhotoImportReservation(id: id)
         }
@@ -1154,6 +1167,9 @@ final class ComposeViewModel: ObservableObject {
             return .cancelled
         }
 
+        if attachment.pasteDigest != nil, !acceptsPastedImage(uploadData, mimeType: uploadMimeType) {
+            return .failed(.imageNotAccepted)
+        }
         updateMediaUploadState(id: attachment.id, state: .uploading(progress: 0.0))
         switch await uploadTemporaryAttachment(
             tempID: attachment.id,
@@ -1499,7 +1515,8 @@ final class ComposeViewModel: ObservableObject {
         client: MastodonAPI? = nil,
         generation: UUID? = nil
     ) async -> MediaUploadResult {
-        if mediaAttachment(id: tempID)?.pasteDigest != nil, !acceptsPastedImage(data, mimeType: mimeType) {
+        let isPastedImage = mediaAttachment(id: tempID)?.pasteDigest != nil
+        if isPastedImage, !acceptsPastedImage(data, mimeType: mimeType) {
             updateMediaUploadState(id: tempID, state: .failed(error: nil))
             accountSwitchMediaFeedback = .imageNotAccepted
             return .failed
@@ -1514,7 +1531,8 @@ final class ComposeViewModel: ObservableObject {
                 description: nil
             )
 
-            guard uploadGeneration == accountSwitchGeneration else {
+            // Shared imports intentionally keep a successful in-flight response after cancellation.
+            guard !(isPastedImage && Task.isCancelled), uploadGeneration == accountSwitchGeneration else {
                 return .stale
             }
 
@@ -1593,7 +1611,7 @@ final class ComposeViewModel: ObservableObject {
             )
         }
 
-        guard !hasUploadingMedia, !hasPendingUploadMedia else {
+        guard pasteTasks.isEmpty, !hasUploadingMedia, !hasPendingUploadMedia else {
             throw ComposeError.mediaUploading
         }
 
@@ -1667,7 +1685,7 @@ final class ComposeViewModel: ObservableObject {
             
             // Media inherits the content warning's sensitivity: a CW post with media must
             // mark the media sensitive so other clients blur it behind the warning.
-            let hasVisualMedia = mediaAttachments.contains { $0.type == "image" || $0.type == "video" }
+            let hasVisualMedia = mediaAttachments.contains(where: \.isVisual)
             let isSensitive = Self.resolveMediaSensitivity(
                 hasVisualMedia: hasVisualMedia,
                 contentWarningActive: isContentWarningActive,
@@ -1813,7 +1831,7 @@ final class ComposeViewModel: ObservableObject {
             return .mediaLimitExceeded
         }
 
-        if hasUploadingMedia {
+        if !pasteTasks.isEmpty || hasUploadingMedia {
             return .mediaUploading
         }
 
@@ -2115,6 +2133,7 @@ struct MediaAttachment: Identifiable {
     var localSourceMimeType: String? = nil
     var originalVideoURL: URL? = nil
     var pasteDigest: Data? = nil
+    var isVisual: Bool { type == "image" || type == "video" || type == "gifv" }
     var sharedImportItemID: String? = nil
     var sharedImportAttachmentID: String? = nil
 

@@ -1,5 +1,7 @@
 import Testing
 import UIKit
+import ImageIO
+import os
 import UniformTypeIdentifiers
 @testable import moro
 
@@ -12,6 +14,85 @@ struct ComposePastedImageTests {
             return nil
         }
         return provider
+    }
+
+    @Test func allProvidersStartAtPasteBeforeWaitingForInstanceOrUploads() async throws {
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let gif = ProfileMediaFixture.gifData()
+        let images = try (0..<3).map { _ in
+            let item = NSItemProvider()
+            item.registerDataRepresentation(for: .gif, visibility: .all) { finish in
+                reads.withLock { $0 += 1 }
+                finish(gif, nil)
+                return nil
+            }
+            return try #require(ComposePastedImage(item))
+        }
+        for _ in 0..<100 where reads.withLock({ $0 }) != 3 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(reads.withLock { $0 } == 3)
+        for image in images { #expect(try await image.data() == gif) }
+        #expect(reads.withLock { $0 } == 3)
+    }
+
+    @Test func pasteValidatesTheLoadedLimitBeforeReservingAnySlot() async throws {
+        for limit in [2, 8] {
+            let api = MockMastodonAPI()
+            api.fetchInstanceV2Handler = {
+                MastodonInstanceV2(domain: "fixture.invalid", title: "Fixture", description: nil,
+                    thumbnail: nil, contact: nil, registrations: nil, rules: nil, languages: nil,
+                    configuration: InstanceConfiguration(statuses: .init(maxCharacters: 500, maxMediaAttachments: limit)))
+            }
+            var uploads = 0
+            api.uploadMediaHandler = { _, _, _ in
+                uploads += 1
+                return .init(id: String(uploads), type: "image", url: URL(string: "https://fixture.invalid/img")!)
+            }
+            let model = ComposeViewModel(context: .newPost, apiClient: api)
+            let images = try (1...(limit == 2 ? 4 : 5)).map { number in
+                let png = UIGraphicsImageRenderer(size: CGSize(width: 24 + number, height: 40)).pngData { _ in }
+                return try #require(ComposePastedImage(provider(png, type: .png)))
+            }
+            let result = await model.importPastedImages(images)
+            #expect(result == (limit == 2 ? .failed(.attachmentLimit) : .uploaded))
+            #expect(model.mediaAttachments.map(\.id) == (limit == 2 ? [] : ["1","2","3","4","5"]))
+            #expect(uploads == (limit == 2 ? 0 : 5))
+            model.cleanupMediaStaging()
+        }
+    }
+
+    @Test func transparentPNGAndAlternativeRasterSurvivePaste() async throws {
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24)).pngData { _ in }
+        let item = provider(Data([0]), type: .svg)
+        item.registerDataRepresentation(for: .png, visibility: .all) { finish in finish(png, nil); return nil }
+        let image = try #require(ComposePastedImage(item))
+        #expect(image.typeIdentifier == UTType.png.identifier)
+        let prepared = try await ComposeMediaProcessor.shared.preparePaste(png)
+        #expect(prepared.media.uploadMimeType == "image/png")
+        #expect(prepared.media.uploadData == png)
+        // Mastodon main and 4.2 use audio_or_video? (audio? || video?), not video_or_gifv?.
+        #expect(!ComposeMediaSelectionPolicy.breaksVideoRule(existingTypes: ["image"], addingTypes: ["gifv"]))
+        #expect(!ComposeMediaSelectionPolicy.breaksVideoRule(existingTypes: ["gifv"], addingTypes: ["gifv"]))
+        #expect(ComposeMediaSelectionPolicy.breaksVideoRule(existingTypes: ["gifv"], addingTypes: ["video"]))
+    }
+
+    @Test func animatedPNGPreservesEveryFrame() async throws {
+        let bytes = NSMutableData()
+        let output = try #require(CGImageDestinationCreateWithData(bytes, UTType.png.identifier as CFString, 2, nil))
+        for color in [UIColor.red, .blue] {
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24)).image { context in
+                color.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 24, height: 24))
+            }
+            CGImageDestinationAddImage(output, try #require(image.cgImage), [
+                kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGDelayTime: 0.2]
+            ] as CFDictionary)
+        }
+        try #require(CGImageDestinationFinalize(output))
+        let source = try #require(CGImageSourceCreateWithData(bytes, nil))
+        #expect(CGImageSourceGetCount(source) == 2)
+        let prepared = try await ComposeMediaProcessor.shared.preparePaste(bytes as Data)
+        #expect(prepared.media.uploadData == bytes as Data)
+        #expect(prepared.media.uploadMimeType == "image/png")
     }
 
     @Test func oneItemPrefersOriginalGIFAndDoesNotChangeReplyText() async throws {
@@ -39,10 +120,80 @@ struct ComposePastedImageTests {
         #expect(model.content == "开头 👋 end")
         #expect(uploads == 1)
         #expect(model.mediaAttachments.first?.previewAttachment?.type == "gifv")
+        #expect(model.remainingMediaAttachmentSlots == 3)
+        #expect(model.hasMediaWithoutAltText)
+        #expect(model.updateMediaAltText(id: "server", altText: "Animation"))
+        #expect(!model.hasMediaWithoutAltText)
         #expect(model.removeMedia(id: "server"))
         #expect(await model.importPastedImages([image]) == .uploaded)
         #expect(uploads == 2)
+        model.isContentWarningActive = true
+        model.contentWarning = "CW"
+        api.publishStatusResultHandler = { _, _, ids, _, cw, sensitive, _, _, _, _ in
+            #expect(ids == ["server"] && cw == "CW" && sensitive == true)
+            return .posted(ThreadReadingFixtures.status("animated"))
+        }
+        _ = try await model.publish()
         model.cleanupMediaStaging()
+    }
+
+    @Test func gifvWithPhotoSendsBothIDsAndSensitiveFlagAndFreezesPreviewOrder() async throws {
+        let api = MockMastodonAPI()
+        let model = ComposeViewModel(context: .newPost, apiClient: api, feedCoordinator: FeedCoordinator())
+        model.hasLoadedInstanceLimits = true
+        model.content = "two pictures"
+        model.isContentWarningActive = true
+        model.contentWarning = "spoiler"
+        api.uploadMediaHandler = { _, mime, _ in
+            let gif = mime == "image/gif"
+            return .init(id: gif ? "gif" : "photo", type: gif ? "gifv" : "image",
+                         url: URL(string: gif ? "https://fixture.invalid/a.mp4" : "https://fixture.invalid/a.png")!)
+        }
+        let gif = try #require(ComposePastedImage(provider(ProfileMediaFixture.gifData())))
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 20)).pngData { _ in }
+        let photo = try #require(ComposePastedImage(provider(png, type: .png)))
+        #expect(await model.importPastedImages([gif, photo]) == .uploaded)
+        let animated = try #require(model.mediaAttachments.first)
+        #expect(animated.thumbnailURL == nil && animated.previewImage != nil)
+        let preview = try #require(ComposeMediaPreview(selected: "photo", in: model.mediaAttachments))
+        #expect(preview.photos.map(\.id) == ["photo"] && preview.photoIndex == 0)
+        let movie = try #require(ComposeMediaPreview(selected: "gif", in: model.mediaAttachments))
+        #expect(movie.target.type == "gifv" && movie.photoIndex == nil)
+        var other = animated
+        for type in ["audio", "unknown"] {
+            other.type = type
+            #expect(other.previewAttachment == nil)
+        }
+        api.publishStatusResultHandler = { _, _, ids, _, cw, sensitive, _, _, _, _ in
+            #expect(ids == ["gif", "photo"])
+            #expect(cw == "spoiler" && sensitive == true)
+            return .posted(ThreadReadingFixtures.status("mixed"))
+        }
+        _ = try await model.publish()
+        #expect(preview.target.id == "photo")
+        model.cleanupMediaStaging()
+    }
+
+    @Test func closingWhileReadingCancelsTasksAndRemovesReservations() async throws {
+        let api = MockMastodonAPI()
+        api.uploadMediaHandler = { _, _, _ in Issue.record("closed editor uploaded"); throw CancellationError() }
+        let model = ComposeViewModel(context: .newPost, apiClient: api)
+        model.hasLoadedInstanceLimits = true
+        let item = NSItemProvider()
+        let gif = ProfileMediaFixture.gifData()
+        item.registerDataRepresentation(for: .gif, visibility: .all) { finish in
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.25) { finish(gif, nil) }
+            return Progress(totalUnitCount: 1)
+        }
+        let image = try #require(ComposePastedImage(item))
+        model.startPaste([image]) { _ in Issue.record("feedback after close") }
+        for _ in 0..<50 where model.pendingPasteIDs.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(!model.pendingPasteIDs.isEmpty && model.publishBlocker == .mediaUploading)
+        model.cleanupMediaStaging()
+        try await Task.sleep(for: .milliseconds(350))
+        #expect(model.pasteTasks.isEmpty && model.pendingPasteIDs.isEmpty)
+        await #expect(throws: CancellationError.self) { try await image.data() }
+        #expect(model.mediaAttachments.isEmpty && model.mediaUploadStates.isEmpty)
     }
 
     @Test func limitsAndFailedDecodingReleaseReservations() async throws {
@@ -69,7 +220,9 @@ struct ComposePastedImageTests {
     }
 
     @Test func screenshotUsesExistingProcessingRetryAndPreview() async throws {
-        let png = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 80)).pngData { context in
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = true
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 80), format: format).pngData { context in
             UIColor.blue.setFill()
             context.fill(CGRect(x: 0, y: 0, width: 40, height: 80))
         }
@@ -86,6 +239,10 @@ struct ComposePastedImageTests {
             #expect(!data.isEmpty && mime == "image/jpeg")
             return .init(id: "server", type: "image", url: URL(string: "https://fixture.invalid/a.jpg")!)
         }
+        model.imageLimits = .init(imageSizeLimit: 1)
+        #expect(await model.retryMediaUpload(attachmentID: failed.id) == .failed(.imageNotAccepted))
+        #expect(model.accountSwitchMediaFeedback == nil)
+        model.imageLimits = nil
         #expect(await model.retryMediaUpload(attachmentID: failed.id) == .uploaded)
         #expect(model.updateMediaAltText(id: "server", altText: "Screen"))
         #expect(model.mediaAttachments.first?.previewAttachment?.description == "Screen")

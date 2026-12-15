@@ -24,6 +24,24 @@ final class ComposeMediaPasteUITests: XCTestCase {
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'compose.media.preview.'")).firstMatch.exists)
     }
 
+    func testSeparateTextAndImagePasteKeepsBothItems() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["UITEST_PUBLISHING", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment = ["UITEST_USE_FULL_APP": "1", "UITEST_PUBLISH_SCENARIO": "paste-reply-mixed"]
+        app.launch(isolatedFor: self)
+        defer { app.terminate() }
+        let open = app.buttons["publishFixture.open"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        let editor = app.textViews["compose.textInput"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        editor.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).doubleTap()
+        tryPasteFromMenu(app)
+        XCTAssertTrue(app.buttons["compose.media.preview.fixture-photo"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue((editor.value as? String ?? "").contains("Mixed text"))
+    }
+
     private func tryPasteFromMenu(_ app: XCUIApplication) {
         let paste = app.menuItems["Paste"].firstMatch
         XCTAssertTrue(paste.waitForExistence(timeout: 4), app.debugDescription)
@@ -64,8 +82,16 @@ final class ComposeMediaPasteUITests: XCTestCase {
         XCTAssertEqual(editor.value as? String, updated)
         for _ in 0..<3 where !tile.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(tile.isHittable)
+        let alt = app.buttons["compose.media.alt.\(id)"]
+        XCTAssertTrue(alt.exists)
+        XCTAssertGreaterThanOrEqual(alt.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(alt.frame.height, 44)
+        let grid = XCTAttachment(screenshot: app.screenshot())
+        grid.name = "compose-grid-\(id)"
+        grid.lifetime = .keepAlways
+        add(grid)
         tile.tap()
-        let close = app.buttons["imagePreview.close"]
+        let close = app.buttons[reply ? "imagePreview.close" : "videoPreview.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "compose-preview-\(id)"
