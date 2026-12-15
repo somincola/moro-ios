@@ -3,6 +3,7 @@ import XCTest
 @MainActor
 final class ComposeMediaPasteUITests: XCTestCase {
     func testNewPostPastesGIFAndReturnsFromPreview() { exercisePaste(reply: false) }
+    func testHardwareKeyboardPasteGIFAndReturnsFromPreview() { exercisePaste(reply: false, keyboardShortcut: true) }
     func testReplyPastesScreenshotAndReturnsFromPreview() { exercisePaste(reply: true) }
 
     func testTextPasteReplacesSelectionAndLeavesInsertionPointAfterText() {
@@ -39,7 +40,7 @@ final class ComposeMediaPasteUITests: XCTestCase {
         editor.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).doubleTap()
         tryPasteFromMenu(app)
         XCTAssertTrue(app.buttons["compose.media.preview.fixture-photo"].waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue((editor.value as? String ?? "").contains("Mixed text"))
+        XCTAssertTrue((editor.value as? String ?? "").contains("Mixed text\n另一个文本"))
     }
 
     private func tryPasteFromMenu(_ app: XCUIApplication) {
@@ -48,7 +49,19 @@ final class ComposeMediaPasteUITests: XCTestCase {
         paste.tap()
     }
 
-    private func exercisePaste(reply: Bool) {
+    private func revealTile(_ tile: XCUIElement, in app: XCUIApplication) {
+        let keyboard = app.keyboards.firstMatch
+        let scroll = app.scrollViews["compose.contentScroll"].firstMatch
+        XCTAssertTrue(scroll.exists)
+        for _ in 0..<3 where tile.frame.maxY > scroll.frame.maxY - 3 {
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86))
+            start.press(forDuration: 0.05, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
+        }
+        XCTAssertTrue(tile.isHittable)
+        if keyboard.exists { XCTAssertLessThan(tile.frame.midY, keyboard.frame.minY - 44) }
+    }
+
+    private func exercisePaste(reply: Bool, keyboardShortcut: Bool = false) {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["UITEST_PUBLISHING", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -64,7 +77,7 @@ final class ComposeMediaPasteUITests: XCTestCase {
         editor.tap()
         editor.typeText("A")
         let original = editor.value as! String
-        if reply {
+        if !keyboardShortcut {
             // Paste from the selection menu. Attaching a screenshot must leave
             // the selected first word intact for the next character to replace.
             editor.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).doubleTap()
@@ -77,13 +90,12 @@ final class ComposeMediaPasteUITests: XCTestCase {
         XCTAssertTrue(tile.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertEqual(editor.value as? String, original)
         editor.typeText("B")
-        let updated = reply ? original.replacingOccurrences(of: "Hello", with: "B")
+        let updated = !keyboardShortcut ? original.replacingOccurrences(of: "Hello", with: "B")
                             : original.replacingOccurrences(of: "A", with: "AB")
         XCTAssertEqual(editor.value as? String, updated)
-        for _ in 0..<3 where !tile.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(tile.isHittable)
+        revealTile(tile, in: app)
         let alt = app.buttons["compose.media.alt.\(id)"]
-        XCTAssertTrue(alt.exists)
+        XCTAssertTrue(alt.isHittable, app.debugDescription)
         XCTAssertGreaterThanOrEqual(alt.frame.width, 44)
         XCTAssertGreaterThanOrEqual(alt.frame.height, 44)
         let grid = XCTAttachment(screenshot: app.screenshot())

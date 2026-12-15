@@ -52,6 +52,26 @@ actor ComposeMediaProcessor {
         }
     }
 
+    /// Retry from the original static image to avoid losing alpha or compounding resampling.
+    func constrainedPNG(_ data: Data, maximumBytes: Int?) throws -> PreparedMedia? {
+        var size = maximumUploadPixelSize
+        while size >= 64 {
+            try Task.checkCancellation()
+            let encoded: (Data, CGFloat)? = autoreleasepool {
+                guard let image = downsampledImage(from: data, maximumPixelSize: size),
+                      let bytes = image.pngData() else { return nil }
+                return (bytes, max(image.size.width, image.size.height))
+            }
+            guard let (bytes, edge) = encoded else { throw ProcessingError.invalidImage }
+            if let maximumBytes, maximumBytes > 0, bytes.count > maximumBytes {
+                size = min(size, edge) * 0.75
+                continue
+            }
+            return try prepareImportedData(bytes, mimeType: "image/png", mediaType: "image")
+        }
+        return nil
+    }
+
     func prepareCameraImage(_ image: UIImage) throws -> PreparedMedia {
         try autoreleasepool {
             try Task.checkCancellation()

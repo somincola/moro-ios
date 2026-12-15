@@ -34,6 +34,41 @@ struct ComposePastedImageTests {
         #expect(reads.withLock { $0 } == 3)
     }
 
+    @Test func fileRepresentationRemainsAvailableUntilTheBatchIsConsumed() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).gif")
+        let bytes = ProfileMediaFixture.gifData()
+        try bytes.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let item = NSItemProvider()
+        item.registerFileRepresentation(forTypeIdentifier: UTType.gif.identifier,
+                                        fileOptions: [], visibility: .all) { finish in
+            finish(url, true, nil)
+            return nil
+        }
+        let image = try #require(ComposePastedImage(item))
+        #expect(try await image.data() == bytes)
+        image.cancel()
+        await #expect(throws: CancellationError.self) { try await image.data() }
+    }
+
+    @Test func closingBeforeLimitsResolveDiscardsTheBatchWithoutFeedback() async throws {
+        let api = MockMastodonAPI()
+        var started = false
+        api.fetchInstanceV2Handler = {
+            started = true
+            try await Task.sleep(for: .milliseconds(150))
+            throw URLError(.notConnectedToInternet)
+        }
+        api.uploadMediaHandler = { _, _, _ in Issue.record("closed editor uploaded"); throw CancellationError() }
+        let model = ComposeViewModel(context: .newPost, apiClient: api)
+        model.startPaste(providers: [provider(ProfileMediaFixture.gifData())]) { _ in Issue.record("late feedback") }
+        for _ in 0..<100 where !started { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(started && !model.pasteTasks.isEmpty && model.mediaAttachments.isEmpty)
+        model.cleanupMediaStaging()
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(model.pasteTasks.isEmpty && model.pendingPasteIDs.isEmpty && model.mediaAttachments.isEmpty)
+    }
+
     @Test func pasteValidatesTheLoadedLimitBeforeReservingAnySlot() async throws {
         for limit in [2, 8] {
             let api = MockMastodonAPI()
@@ -58,6 +93,82 @@ struct ComposePastedImageTests {
             #expect(uploads == (limit == 2 ? 0 : 5))
             model.cleanupMediaStaging()
         }
+    }
+
+    @Test func knownConflictsRejectBeforeAnyProviderRead() async throws {
+        let model = ComposeViewModel(context: .newPost, apiClient: MockMastodonAPI())
+        model.hasLoadedInstanceLimits = true
+        model.maxMediaAttachments = 2
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let item = NSItemProvider()
+        item.registerDataRepresentation(for: .png, visibility: .all) { finish in
+            reads.withLock { $0 += 1 }
+            finish(nil, URLError(.badServerResponse))
+            return nil
+        }
+        var results = [ComposeViewModel.MediaImportOutcome]()
+        model.startPaste(providers: [item, item, item]) { results.append($0) }
+        model.isPollActive = true
+        model.startPaste(providers: [item]) { results.append($0) }
+        model.isPollActive = false
+        let id = try #require(model.reserveMediaImports(types: ["video"]).first)
+        model.startPaste(providers: [item]) { results.append($0) }
+        #expect(results == [.failed(.attachmentLimit), .failed(.pollConflict), .failed(.videoMustBeAlone)])
+        #expect(model.pasteTasks.isEmpty && model.removeMedia(id: id))
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(reads.withLock { $0 } == 0)
+        model.cleanupMediaStaging()
+    }
+
+    @Test func rejectedAlphaFormatsAndOversizedPNGsBecomeSmallerTransparentPNGs() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let bitmap = UIGraphicsImageRenderer(size: CGSize(width: 1400, height: 800), format: format).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 700, height: 800))
+        }
+        let raw = NSMutableData()
+        let output = try #require(CGImageDestinationCreateWithData(raw, UTType.tiff.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(output, try #require(bitmap.cgImage), nil)
+        try #require(CGImageDestinationFinalize(output))
+        let png = try #require(bitmap.pngData())
+        for (type, bytes, limit) in [(UTType.tiff, raw as Data, 2_000_000), (.png, png, png.count / 2)] {
+            let api = MockMastodonAPI()
+            let model = ComposeViewModel(context: .newPost, apiClient: api)
+            defer { model.cleanupMediaStaging() }
+            model.hasLoadedInstanceLimits = true
+            model.imageLimits = .init(imageSizeLimit: limit, supportedMimeTypes: ["image/png", "image/jpeg"])
+            var uploaded: Data?
+            api.uploadMediaHandler = { data, mime, _ in
+                #expect(mime == "image/png" && data.count <= limit)
+                uploaded = data
+                return .init(id: "ok", type: "image", url: URL(string: "https://fixture.invalid/a.png")!)
+            }
+            let image = try #require(ComposePastedImage(provider(bytes, type: type)))
+            #expect(await model.importPastedImages([image]) == .uploaded)
+            if let uploaded {
+                let cg = try #require(UIImage(data: uploaded)?.cgImage)
+                if type == .png { #expect(cg.width < 1400) }
+                let alpha = try #require(CGContext(data: nil, width: 2, height: 1, bitsPerComponent: 8,
+                    bytesPerRow: 2, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue))
+                alpha.interpolationQuality = .none
+                alpha.draw(cg, in: CGRect(x: 0, y: 0, width: 2, height: 1))
+                let pixels = try #require(alpha.data?.assumingMemoryBound(to: UInt8.self))
+                #expect(pixels[0] == 255 && pixels[1] == 0)
+            }
+            #expect(uploaded != nil)
+        }
+    }
+
+    @Test func unsupportedTransparencyMustNeverFlattenIntoJPEG() async throws {
+        let model = ComposeViewModel(context: .newPost, apiClient: MockMastodonAPI())
+        model.hasLoadedInstanceLimits = true
+        model.imageLimits = .init(supportedMimeTypes: ["image/jpeg"])
+        let bytes = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16)).pngData { _ in }
+        let image = try #require(ComposePastedImage(provider(bytes, type: .png)))
+        #expect(await model.importPastedImages([image]) == .failed(.imageNotAccepted))
+        #expect(model.mediaAttachments.isEmpty)
     }
 
     @Test func transparentPNGAndAlternativeRasterSurvivePaste() async throws {

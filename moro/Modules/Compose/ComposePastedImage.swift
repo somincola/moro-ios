@@ -8,9 +8,19 @@ import UniformTypeIdentifiers
 private nonisolated final class PasteFile: Sendable {
     let url: URL
 
-    init(_ data: Data) throws {
+    init(copying source: URL) throws {
         url = FileManager.default.temporaryDirectory.appendingPathComponent("moro-paste-\(UUID())")
-        try data.write(to: url, options: [.atomic, .completeFileProtection])
+        let manager = FileManager.default
+        guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw ComposeMediaProcessor.ProcessingError.invalidImage
+        }
+        do {
+            try manager.copyItem(at: source, to: url)
+            try manager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+        } catch {
+            try? manager.removeItem(at: url)
+            throw error
+        }
     }
 
     deinit { try? FileManager.default.removeItem(at: url) }
@@ -32,10 +42,11 @@ final class ComposePastedImage {
 
         // Begin inside UITextView.paste(_:), never in a later task or after a network wait.
         let (stream, continuation) = AsyncThrowingStream<PasteFile, Error>.makeStream()
-        progress = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, error in
+        // NSItemProvider owns its file URL only until the completion handler returns.
+        progress = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
             do {
-                guard let data else { throw error ?? ComposeMediaProcessor.ProcessingError.invalidImage }
-                continuation.yield(try PasteFile(data))
+                guard let url else { throw error ?? ComposeMediaProcessor.ProcessingError.invalidImage }
+                continuation.yield(try PasteFile(copying: url))
                 continuation.finish()
             } catch {
                 continuation.finish(throwing: error)
@@ -76,7 +87,7 @@ final class ComposePastedImage {
 }
 
 extension ComposeMediaProcessor {
-    func preparePaste(_ data: Data) throws -> (media: PreparedMedia, digest: Data) {
+    func preparePaste(_ data: Data, limits: InstanceConfiguration.MediaAttachments? = nil) throws -> (media: PreparedMedia, digest: Data) {
         try Task.checkCancellation()
         let digest = Data(SHA256.hash(data: data))
         // Inspect the bytes. Providers can advertise a generic image even for a GIF.
@@ -86,9 +97,17 @@ extension ComposeMediaProcessor {
             throw ProcessingError.invalidImage
         }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-        let preserve = type == .gif || CGImageSourceGetCount(source) > 1
-            || properties?[kCGImagePropertyHasAlpha] as? Bool == true
-        if preserve, let mime = type.preferredMIMEType, mime.hasPrefix("image/") {
+        let animated = type == .gif || CGImageSourceGetCount(source) > 1
+        let transparent = properties?[kCGImagePropertyHasAlpha] as? Bool == true
+        if animated || transparent {
+            guard let mime = type.preferredMIMEType, mime.hasPrefix("image/") else {
+                throw ProcessingError.invalidImage
+            }
+            if !animated, let limits, !limits.accepts(data.count, mimeType: mime),
+               limits.accepts(0, mimeType: "image/png"),
+               let png = try constrainedPNG(data, maximumBytes: limits.imageSizeLimit) {
+                return (png, digest)
+            }
             let media = try prepareImportedData(data, mimeType: mime, mediaType: "image")
             guard media.previewImage != nil else { throw ProcessingError.invalidImage }
             return (media, digest)
@@ -97,13 +116,36 @@ extension ComposeMediaProcessor {
     }
 }
 
+private extension InstanceConfiguration.MediaAttachments {
+    nonisolated func accepts(_ bytes: Int, mimeType: String) -> Bool {
+        if let limit = imageSizeLimit, limit > 0, bytes > limit { return false }
+        guard let types = supportedMimeTypes, !types.isEmpty else { return true }
+        return types.contains { $0.lowercased() == mimeType || $0.lowercased() == "image/*" }
+    }
+}
+
 extension ComposeViewModel {
     func acceptsPastedImage(_ data: Data, mimeType: String) -> Bool {
-        if let limit = imageLimits?.imageSizeLimit, limit > 0, data.count > limit { return false }
-        if let types = imageLimits?.supportedMimeTypes, !types.isEmpty {
-            return types.contains { $0.lowercased() == mimeType || $0 == "image/*" }
+        imageLimits?.accepts(data.count, mimeType: mimeType) ?? true
+    }
+
+    func startPaste(providers: [NSItemProvider], completion: @escaping (MediaImportOutcome) -> Void) {
+        guard !providers.isEmpty, !isPublishing, !hasPublished, isEditingSourceReady else {
+            completion(.cancelled)
+            return
         }
-        return true
+        guard !isPollActive else { completion(.failed(.pollConflict)); return }
+        guard !hasVideoAttachment else { completion(.failed(.videoMustBeAlone)); return }
+        let active = pasteTasks.values.reduce(0) { $0 + $1.images.count }
+        let awaitingSlots = max(0, active - pendingPasteIDs.count)
+        guard active + providers.count <= ComposeMediaSelectionPolicy.largestSupportedAttachmentCount,
+              !hasLoadedInstanceLimits || providers.count + awaitingSlots <= remainingMediaAttachmentSlots else {
+            completion(.failed(.attachmentLimit))
+            return
+        }
+        let images = providers.compactMap(ComposePastedImage.init)
+        guard images.count == providers.count else { completion(.failed(.imageProcessing)); return }
+        startPaste(images, completion: completion)
     }
 
     func startPaste(_ images: [ComposePastedImage], completion: @escaping (MediaImportOutcome) -> Void) {
@@ -150,7 +192,7 @@ extension ComposeViewModel {
             do {
                 let data = try await image.data()
                 guard pendingPasteIDs.contains(id), mediaAttachment(id: id) != nil else { continue }
-                let (media, digest) = try await ComposeMediaProcessor.shared.preparePaste(data)
+                let (media, digest) = try await ComposeMediaProcessor.shared.preparePaste(data, limits: imageLimits)
                 try Task.checkCancellation()
                 guard generation == accountSwitchGeneration, pendingPasteIDs.contains(id),
                       let index = mediaAttachments.firstIndex(where: { $0.id == id }) else { continue }

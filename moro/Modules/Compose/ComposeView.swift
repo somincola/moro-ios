@@ -259,7 +259,7 @@ struct ComposeView: View {
                 .modifier(
                     ComposeNavigationChromeModifier(
                         navigationTitle: navigationTitle,
-                        hasDraftableContent: viewModel.hasDraftableContent,
+                        hasDraftableContent: viewModel.hasDraftableContent || !viewModel.pasteTasks.isEmpty,
                         isEditingSourceReady: viewModel.isEditingSourceReady,
                         isPublishingOrClosing: isPublishingOrClosing,
                         canPublish: viewModel.canPublish,
@@ -747,13 +747,9 @@ struct ComposeView: View {
         }
     }
 
-    private func pasteImages(_ images: [ComposePastedImage]) {
-        guard !images.isEmpty else {
-            showMediaImportFeedback(.failed(.attachmentLimit))
-            return
-        }
+    private func pasteImages(_ providers: [NSItemProvider]) {
         mediaImportFeedback = nil
-        viewModel.startPaste(images, completion: showMediaImportFeedback)
+        viewModel.startPaste(providers: providers, completion: showMediaImportFeedback)
     }
 
     // MARK: - Media Attachments Section
@@ -1715,7 +1711,7 @@ private struct ComposeTextViewRepresentable: UIViewRepresentable {
     let textColor: UIColor
     let placeholder: String
     let placeholderColor: UIColor
-    let onPasteImages: ([ComposePastedImage]) -> Void
+    let onPasteImages: ([NSItemProvider]) -> Void
 
     func makeUIView(context: Context) -> ComposeUIKitTextView {
         let textView = ComposeUIKitTextView(emojiLayout: ComposeEmojiLayoutManager())
@@ -1942,7 +1938,7 @@ final class ComposeUIKitTextView: UITextView {
     // Avoid synthesized isolated teardown on the iOS 26.0–26.2 concurrency runtime.
     nonisolated deinit {}
 
-    var onPasteImages: (([ComposePastedImage]) -> Void)?
+    var onPasteImages: (([NSItemProvider]) -> Void)?
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if action == #selector(paste(_:)), isEditable, onPasteImages != nil, UIPasteboard.general.hasImages {
@@ -1958,18 +1954,26 @@ final class ComposeUIKitTextView: UITextView {
             let providers = UIPasteboard.general.itemProviders
             let selected = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
             if !selected.isEmpty {
-                let limit = ComposeMediaSelectionPolicy.largestSupportedAttachmentCount
-                onPasteImages(selected.count <= limit ? selected.compactMap(ComposePastedImage.init) : [])
+                onPasteImages(selected)
                 // A separate text item is intentional. Ignore URLs/text renditions of an image.
                 let textItems = IndexSet(providers.indices.filter {
                     !providers[$0].hasItemConformingToTypeIdentifier(UTType.image.identifier)
                         && providers[$0].hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
                 })
-                if !textItems.isEmpty, let strings = UIPasteboard.general.values(
-                    forPasteboardType: UTType.utf8PlainText.identifier, inItemSet: textItems
-                ) as? [String], !strings.isEmpty {
-                    insertText(strings.joined(separator: "\n"))
+                let strings = textItems.compactMap { index -> String? in
+                    for type in providers[index].registeredContentTypes(conformingTo: .plainText) {
+                        let item = UIPasteboard.general.values(
+                            forPasteboardType: type.identifier, inItemSet: IndexSet(integer: index))?.first
+                        if let text = item as? String { return text }
+                        if let bytes = item as? Data {
+                            let encoding: String.Encoding = type == .utf16ExternalPlainText || type == .utf16PlainText
+                                ? .utf16 : .utf8
+                            if let text = String(data: bytes, encoding: encoding) { return text }
+                        }
+                    }
+                    return nil
                 }
+                if !strings.isEmpty { insertText(strings.joined(separator: "\n")) }
                 return
             }
         }
