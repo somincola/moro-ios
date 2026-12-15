@@ -189,6 +189,9 @@ struct ProfileTabScrollPosition: ViewModifier {
     ) {
         _pendingScrollTarget = State(initialValue: initialOffset > 0 ? initialOffset : nil)
         _offset = State(initialValue: initialOffset)
+        // A newly visited tab may start pinned without ever receiving a drag.
+        _pinnedDepth = State(initialValue: pinThreshold > 0 && initialOffset >= pinThreshold
+            ? initialOffset - pinThreshold : nil)
         self.isActive = isActive
         self.currentScrollOffset = currentScrollOffset
         self.currentPlacement = currentPlacement
@@ -210,17 +213,22 @@ struct ProfileTabScrollPosition: ViewModifier {
         pendingScrollTarget = nil
         pendingScrollAttempts = 0
         offset = actual
-        if pinThreshold > 0, actual >= pinThreshold - ProfileStickyTabLogic.pinTolerance {
-            pinnedDepth = max(0, actual - pinThreshold)
-        } else if userScrolling {
-            pinnedDepth = nil
-        }
+        // The native offset may be temporarily clamped while the new header
+        // and viewport arrive separately. Only the reader can change the
+        // desired depth. Always report the actual position to the chrome.
+        if userScrolling { rememberReadingDepth(at: actual) }
         reportOffset(actual)
+    }
+
+    private func rememberReadingDepth(at actual: CGFloat) {
+        pinnedDepth = pinThreshold > 0 && actual >= pinThreshold - ProfileStickyTabLogic.pinTolerance
+            ? max(0, actual - pinThreshold) : nil
     }
 
     func body(content: Content) -> some View {
         content.scrollPosition($position)
             .modifier(PostEmojiScrollPlayback(isActive: isActive) { old, new in
+                if isActive, userScrolling, new == .idle { rememberReadingDepth(at: measuredOffset) }
                 userScrolling = new == .interacting || new == .decelerating
                 if isActive, new == .interacting, pendingScrollTarget != nil { settle(measuredOffset) }
                 phaseChanged(old, new)
@@ -237,7 +245,7 @@ struct ProfileTabScrollPosition: ViewModifier {
                 if !userScrolling, pendingScrollTarget == nil, old.viewport > 0,
                    old.viewport != geometry.viewport, pinThreshold > 0,
                    old.offset >= pinThreshold - 0.5, geometry.offset < pinThreshold - 1 {
-                    restore(old.offset)
+                    restore(pinnedDepth.map { pinThreshold + $0 } ?? old.offset)
                 }
                 if let goal = pendingScrollTarget, !userScrolling {
                     let target = ProfileStickyTabLogic.reachableTarget(goal, maximum: geometry.reachableOffset, pin: pinThreshold)
@@ -272,7 +280,7 @@ struct ProfileTabScrollPosition: ViewModifier {
                     return
                 }
                 let target = ProfileStickyTabLogic.activatedTabOffset(
-                    savedOffset: offset,
+                    savedOffset: pinnedDepth.map { pinThreshold + $0 } ?? offset,
                     currentScrollOffset: currentScrollOffset,
                     currentPlacement: currentPlacement,
                     pinThreshold: pinThreshold

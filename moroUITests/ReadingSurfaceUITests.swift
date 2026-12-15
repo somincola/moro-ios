@@ -165,6 +165,11 @@ final class ReadingSurfaceUITests: XCTestCase {
             XCTAssertLessThan(button.frame.height, 80)
         }
         checkPinned("profile-german-ax5-tabs")
+        let posts = [100, 99, 98].map { app.staticTexts["timeline.status.\($0)"].firstMatch }
+        guard let marker = posts.first(where: { $0.exists && $0.isHittable && $0.frame.midY > tabs[0].frame.maxY }) else {
+            return XCTFail("No visible post to verify after rotation")
+        }
+        let originalY = marker.frame.minY
         tabs[1].tap()
         XCTAssertTrue(tabs[1].wait(for: \.isSelected, toEqual: true, timeout: 5))
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -176,6 +181,12 @@ final class ReadingSurfaceUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         XCTAssertLessThan(app.frame.width, app.frame.height)
         checkPinned("profile-german-ax5-return")
+        let restored = NSPredicate { _, _ in
+            marker.exists && marker.isHittable && abs(marker.frame.minY - originalY) < 8
+        }
+        let result = XCTWaiter.wait(for: [expectation(for: restored, evaluatedWith: app)], timeout: 5)
+        attach(app, "profile-german-ax5-depth")
+        XCTAssertEqual(result, .completed, "\(marker.identifier) expected y=\(originalY), got \(marker.frame.minY)")
     }
 
     func testEditProfileFitsAndOpensAtAccessibilityXXXL() {
