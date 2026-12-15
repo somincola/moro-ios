@@ -69,6 +69,25 @@ struct PushSessionLifecycleTests {
         #expect(rebound == "followed")
     }
 
+    @Test func rotationRespectsNewerServerRestrictionsOverCachedDefaults() async {
+        let store = coordinator()
+        let api = fixture()
+        let account = session("a", api)
+        await store.synchronize([account], deviceToken: "01")
+        let restricted = PushSubscription.Alerts(follow: true, followRequest: false)
+        api.fetchPushSubscriptionHandler = { PushSubscription(alerts: restricted, policy: "none") }
+        var created: PushSubscription?
+        api.createPushSubscriptionHandler = { alerts, policy in
+            let result = PushSubscription(alerts: alerts, policy: policy)
+            created = result
+            return result
+        }
+        await store.synchronize([account], deviceToken: "02")
+        #expect(created?.alerts == restricted)
+        #expect(created?.policy == "none")
+        #expect(store.savingSettings.isEmpty)
+    }
+
     @Test func unchangedUUIDAndDeviceStillRecheckNewCredentials() async {
         let store = coordinator()
         let old = fixture(), new = fixture()

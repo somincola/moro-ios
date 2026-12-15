@@ -356,23 +356,30 @@ final class PushSubscriptionCoordinator: ObservableObject {
             existing = nil
         }
         guard bindings[key]?.generation == binding.generation else { return }
+        // A fresh GET may reflect a more restrictive choice made on another client.
+        // A cached choice is a fallback for a missing subscription or omitted policy.
+        let serverChoice = existing.map { subscription in
+            var preference = Preferences(subscription: subscription)
+            if subscription.policy == nil, let saved = confirmedBeforeFetch {
+                preference.policy = saved.policy
+            }
+            return preference
+        }
         if let existing, existing.endpoint == expectedEndpoint {
-            if pendingSettings[key] == nil, syncedSettings[key] == confirmedBeforeFetch {
-                var preference = Preferences(subscription: existing)
-                // Some servers omit policy on GET. Do not replace a known restriction with "all".
-                if existing.policy == nil, let saved = confirmedBeforeFetch {
-                    preference.policy = saved.policy
-                }
-                recordSynced(preference, for: key)
+            if pendingSettings[key] == nil, syncedSettings[key] == confirmedBeforeFetch, let serverChoice {
+                recordSynced(serverChoice, for: key)
                 if existing.policy == "following" {
-                    saveSettings(preference, apiClient: apiClient, accountKey: key)
+                    saveSettings(serverChoice, apiClient: apiClient, accountKey: key)
                 }
             }
             resumeSettings(apiClient: apiClient, sessionKey: key)
             return
         }
 
-        let preferences = pendingSettings[key] ?? syncedSettings[key] ?? existing.map(Preferences.init(subscription:))
+        let confirmedBeforePost = syncedSettings[key]
+        let preferences = pendingSettings[key]
+            ?? (confirmedBeforePost == confirmedBeforeFetch ? serverChoice : nil)
+            ?? confirmedBeforePost
         let base = existing?.alerts ?? .standardDefaults
         let created = try await apiClient.createPushSubscription(
             endpoint: expectedEndpoint,
@@ -383,7 +390,8 @@ final class PushSubscriptionCoordinator: ObservableObject {
         )
         guard bindings[key]?.generation == binding.generation else { return }
         // Settings may have changed during the POST. Only reapply a newer choice.
-        if let latest = pendingSettings[key] ?? syncedSettings[key], latest != preferences {
+        let changedDuringPost = syncedSettings[key] == confirmedBeforePost ? nil : syncedSettings[key]
+        if let latest = pendingSettings[key] ?? changedDuringPost, latest != preferences {
             saveSettings(latest, apiClient: apiClient, accountKey: key)
         } else {
             recordSynced(preferences ?? Preferences(subscription: created), for: key)
