@@ -115,7 +115,7 @@ final class NotificationSnapshotStore {
                       self?.isCurrent(session) == true else { continue }
                 var changed = false
                 for index in snapshot.notifications.indices where snapshot.notifications[index].referencesAnyPost(in: [id]) {
-                    snapshot.notifications[index].status = nil
+                    snapshot.notifications[index].removeStatus()
                     changed = true
                 }
                 if changed { await disk.save(snapshot, sessionID: session.id, scope: scope.rawValue) }

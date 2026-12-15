@@ -162,7 +162,7 @@ struct NotificationDisplayItem: Identifiable {
             return "\(notification.type)-group-\(serverGroupKey)-\(Int(dayBucket))"
         }
 
-        guard let statusID = notification.status?.id else { return nil }
+        guard let statusID = notification.status?.id ?? notification.removedStatusID else { return nil }
         return "\(notification.type)-\(statusID)-\(Int(dayBucket))"
     }
 }

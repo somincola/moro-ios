@@ -62,6 +62,7 @@ struct NotificationInteractionUpdate {
     let count: Int
 
     init(_ status: Status, action: NotificationPostAction) {
+        let status = status.displayStatus
         id = status.id
         self.action = action
         value = action == .boost ? status.reblogged : status.favourited

@@ -424,6 +424,14 @@ struct NotificationItem: Identifiable, Codable {
     let createdAt: Date
     let account: Account
     var status: Status?
+    /// Local grouping only. A deleted post must not remain an actionable status or server group.
+    private(set) var removedStatusID: String?
+
+    mutating func removeStatus() {
+        removedStatusID = status?.id ?? removedStatusID
+        status = nil
+    }
+
     let fallback: NotificationFallback?
     let collection: NotificationCollectionSummary?
     let report: ReportResponse?
@@ -473,6 +481,7 @@ struct NotificationItem: Identifiable, Codable {
         case createdAt = "created_at"
         case account
         case status
+        case removedStatusID = "moro_removed_status_id"
         case fallback
         case collection
         case report

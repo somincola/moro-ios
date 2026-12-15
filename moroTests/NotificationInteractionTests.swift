@@ -38,6 +38,72 @@ struct NotificationInteractionTests {
         #expect(NotificationPostAction.boost.isAvailable(for: post(visibility: "unlisted")))
     }
 
+    private func legacyLikes(on post: Status) -> [NotificationItem] {
+        let date = Date()
+        return [ThreadReadingFixtures.author, ThreadReadingFixtures.other].enumerated().map { index, actor in
+            NotificationItem(id: String(900 - index), type: "favourite", createdAt: date, account: actor, status: post)
+        }
+    }
+
+    @Test func coldFeedCommitsUpdateBothScopesBeforeInboxExistsAndKeepLegacyIdentity() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = NotificationSnapshotStore(directory: directory)
+        let bus = FeedCoordinator(sessionID: "a", notificationSnapshots: disk)
+        let a = disk.session(for: "a"), b = disk.session(for: "b"), original = post()
+        let likes = legacyLikes(on: original)
+        let originalGroup = try #require(NotificationDisplayItem.consolidate(likes).first)
+        let snapshot = NotificationSnapshotStore.Snapshot(notifications: likes, newestID: "900",
+            olderCursor: "899", hasMore: true, relationships: [:], savedAt: .now)
+        for owner in [a, b] {
+            for scope in MastodonNotificationScope.allCases { disk.save(snapshot, for: owner, scope: scope) }
+        }
+        let confirmed = original.updating(favouritesCount: 3, favourited: true)
+        let mutation = NotificationInteractionUpdate(confirmed, action: .favourite)
+        bus.publishUpdate(.post(confirmed), transient: true, interaction: mutation)
+        let transient = await disk.load(for: a, scope: .everything)
+        #expect(transient?.notifications.first?.status?.favourited == false)
+        bus.publishUpdate(.post(confirmed), interaction: mutation)
+        for scope in MastodonNotificationScope.allCases {
+            let saved = await disk.load(for: a, scope: scope)
+            #expect(saved?.notifications.first?.status?.favourited == true)
+            #expect(saved?.olderCursor == "899")
+        }
+        bus.publishUpdate(.deletedPost(original.id))
+        let feed = NotificationFeedStore(apiClient: MockMastodonAPI(), sessionID: "a", snapshotStore: disk,
+                                         feedCoordinator: bus, isOffline: { true })
+        let model = feed.model(for: .everything)
+        _ = await model.activate()
+        #expect(model.notifications.count == 1)
+        let row = try #require(model.notifications.first)
+        #expect(row.id == originalGroup.id && row.actorCount == 2 && row.status == nil)
+        #expect(row.serverGroupKey == nil && row.sourceNotificationIDs == originalGroup.sourceNotificationIDs)
+        for scope in MastodonNotificationScope.allCases {
+            let other = await disk.load(for: b, scope: scope)
+            #expect(other?.notifications.first?.status?.favourited == false)
+            let saved = await disk.load(for: a, scope: scope)
+            #expect(saved?.notifications.count == 2 && saved?.notifications.first?.status == nil)
+        }
+    }
+
+    @Test func deletingALegacyGroupPreservesTheSingleVisibleRow() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = NotificationSnapshotStore(directory: directory)
+        let api = MockMastodonAPI(), bus = FeedCoordinator(sessionID: "a")
+        let original = post(), likes = legacyLikes(on: original)
+        api.fetchNotificationsHandler = { _, _, _, _ in likes }
+        let feed = NotificationFeedStore(apiClient: api, sessionID: "a", snapshotStore: disk, feedCoordinator: bus)
+        let model = feed.model(for: .everything)
+        _ = await model.loadInitial()
+        let before = try #require(model.notifications.first)
+        #expect(model.notifications.count == 1 && before.actorCount == 2)
+        bus.publishUpdate(.deletedPost(original.id))
+        #expect(model.notifications.count == 1 && model.notifications.first?.id == before.id)
+        #expect(model.notifications.first?.status == nil && model.notifications.first?.actorCount == 2)
+        await disk.flushPendingWrites()
+    }
+
     @Test func oneMutationUpdatesBothScopesAndDiskWithoutMovingNotificationBoundaries() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

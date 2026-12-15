@@ -95,25 +95,27 @@ final class NotificationFeedStore: ObservableObject {
         return true
     }
 
-    private func commit(_ update: NotificationInteractionUpdate) {
+    private func commit(_ update: NotificationInteractionUpdate, persist: Bool = true) {
         guard !deleted.contains(update.id) else { return }
         revision += 1
         settled[update.id, default: [:]][update.action] = (revision, update)
         for model in models.values { model.applyInteraction(update, settled: true) }
-        if let snapshotSession { snapshotStore.applyInteraction(update, for: snapshotSession) }
+        if persist, let snapshotSession { snapshotStore.applyInteraction(update, for: snapshotSession) }
     }
 
     private func incorporate(_ event: UpdatedElement) {
+        // The app coordinator also persists when no inbox has been created yet.
+        let persist = coordinator.notificationSnapshots !== snapshotStore
         switch event {
         case .interaction(let update):
-            commit(update)
+            commit(update, persist: persist)
         case .deletedPost(let id):
             deleted.insert(id)
             settled[id] = nil
             pendingUpdates[id] = nil
             if pendingBoost?.effectiveStatusTarget?.id == id { pendingBoost = nil }
             for model in models.values { model.restoreConfirmedDisplay() }
-            if let snapshotSession { snapshotStore.erasePost(id, for: snapshotSession) }
+            if persist, let snapshotSession { snapshotStore.erasePost(id, for: snapshotSession) }
         default: break
         }
     }
@@ -123,7 +125,7 @@ final class NotificationFeedStore: ObservableObject {
     fileprivate func reconcile(_ items: inout [NotificationItem], since version: Int) {
         if !deleted.isEmpty {
             for index in items.indices where items[index].referencesAnyPost(in: deleted) {
-                items[index].status = nil
+                items[index].removeStatus()
             }
         }
         for index in items.indices {

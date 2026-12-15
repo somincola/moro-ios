@@ -33,18 +33,24 @@ final class FeedCoordinator: ObservableObject {
     let topicChanges = PassthroughSubject<(scope: String, name: String, following: Bool), Never>()
     
     /// Shared singleton instance
-    static let shared = FeedCoordinator()
+    static let shared = FeedCoordinator(notificationSnapshots: .shared)
     
     // Persistence consumers must not see optimistic frames or rollback snapshots.
     let committedPosts = PassthroughSubject<(session: String, event: UpdatedElement), Never>()
     private let session: () -> String
     var currentSession: String { session() }
 
-    init(sessionID: String? = nil) {
+    let notificationSnapshots: NotificationSnapshotStore?
+
+    init(sessionID: String? = nil, notificationSnapshots: NotificationSnapshotStore? = nil) {
+        self.notificationSnapshots = notificationSnapshots
         session = { sessionID ?? RelationshipStore.shared.activeScope }
     }
 
-    init(session: @escaping () -> String) { self.session = session }
+    init(session: @escaping () -> String) {
+        self.session = session
+        self.notificationSnapshots = nil
+    }
 
     /// Retained screens belong to the account they were created for. A new
     /// subscriber must not replay a previous account's last whole-post event.
@@ -64,12 +70,19 @@ final class FeedCoordinator: ObservableObject {
             // A delta is meaningful only for live readers of the same session.
             mostRecentUpdate = nil
         }
-        guard !transient else { return }
+        guard !transient, session == currentSession else { return }
         switch update {
         case .post:
             // A vote, edit or bookmark snapshot is not confirmation of either button.
-            if let interaction { committedPosts.send((session, .interaction(interaction))) }
-        case .deletedPost:
+            guard let interaction else { return }
+            if !session.isEmpty, let notificationSnapshots {
+                notificationSnapshots.applyInteraction(interaction, for: notificationSnapshots.session(for: session))
+            }
+            committedPosts.send((session, .interaction(interaction)))
+        case .deletedPost(let id):
+            if !session.isEmpty, let notificationSnapshots {
+                notificationSnapshots.erasePost(id, for: notificationSnapshots.session(for: session))
+            }
             committedPosts.send((session, update))
         default: break
         }
