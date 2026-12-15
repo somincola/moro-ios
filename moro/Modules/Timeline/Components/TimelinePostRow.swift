@@ -33,6 +33,7 @@ struct TimelineThreadContext: Equatable {
 struct TimelinePostRow: View {
     let status: Status
     let threadContext: TimelineThreadContext
+    var followedTags: [String] = []
     var translationAPIClient: MastodonAPI? = nil
     var accountCache: AccountCache? = nil
     var actions: PostActions = .empty
@@ -45,6 +46,7 @@ struct TimelinePostRow: View {
             translationAPIClient: translationAPIClient,
             actions: actions,
             allowsTimelineAvatarAnimation: true,
+            followedTags: followedTags,
             accountCache: accountCache
         )
         .modifier(ThreadSplitRowHighlight(statusID: status.displayStatus.id))

@@ -178,6 +178,7 @@ extension TimelineHomeView {
 
         switch result {
         case .success(let insertedCount, let replacedTimeline):
+            if timelineType == .home { topicRefreshRevision &+= 1 }
             if let detectionSnapshot {
                 detectionManager.resolve(detectionSnapshot)
             }
@@ -370,6 +371,9 @@ extension TimelineHomeView {
                 TimelinePostRow(
                     status: status,
                     threadContext: context,
+                    followedTags: timelineType == .home
+                        ? viewModel.homeTopics?.tags(for: status, currentAccountID: viewModel.currentAccountID) ?? []
+                        : [],
                     translationAPIClient: apiClient,
                     accountCache: viewModel.accountCache,
                     actions: rowActions

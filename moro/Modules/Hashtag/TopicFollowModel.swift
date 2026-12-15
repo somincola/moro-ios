@@ -11,6 +11,7 @@ final class TopicFollowModel: ObservableObject {
     @Published private(set) var error: Error?
     private let apiClient: MastodonAPI
     private let name: String
+    private let scope = RelationshipStore.shared.activeScope
 
     init(apiClient: MastodonAPI, name: String) {
         self.apiClient = apiClient
@@ -40,6 +41,7 @@ final class TopicFollowModel: ObservableObject {
             try Task.checkCancellation()
             guard let state = tag.following else { throw URLError(.cannotParseResponse) }
             self.following = state
+            FeedCoordinator.shared.topicChanges.send((scope, name, state))
             error = nil
         } catch is CancellationError {
         } catch { self.error = error }

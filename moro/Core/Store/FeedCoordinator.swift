@@ -28,6 +28,7 @@ final class FeedCoordinator: ObservableObject {
     /// Published property that ViewModels can observe
     @Published var mostRecentUpdate: UpdatedElement?
     let updates = PassthroughSubject<UpdatedElement, Never>()
+    let topicChanges = PassthroughSubject<(scope: String, name: String, following: Bool), Never>()
     
     /// Shared singleton instance
     static let shared = FeedCoordinator()

@@ -3,10 +3,19 @@ import SwiftUI
 
 /// Uses the production pager, rows and native scroll bridge with an offline transport.
 struct TimelineLiveHarnessView: View {
-    @StateObject private var appState = AppState()
+    @StateObject private var appState = makeViewer()
+
+    private static func makeViewer() -> AppState {
+        let viewer = AppState()
+        if ProcessInfo.processInfo.arguments.contains("UITEST_HOME_TOPICS") {
+            viewer.currentAccount = ThreadReadingFixtures.author
+        }
+        return viewer
+    }
     @StateObject private var router = AppRouter()
     @StateObject private var model: TimelineViewModel
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selected: TimelineType = .home
     @State private var nextID = 101
     @State private var covered = false
@@ -15,10 +24,12 @@ struct TimelineLiveHarnessView: View {
     private let testsGaps: Bool
 
     init() {
-        let key = "timeline-live-ui-\(UUID().uuidString)"
+        let testsTopics = ProcessInfo.processInfo.arguments.contains("UITEST_HOME_TOPICS")
+        let key = testsTopics ? "timeline-topic-ui" : "timeline-live-ui-\(UUID().uuidString)"
         let testsGaps = ProcessInfo.processInfo.arguments.contains("UITEST_TIMELINE_GAPS")
         TimelineScrollBridge.probeEnabled = true
         let client = TimelineLiveFixtureProtocol.makeClient(testsGaps: testsGaps)
+        if testsTopics { RelationshipStore.shared.activeScope = key }
         self.testsGaps = testsGaps
         self.key = key
         self.client = client
@@ -78,7 +89,8 @@ struct TimelineLiveHarnessView: View {
         }
         .environment(\.appRouter, router)
         .environmentObject(appState)
-        .moroTheme(MoroTheme(colorScheme: colorScheme))
+        .moroTheme(MoroTheme(colorScheme: colorScheme, postFontSize: AppSettings.shared.postFontSize,
+                             dynamicTypeSize: dynamicTypeSize))
     }
 
     private func insert(_ count: Int) {
@@ -119,7 +131,15 @@ final class TimelineLiveFixtureProtocol: URLProtocol, @unchecked Sendable {
             let isInitial = request.url!.path.contains("timelines") && query.isEmpty == false
                 && !query.contains { $0.name == "max_id" || $0.name == "since_id" }
             let posts: [Status]
-            if isInitial, ProcessInfo.processInfo.arguments.contains("UITEST_POST_EMOJI") {
+            let testsTopics = ProcessInfo.processInfo.arguments.contains("UITEST_HOME_TOPICS")
+            if isInitial, testsTopics {
+                let tagURL = URL(string: "https://example.invalid/tags/Swift")!
+                posts = [Status(id: "100", content: "<p>A small collection of reading notes.</p>",
+                    createdAt: Date(), account: ThreadReadingFixtures.other, mediaAttachments: [],
+                    favouritesCount: 0, reblogsCount: 0, repliesCount: 0, bookmarked: false,
+                    favourited: false, reblogged: false, visibility: "public",
+                    tags: ["Swift", "swift", "读书"].map { Status.Tag(name: $0, url: tagURL) }), Self.post(99)]
+            } else if isInitial, ProcessInfo.processInfo.arguments.contains("UITEST_POST_EMOJI") {
                 posts = [PostEmojiPlaybackFixture.post]
             } else if isInitial {
                 posts = (41...100).reversed().map(Self.post)
@@ -136,7 +156,15 @@ final class TimelineLiveFixtureProtocol: URLProtocol, @unchecked Sendable {
             } else {
                 posts = []
             }
-            let data = (try? encoder.encode(posts)) ?? Data("[]".utf8)
+            var data = (try? encoder.encode(posts)) ?? Data("[]".utf8)
+            if testsTopics, request.url?.path == "/api/v1/followed_tags" {
+                data = Data(#"[{"name":"SWIFT","url":"https://example.invalid/s"},{"name":"读书","url":"https://example.invalid/b"}]"#.utf8)
+            } else if testsTopics, request.url?.path == "/api/v1/accounts/relationships" {
+                let relationship = Relationship(id: "other", following: false, followedBy: false,
+                    blocking: false, blockedBy: false, muting: false, mutingNotifications: false,
+                    requested: false, domainBlocking: false, endorsed: false, notifying: false, note: nil)
+                data = (try? encoder.encode([relationship])) ?? Data("[]".utf8)
+            }
             self.client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200,
                 httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
             self.client?.urlProtocol(self, didLoad: data)

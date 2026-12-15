@@ -35,6 +35,7 @@ struct PostCard: View {
     var hideAvatar: Bool = false
     var showToolbar: Bool = true
     var allowsTimelineAvatarAnimation = false
+    var followedTags: [String] = []
 
     /// Optional account cache for looking up avatar URLs
     var accountCache: AccountCache? = nil
@@ -72,6 +73,15 @@ struct PostCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if !followedTags.isEmpty {
+                (Text(MoroL10n.Topics.title + "  ") + Text(verbatim: followedTags.joined(separator: "  ")).fontWeight(.semibold))
+                    .font(readingMetrics.contextHeaderFont)
+                    .foregroundStyle(theme.colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, readingMetrics.timelineContentLeadingInset)
+                    .padding(.bottom, readingMetrics.contextBottomSpacing)
+                    .accessibilityIdentifier("timeline.topics.\(status.id)")
+            }
             if displayMode == .quoted {
                 postContent(
                     status: status.displayStatus,

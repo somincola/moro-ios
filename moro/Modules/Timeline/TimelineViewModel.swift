@@ -142,6 +142,7 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
     }
 
     @Published var statuses: [Status] = []
+    let homeTopics: HomeTopicIndex?
     @Published private(set) var initialLoadState: InitialLoadState = .idle
     @Published private(set) var refreshState: RefreshState = .idle
     @Published private(set) var paginationState: PaginationState = .idle
@@ -309,6 +310,9 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
         self.apiClient = apiClient
         self.timelineType = timelineType
         self.feedCoordinator = feedCoordinator ?? .shared
+        homeTopics = timelineType == .home ? HomeTopicIndex(
+            scope: cacheClientID, api: apiClient, feed: feedCoordinator ?? .shared, relationships: .shared
+        ) : nil
         self.timelineCache = timelineCache ?? CacheManager.shared.timelineCache
         self.cacheClientID = cacheClientID
         self.bootstrapConfig = bootstrapConfig
@@ -317,6 +321,21 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
         self.restoresReadingPositionOverride = restoresReadingPositionOverride
         // Use provided cache or fall back to shared instance
         self.accountCache = accountCache ?? CacheManager.shared.accountCache
+
+        if let homeTopics {
+            homeTopics.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+                .store(in: &cancellables)
+            $statuses.combineLatest(homeTopics.$followed)
+                .filter { !$0.1.isEmpty }
+                .debounce(for: .milliseconds(150), scheduler: RunLoop.main)
+                .sink { [weak self] _ in
+                    Task { [weak self] in
+                        guard let self else { return }
+                        await self.homeTopics?.resolveAuthors(in: self.statuses, currentAccountID: self.currentAccountID)
+                    }
+                }
+                .store(in: &cancellables)
+        }
 
         // Listen to feed coordinator updates
         self.feedCoordinator.updates
@@ -1009,6 +1028,7 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
         case .deletedPost(let deletedID):
             removeStatus(id: deletedID)
         case .relationship(let relationship):
+            homeTopics?.updateRelationship(relationship)
             guard relationship.blocking || relationship.muting else { break }
             let hiddenIDs = statuses.filter {
                 $0.account.id == relationship.id || $0.displayStatus.account.id == relationship.id

@@ -16,6 +16,7 @@ final class FollowedTopicsViewModel: ObservableObject {
     private var visitedCursors = Set<String>()
     private var failedRefresh = false
     private let apiClient: MastodonAPI
+    private let scope = RelationshipStore.shared.activeScope
 
     init(apiClient: MastodonAPI) { self.apiClient = apiClient }
 
@@ -50,6 +51,7 @@ final class FollowedTopicsViewModel: ObservableObject {
             try Task.checkCancellation()
             guard result.following == false else { throw URLError(.cannotParseResponse) }
             tags.removeAll { $0.id == tag.id }
+            FeedCoordinator.shared.topicChanges.send((scope, tag.name, false))
         } catch is CancellationError {
         } catch { removalError = error }
     }

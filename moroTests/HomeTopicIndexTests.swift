@@ -1,0 +1,91 @@
+import Combine
+import Foundation
+import Testing
+@testable import moro
+
+@MainActor
+struct HomeTopicIndexTests {
+    private let url = URL(string: "https://fixture.invalid/tags/swift")!
+
+    private func status(_ id: String = "1", author: Account? = nil,
+                        tags: [String]? = ["Swift", "swift", "读书", "unrelated"],
+                        reply: Bool = false, boost: Status? = nil, visibility: String? = "public",
+                        warning: String? = nil) -> Status {
+        Status(id: id, content: "<p>text</p>", createdAt: Date(), account: author ?? ThreadReadingFixtures.other, mediaAttachments: [],
+               favouritesCount: 0, reblogsCount: 0, repliesCount: 0, bookmarked: false,
+               favourited: false, reblogged: false, reblog: boost.map(Indirect.init),
+               inReplyToID: reply ? "parent" : nil, spoilerText: warning, visibility: visibility,
+               tags: tags?.map { Status.Tag(name: $0, url: url) })
+    }
+
+    private func relationship(id: String = "other", following: Bool) -> Relationship {
+        Relationship(id: id, following: following, followedBy: false, blocking: false, blockedBy: false,
+                     muting: false, mutingNotifications: false, requested: false, domainBlocking: false,
+                     endorsed: false, notifying: false, note: nil)
+    }
+
+    @Test func followsRelationshipCursorsBatchesAuthorsAndObservesSessionChanges() async {
+        let feed = FeedCoordinator()
+        let api = MockMastodonAPI()
+        let store = RelationshipStore(updates: feed.updates)
+        store.activeScope = "a"
+        let index = HomeTopicIndex(scope: "a", api: api, feed: feed, relationships: store)
+        var cursors: [String?] = []
+        api.fetchFollowedTagsHandler = { cursor, _ in
+            cursors.append(cursor)
+            let name = cursor == nil ? "SWIFT" : "读书"
+            return FollowedTagsPage(tags: [SearchTag(name: name, url: url, history: nil)], nextMaxID: "next")
+        }
+        var batches: [[String]] = []
+        api.fetchRelationshipsHandler = { ids in
+            batches.append(ids)
+            return ids.map { relationship(id: $0, following: $0 == "author") }
+        }
+        await index.refresh()
+        #expect(cursors == [nil, "next"])
+        let posts = [status(), status("2"), status("3", author: ThreadReadingFixtures.author)]
+        await index.resolveAuthors(in: posts, currentAccountID: "self")
+        await index.resolveAuthors(in: posts + [status("4")], currentAccountID: "self")
+        #expect(batches == [["author", "other"]])
+        #expect(index.tags(for: posts[0], currentAccountID: "self") == ["#Swift", "#读书"])
+        #expect(index.tags(for: posts[2], currentAccountID: "self").isEmpty)
+        #expect(index.tags(for: status("4"), currentAccountID: "other").isEmpty)
+        for excluded in [status(tags: nil), status(tags: []), status(reply: true), status(boost: posts[0]),
+                         status(visibility: nil), status(visibility: "direct"), status(warning: "CW")] {
+            #expect(index.tags(for: excluded, currentAccountID: "self").isEmpty)
+        }
+        #expect(index.tags(for: posts[0], currentAccountID: nil).isEmpty)
+        store.activeScope = "b"
+        #expect(index.tags(for: posts[0], currentAccountID: "self").isEmpty)
+        store.activeScope = "a"
+        feed.topicChanges.send(("b", "swift", false))
+        #expect(index.tags(for: posts[0], currentAccountID: "self").count == 2)
+        feed.topicChanges.send(("a", "swift", false))
+        #expect(index.tags(for: posts[0], currentAccountID: "self") == ["#读书"])
+        index.updateRelationship(relationship(following: true))
+        #expect(index.tags(for: posts[0], currentAccountID: "self").isEmpty)
+        let second = HomeTopicIndex(scope: "b", api: api, feed: feed, relationships: store)
+        #expect(second.tags(for: posts[0], currentAccountID: "self").isEmpty)
+    }
+
+    @Test func unfollowWinsOverLatePageAndMissingRelationshipsFailClosed() async {
+        let feed = FeedCoordinator()
+        let api = MockMastodonAPI()
+        let store = RelationshipStore()
+        store.activeScope = "a"
+        let index = HomeTopicIndex(scope: "a", api: api, feed: feed, relationships: store)
+        api.fetchFollowedTagsHandler = { _, _ in
+            feed.topicChanges.send(("a", "Swift", false))
+            return FollowedTagsPage(tags: ["swift", "读书"].map { SearchTag(name: $0, url: url, history: nil) },
+                                    nextMaxID: nil)
+        }
+        await index.refresh()
+        #expect(index.followed == ["读书"])
+        api.fetchRelationshipsHandler = { _ in throw URLError(.notConnectedToInternet) }
+        await index.resolveAuthors(in: [status()], currentAccountID: "self")
+        #expect(index.tags(for: status(), currentAccountID: "self").isEmpty)
+        api.fetchFollowedTagsHandler = { _, _ in throw URLError(.notConnectedToInternet) }
+        await index.refresh()
+        #expect(index.followed.isEmpty)
+    }
+}

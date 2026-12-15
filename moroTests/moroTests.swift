@@ -8648,7 +8648,11 @@ final class MockMastodonAPI: MastodonAPI {
         guard let statusEngagementHandler else { throw MockError.unimplemented }
         return try await statusEngagementHandler(id, kind, maxID)
     }
-    func fetchFollowedTags(maxID: String?, limit: Int) async throws -> FollowedTagsPage { throw MockError.unimplemented }
+    var fetchFollowedTagsHandler: ((String?, Int) async throws -> FollowedTagsPage)?
+    func fetchFollowedTags(maxID: String?, limit: Int) async throws -> FollowedTagsPage {
+        guard let fetchFollowedTagsHandler else { throw MockError.unimplemented }
+        return try await fetchFollowedTagsHandler(maxID, limit)
+    }
 
     enum MockError: Error {
         case unimplemented

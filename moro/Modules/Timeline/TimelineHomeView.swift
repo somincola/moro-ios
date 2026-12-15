@@ -91,6 +91,7 @@ struct TimelineHomeView: View {
 
     /// Track if each timeline has been loaded
     @State var hasLoadedHome = false
+    @State var topicRefreshRevision = 0
     @State var hasLoadedLocal = false
     @State var hasLoadedFederated = false
     /// Loaded pinned timelines, keyed by `TimelineType.id`.
@@ -324,6 +325,10 @@ struct TimelineHomeView: View {
 
             // ── Phase 2/3: Post-First-Paint low priority work ──
             scheduleDeferredStartupTasks()
+        }
+        .task(id: hasLoadedHome ? topicRefreshRevision : nil, priority: .utility) {
+            guard hasLoadedHome else { return }
+            await homeViewModel.homeTopics?.refresh()
         }
         .onReceive(scrollBridge.layoutEvents) { timeline in
             guard timeline == selectedTimeline else { return }
