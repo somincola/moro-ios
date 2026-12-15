@@ -24,10 +24,10 @@ final class HomeTopicUITests: XCTestCase {
         app.launchArguments = ["UITEST_TIMELINE_LIVE", "UITEST_HOME_TOPICS", "UITEST_MANY_TOPICS",
                                "-AppleLanguages", "(en)", "-postFontSize", "24",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-        app.launchEnvironment = ["UITEST_USE_FULL_APP": "1"]
+        app.launchEnvironment = ["UITEST_USE_FULL_APP": "1", "UITEST_DYNAMIC_TYPE_SIZE": "accessibilityXXXL"]
         app.launch(isolatedFor: self)
         defer { app.terminate() }
-        let label = app.staticTexts["timeline.topics.100"]
+        let label = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "#Topic6")).firstMatch
         XCTAssertTrue(label.waitForExistence(timeout: 10))
         XCTAssertTrue(label.label.contains("#Topic6"))
         XCTAssertLessThanOrEqual(label.frame.height, 110)
