@@ -290,6 +290,14 @@ private final class PushNotificationFixtureProtocol: URLProtocol, @unchecked Sen
             } else {
                 payload = ["id": url.lastPathComponent, "type": "mention", "created_at": "2026-09-10T01:00:00Z", "account": account, "status": status]
             }
+        } else if url.path.hasPrefix("/api/v1/statuses/"), request.httpMethod == "POST",
+                  ["favourite", "unfavourite", "reblog", "unreblog"].contains(url.lastPathComponent) {
+            let id = url.deletingLastPathComponent().lastPathComponent
+            var target = DirectMessagesFixtureProtocol.status(id, author: "push-author", content: "<p>Reply to you</p>")
+            target["visibility"] = "public"
+            target["favourited"] = url.lastPathComponent == "favourite"
+            target["reblogged"] = url.lastPathComponent == "reblog"
+            payload = target
         } else if url.path.hasSuffix("/context") {
             payload = ["ancestors": [], "descendants": []]
         } else if url.path.hasPrefix("/api/v1/statuses/") {
@@ -353,6 +361,14 @@ private final class PushNotificationFixtureProtocol: URLProtocol, @unchecked Sen
                 type: groupFirstPage ? "favourite" : "update",
                 text: "Recent activity \($0)"
             )
+        }
+        if ProcessInfo.processInfo.environment["UITEST_NOTIFICATION_ACTIONS"] == "1" {
+            items.insert(contentsOf: [
+                notification(360, type: "mention", text: "Reply to you", replyTo: "parent"),
+                notification(359, type: "mention", text: "A public mention"),
+                notification(358, type: "status", text: "A new post"),
+                notification(357, type: "favourite", text: "An incoming like"),
+            ], at: 0)
         }
         if ProcessInfo.processInfo.environment["UITEST_NOTIFICATIONS_UPDATED"] == "1" {
             items.insert(notification(331, type: "update", text: "New activity after restart"), at: 0)

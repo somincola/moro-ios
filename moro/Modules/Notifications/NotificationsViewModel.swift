@@ -20,10 +20,104 @@ final class NotificationFeedStore: ObservableObject {
     private let isOffline: @MainActor () -> Bool
     private var models: [MastodonNotificationScope: NotificationsViewModel] = [:]
 
+    // A session-local interaction service publishes to its own coordinator. Only the
+    // current snapshot lease can commit results or forward them to other post surfaces.
+    let interactionClient: MastodonAPI
+    @Published var reply: Status?
+    @Published var pendingBoost: NotificationDisplayItem?
+    private var inFlight: [String: NotificationPostAction] = [:]
+    private var pendingUpdates: [String: NotificationInteractionUpdate] = [:]
+    fileprivate private(set) var revision = 0
+    private var settled: [String: [NotificationPostAction: (Int, NotificationInteractionUpdate)]] = [:]
+
+    var isCurrent: Bool {
+        guard let snapshotSession else { return false }
+        return snapshotStore.isCurrent(snapshotSession)
+    }
+
+    @discardableResult
+    func perform(_ action: NotificationPostAction, on item: NotificationDisplayItem,
+                 scope: MastodonNotificationScope, confirmed: Bool = false) async -> Bool {
+        guard isCurrent, let original = item.interactiveStatus,
+              let current = models[scope]?.notifications.first(where: { $0.id == item.id }),
+              let target = current.interactiveStatus, target.id == original.id,
+              action.isAvailable(for: target) else { return false }
+        if action == .reply {
+            guard reply == nil else { return false }
+            reply = target
+            return true
+        }
+        guard inFlight[target.id] == nil else { return false }
+        if action == .boost {
+            guard original.reblogged == target.reblogged else { return false }
+            if !target.reblogged, !confirmed, AppSettings.shared.askBeforeBoostingAPost {
+                guard pendingBoost == nil else { return false }
+                pendingBoost = current
+                return true
+            }
+        } else if original.favourited != target.favourited { return false }
+
+        inFlight[target.id] = action
+        // Isolate the response channel for this request. A mismatched server response
+        // must neither settle an optimistic value nor update a different pending row.
+        let channel = FeedCoordinator()
+        let interactions = PostInteractionService(apiClient: interactionClient, feedCoordinator: channel)
+        let observer = channel.updates.sink { [weak self] event in
+            guard let self, self.isCurrent, case .post(let status) = event,
+                  status.displayStatus.id == target.id else { return }
+            let update = NotificationInteractionUpdate(status.displayStatus, action: action)
+            self.pendingUpdates[update.id] = update
+            for model in self.models.values { model.applyInteraction(update, settled: false) }
+        }
+        defer {
+            observer.cancel()
+            inFlight[target.id] = nil
+            pendingUpdates[target.id] = nil
+        }
+        let accepted = action == .boost
+            ? await interactions.toggleBoost(target, askFirst: confirmed ? false : nil)
+            : await interactions.toggleFavourite(target)
+        guard accepted, isCurrent else { return false }
+        guard case .post(let result) = channel.mostRecentUpdate, result.displayStatus.id == target.id,
+              let update = pendingUpdates[target.id] else {
+            let rollback = NotificationInteractionUpdate(target, action: action)
+            for model in models.values { model.applyInteraction(rollback, settled: false) }
+            return false
+        }
+        // PostInteractionService sends the authoritative value on success and the
+        // original on failure. Neither pending mutations nor their counts go to disk.
+        revision += 1
+        settled[target.id, default: [:]][action] = (revision, update)
+        for model in models.values { model.applyInteraction(update, settled: true) }
+        if let snapshotSession {
+            snapshotStore.applyInteraction(update, for: snapshotSession)
+        }
+        FeedCoordinator.shared.publishUpdate(.post(update.applying(to: target)))
+        return true
+    }
+
+    /// Reapply only actions which finished after this load began. A later fresh
+    /// response may legitimately carry a newer value from another client.
+    fileprivate func reconcile(_ items: inout [NotificationItem], since version: Int) {
+        for index in items.indices {
+            guard let status = items[index].status, let changes = settled[status.displayStatus.id] else { continue }
+            var current = status
+            for (revision, change) in changes.values where revision > version {
+                current = change.applying(to: current)
+            }
+            items[index].status = current
+        }
+    }
+
+    fileprivate func overlayPending(on model: NotificationsViewModel) {
+        for update in pendingUpdates.values { model.applyInteraction(update, settled: false) }
+    }
+
     init(apiClient: MastodonAPI, sessionID: String? = nil,
         snapshotStore: NotificationSnapshotStore? = nil, automaticRefreshTTL: TimeInterval = 300,
         isOffline: @escaping @MainActor () -> Bool = { NetworkMonitor.shared.isOffline }) {
         self.apiClient = apiClient
+        interactionClient = (apiClient as? MastodonClient)?.sessionSnapshot() ?? apiClient
         let snapshotStore = snapshotStore ?? .shared
         self.snapshotStore = snapshotStore
         self.snapshotSession = sessionID.map { snapshotStore.session(for: $0) }
@@ -41,6 +135,7 @@ final class NotificationFeedStore: ObservableObject {
                 otherModel.removeDisplayItem(item)
             }
         }
+        model.feed = self
         models[scope] = model
         return model
     }
@@ -107,6 +202,22 @@ final class NotificationsViewModel: ObservableObject {
     private var currentMaxID: String?
     private var newestNotificationID: String?
     private var rawNotifications: [NotificationItem] = []
+    fileprivate weak var feed: NotificationFeedStore?
+
+    fileprivate func applyInteraction(_ update: NotificationInteractionUpdate, settled: Bool) {
+        guard isCurrentSession else { return }
+        if settled { update.apply(to: &rawNotifications) }
+        for index in notifications.indices {
+            guard let status = notifications[index].status, status.displayStatus.id == update.id else { continue }
+            notifications[index].status = update.applying(to: status)
+        }
+    }
+
+    private func rebuildDisplay(since revision: Int) {
+        feed?.reconcile(&rawNotifications, since: revision)
+        notifications = NotificationDisplayItem.consolidate(filterNotifications(rawNotifications))
+        feed?.overlayPending(on: self)
+    }
     private let prefetchCoordinator: StatusDetailPrefetchCoordinator
     private let detailPerfTracker: StatusDetailPerformanceTracker
     private let onFollowRequestResolved: ((NotificationDisplayItem) -> Void)?
@@ -190,6 +301,7 @@ final class NotificationsViewModel: ObservableObject {
         loadingState = .loading
         refreshFailed = false
 
+        let revision = feed?.revision ?? 0
         if !didAttemptSnapshotRestore {
             didAttemptSnapshotRestore = true
             if let snapshotSession,
@@ -201,9 +313,7 @@ final class NotificationsViewModel: ObservableObject {
                 hasMore = snapshot.hasMore
                 relationshipCache = snapshot.relationships
                 needsSnapshotRevalidation = true
-                let filtered = await filterNotifications(rawNotifications, fetchMissingRelationships: false)
-                guard isCurrentSession else { return nil }
-                notifications = NotificationDisplayItem.consolidate(filtered)
+                rebuildDisplay(since: revision)
                 loadingState = .loaded
                 // Disk hydration is never a read acknowledgement or a reason to
                 // skip this launch's first network refresh, even for an empty snapshot.
@@ -219,10 +329,9 @@ final class NotificationsViewModel: ObservableObject {
                 limit: 30,
                 scope: scope
             )
-            let filtered = await filterNotifications(items)
             guard isCurrentSession else { return nil }
             rawNotifications = items
-            notifications = NotificationDisplayItem.consolidate(filtered)
+            rebuildDisplay(since: revision)
             currentMaxID = items.last?.paginationCursor
             newestNotificationID = items.first?.id
             hasMore = items.count >= 30
@@ -278,6 +387,7 @@ final class NotificationsViewModel: ObservableObject {
 
         loadingState = .refreshing
         refreshFailed = false
+        let revision = feed?.revision ?? 0
         let sinceID = newestNotificationID
         let revalidateSnapshot = needsSnapshotRevalidation
         do {
@@ -331,11 +441,10 @@ final class NotificationsViewModel: ObservableObject {
             let merged = (items + retained).filter {
                 !removedNotificationIDs.contains($0.id) && seenIDs.insert($0.id).inserted
             }
-            let filtered = await filterNotifications(merged)
             try Task.checkCancellation()
             guard isCurrentSession else { return nil }
             rawNotifications = merged
-            notifications = NotificationDisplayItem.consolidate(filtered)
+            rebuildDisplay(since: revision)
             if revalidateSnapshot {
                 newestNotificationID = items.first?.id
                 currentMaxID = merged.last?.paginationCursor
@@ -369,6 +478,7 @@ final class NotificationsViewModel: ObservableObject {
     func loadMore() async {
         guard isCurrentSession, hasMore, case .loaded = loadingState else { return }
 
+        let revision = feed?.revision ?? 0
         loadingState = .loadingMore
         loadMoreFailed = false
 
@@ -381,9 +491,7 @@ final class NotificationsViewModel: ObservableObject {
             )
             guard isCurrentSession else { return }
             appendRawNotifications(items)
-            let filtered = await filterNotifications(rawNotifications)
-            guard isCurrentSession else { return }
-            notifications = NotificationDisplayItem.consolidate(filtered)
+            rebuildDisplay(since: revision)
             let nextCursor = items.last?.paginationCursor
             hasMore = items.count >= 30 && nextCursor != currentMaxID
             currentMaxID = nextCursor ?? currentMaxID
@@ -457,7 +565,7 @@ final class NotificationsViewModel: ObservableObject {
     /// The server owns notification intake policy, while server-side content filters
     /// with `filter_action == .hide` in the `notifications` context must suppress
     /// matching notifications on the client.
-    private func filterNotifications(_ items: [NotificationItem], fetchMissingRelationships: Bool = true) async -> [NotificationItem] {
+    private func filterNotifications(_ items: [NotificationItem]) -> [NotificationItem] {
         let visible = items.filter { !($0.status?.shouldHideByFilter(in: .notifications) ?? false) }
         filterInsight = NotificationFilterInsight(
             fetchedCount: items.count,

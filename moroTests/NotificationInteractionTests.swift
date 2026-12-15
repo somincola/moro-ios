@@ -1,0 +1,151 @@
+import Foundation
+import Testing
+@testable import moro
+
+@MainActor
+struct NotificationInteractionTests {
+    private func item(_ id: String = "900", type: String = "mention", status: Status?) -> NotificationItem {
+        NotificationItem(id: id, type: type, groupKey: "group-\(id)", createdAt: .now,
+            account: ThreadReadingFixtures.other, status: status, groupedActorCount: 3,
+            groupedSampleAccounts: [ThreadReadingFixtures.other], groupPaginationCursor: "cursor-\(id)")
+    }
+
+    private func post(visibility: String? = "public", spoiler: String? = nil,
+                      filter: ServerFilter.Action? = nil) -> Status {
+        Status(id: "target", content: "<p>Example</p>", createdAt: .now, account: ThreadReadingFixtures.author,
+               mediaAttachments: [], favouritesCount: 2, reblogsCount: 1, repliesCount: 4, bookmarked: false,
+               favourited: false, reblogged: false, spoilerText: spoiler, visibility: visibility,
+               filtered: filter.map { [.init(filter: .init(title: "Muted", context: [.notifications], filterAction: $0))] })
+    }
+
+    @Test func onlyEligibleContentEventsAllowActionsAndNewBoostsRequireKnownVisibility() {
+        for type in ["mention", "status"] {
+            #expect(NotificationDisplayItem(from: item(type: type, status: post())).interactiveStatus != nil)
+            for target in [nil, post(spoiler: "warning"), post(filter: .warn), post(filter: .hide), post(filter: .blur)] {
+                #expect(NotificationDisplayItem(from: item(type: type, status: target)).interactiveStatus == nil)
+            }
+        }
+        for type in ["follow", "follow_request", "reblog", "favourite", "quote", "quoted_update", "update", "poll", "other"] {
+            #expect(NotificationDisplayItem(from: item(type: type, status: post())).interactiveStatus == nil)
+        }
+        for visibility in ["direct", "private", nil, "future"] {
+            let status = post(visibility: visibility)
+            #expect(!NotificationPostAction.boost.isAvailable(for: status))
+            #expect(NotificationPostAction.boost.isAvailable(for: status.updating(reblogged: true)))
+            #expect(NotificationPostAction.favourite.isAvailable(for: status))
+        }
+        #expect(NotificationPostAction.boost.isAvailable(for: post(visibility: "unlisted")))
+    }
+
+    @Test func oneMutationUpdatesBothScopesAndDiskWithoutMovingNotificationBoundaries() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = NotificationSnapshotStore(directory: directory)
+        let api = MockMastodonAPI()
+        let status = post()
+        let mention = item(status: status), grouped = item("899", type: "favourite", status: status)
+        api.fetchNotificationsHandler = { _, _, _, scope in scope == .mentions ? [mention] : [mention, grouped] }
+        var calls: [String] = []
+        api.favouriteStatusHandler = { id in
+            calls.append(id)
+            return status.updating(favouritesCount: 3, favourited: true)
+        }
+        let store = NotificationFeedStore(apiClient: api, sessionID: "a", snapshotStore: disk)
+        let all = store.model(for: .everything), mentions = store.model(for: .mentions)
+        _ = await all.loadInitial()
+        _ = await mentions.loadInitial()
+        let row = try #require(mentions.notifications.first)
+        let groupID = all.notifications.last?.id
+        #expect(await store.perform(.favourite, on: row, scope: .mentions))
+        #expect(calls == ["target"])
+        #expect(all.notifications.last?.id == groupID)
+        #expect(all.notifications.last?.actorCount == 3)
+        #expect(all.notifications.last?.sourceNotificationIDs == ["899"])
+        #expect(all.notifications.allSatisfy { $0.status?.favourited == true })
+        #expect(mentions.notifications.first?.status?.favouritesCount == 3)
+        let stale = await store.perform(.favourite, on: row, scope: .mentions)
+        #expect(!stale)
+        for scope in MastodonNotificationScope.allCases {
+            let saved = try #require(await disk.load(for: disk.session(for: "a"), scope: scope))
+            #expect(saved.newestID == "900")
+            #expect(saved.olderCursor == (scope == .mentions ? "cursor-900" : "cursor-899"))
+            #expect(saved.notifications.allSatisfy { $0.status?.favourited == true })
+            #expect(saved.notifications.first?.status?.repliesCount == 4)
+        }
+        let updated = try #require(all.notifications.first)
+        api.unfavouriteStatusHandler = { _ in
+            Status(id: "other", content: "", createdAt: .now, account: ThreadReadingFixtures.other,
+                   mediaAttachments: [], favouritesCount: 0, reblogsCount: 0, repliesCount: 0,
+                   bookmarked: false, favourited: false, reblogged: false)
+        }
+        let mismatched = await store.perform(.favourite, on: updated, scope: .everything)
+        #expect(!mismatched)
+        #expect(mentions.notifications.first?.status?.favourited == true)
+        api.unfavouriteStatusHandler = { _ in throw URLError(.timedOut) }
+        #expect(await store.perform(.favourite, on: updated, scope: .everything))
+        #expect(mentions.notifications.first?.status?.favourited == true)
+        #expect(await store.perform(.reply, on: updated, scope: .everything))
+        #expect(store.reply?.id == "target")
+        await disk.flushPendingWrites()
+    }
+
+    @Test func inFlightMutationCannotWriteThroughAnAccountSwitch() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = NotificationSnapshotStore(directory: directory)
+        let api = MockMastodonAPI()
+        let status = post()
+        let mention = item(status: status)
+        api.fetchNotificationsHandler = { _, _, _, _ in [mention] }
+        let store = NotificationFeedStore(apiClient: api, sessionID: "old", snapshotStore: disk)
+        let model = store.model(for: .everything)
+        _ = await model.loadInitial()
+        let row = try #require(model.notifications.first)
+        var calls = 0
+        api.favouriteStatusHandler = { _ in
+            calls += 1
+            let optimistic = try #require(model.notifications.first)
+            #expect(optimistic.status?.favourited == true)
+            let duplicate = await store.perform(.favourite, on: optimistic, scope: .everything)
+            #expect(!duplicate)
+            disk.invalidateSession("old")
+            return status.updating(favourited: true)
+        }
+        let accepted = await store.perform(.favourite, on: row, scope: .everything)
+        #expect(!accepted)
+        #expect(calls == 1)
+        let previous = await disk.load(for: disk.session(for: "old"), scope: .everything)
+        #expect(previous?.notifications.first?.status?.favourited == false)
+        #expect(await disk.load(for: disk.session(for: "new"), scope: .everything) == nil)
+    }
+
+    @Test func lateRefreshAndUnopenedSnapshotKeepConfirmedChanges() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = NotificationSnapshotStore(directory: directory)
+        let api = MockMastodonAPI()
+        let status = post()
+        let mention = item(status: status)
+        let session = disk.session(for: "a")
+        await disk.save(.init(notifications: [mention], newestID: "900", olderCursor: "cursor",
+                              hasMore: true, relationships: [:], savedAt: .now), for: session, scope: .mentions)?.value
+        api.fetchNotificationsHandler = { _, _, _, _ in [mention] }
+        let store = NotificationFeedStore(apiClient: api, sessionID: "a", snapshotStore: disk)
+        let model = store.model(for: .everything)
+        _ = await model.loadInitial()
+        let initial = try #require(model.notifications.first)
+        api.reblogStatusHandler = { id in
+            #expect(id == "target")
+            return status.updating(reblogsCount: 2, reblogged: true)
+        }
+        api.fetchNotificationsHandler = { _, _, _, _ in
+            #expect(await store.perform(.boost, on: initial, scope: .everything, confirmed: true))
+            return [mention]
+        }
+        _ = await model.refresh()
+        #expect(model.notifications.first?.status?.reblogged == true)
+        let unopened = await disk.load(for: session, scope: .mentions)
+        #expect(unopened?.notifications.first?.status?.reblogged == true)
+        #expect(unopened?.olderCursor == "cursor")
+    }
+}

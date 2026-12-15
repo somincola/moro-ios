@@ -67,6 +67,7 @@ struct NotificationsView: View {
 
     var body: some View {
         NotificationFeedView(
+            feed: models,
             viewModel: models.model(for: selectedFilterBinding.wrappedValue.serverScope),
             selectedFilter: selectedFilterBinding,
             presentation: presentation,
@@ -82,6 +83,8 @@ struct NotificationsView: View {
 }
 
 private struct NotificationFeedView: View {
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject var feed: NotificationFeedStore
     @ObservedObject var viewModel: NotificationsViewModel
     @Binding var selectedFilter: NotificationFilter
     let presentation: NotificationsPresentation
@@ -170,6 +173,27 @@ private struct NotificationFeedView: View {
         .onChange(of: canResumePagination) { _, ready in
             if ready { loadMoreFromVisibleFooter() }
         }
+        .alert(item: $feed.pendingBoost) { item in
+            Alert(
+                title: Text(MoroL10n.Timeline.confirmBoostTitle),
+                message: Text(MoroL10n.Timeline.confirmBoostMessage),
+                primaryButton: .default(Text(MoroL10n.Timeline.confirmBoostAction)) {
+                    perform(.boost, on: item, confirmed: true)
+                },
+                secondaryButton: .cancel(Text(MoroL10n.Common.cancel))
+            )
+        }
+        .fullScreenCover(item: $feed.reply) { target in
+            ComposeView(
+                context: .reply(to: target),
+                apiClient: feed.interactionClient,
+                currentUserID: appState.currentAccount?.id,
+                onDismiss: { feed.reply = nil }
+            ) { _ in
+                Task { _ = await viewModel.refresh() }
+            }
+            .environmentObject(appState)
+        }
         .sheet(item: $actorsSheet) { item in
             NotificationActorsSheet(
                 title: item.title,
@@ -184,6 +208,11 @@ private struct NotificationFeedView: View {
             }
             .moroNavigationSheetSurface(detents: [.medium, .large])
         }
+    }
+
+    private func perform(_ action: NotificationPostAction, on item: NotificationDisplayItem, confirmed: Bool = false) {
+        guard isActive else { return }
+        Task { await feed.perform(action, on: item, scope: viewModel.scope, confirmed: confirmed) }
     }
 
     private func updatePlaybackActivity() {
@@ -361,7 +390,8 @@ private struct NotificationFeedView: View {
                                         Task { await viewModel.rejectFollowRequest(notification) }
                                     },
                                     isAcceptingFollowRequest: viewModel.isAcceptingFollowRequest(id: notification.id),
-                                    isRejectingFollowRequest: viewModel.isRejectingFollowRequest(id: notification.id)
+                                    isRejectingFollowRequest: viewModel.isRejectingFollowRequest(id: notification.id),
+                                    onPostAction: feed.isCurrent ? { perform($0, on: notification) } : nil
                                 )
                                 .onAppear {
                                     let prefetchWindowSize = 8

@@ -423,7 +423,7 @@ struct NotificationItem: Identifiable, Codable {
     let groupKey: String?
     let createdAt: Date
     let account: Account
-    let status: Status?
+    var status: Status?
     let fallback: NotificationFallback?
     let collection: NotificationCollectionSummary?
     let report: ReportResponse?

@@ -88,6 +88,22 @@ final class NotificationSnapshotStore {
         return enqueue { await disk.save(bounded, sessionID: session.id, scope: scope.rawValue) }
     }
 
+    /// Update both scopes, even when one tab has not been instantiated this launch.
+    /// Queue behind prior saves so the source IDs and reading boundaries stay intact.
+    @discardableResult
+    func applyInteraction(_ update: NotificationInteractionUpdate, for session: Session) -> Task<Void, Never>? {
+        guard isCurrent(session) else { return nil }
+        let disk = disk
+        return enqueue {
+            for scope in MastodonNotificationScope.allCases {
+                guard var snapshot = await disk.load(sessionID: session.id, scope: scope.rawValue),
+                      snapshot.notifications.contains(where: { $0.status?.displayStatus.id == update.id }) else { continue }
+                update.apply(to: &snapshot.notifications)
+                await disk.save(snapshot, sessionID: session.id, scope: scope.rawValue)
+            }
+        }
+    }
+
     @discardableResult
     func removeNotifications(_ ids: Set<String>, for session: Session) -> Task<Void, Never>? {
         guard isCurrent(session) else { return nil }

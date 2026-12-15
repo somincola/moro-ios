@@ -48,6 +48,7 @@ struct NotificationRow: View {
     var isAcceptingFollowRequest: Bool = false
     var isRejectingFollowRequest: Bool = false
     var statusTapAccessibilityIdentifier: String? = nil
+    var onPostAction: ((NotificationPostAction) -> Void)? = nil
 
     @Environment(\.moroTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -118,7 +119,13 @@ struct NotificationRow: View {
             case .postAction:
                 postActionRow
             case .personEvent:
-                personEventRow
+                VStack(alignment: .leading, spacing: reading.contextBottomSpacing) {
+                    personEventRow
+                    if let onPostAction, let status = notification.interactiveStatus {
+                        NotificationPostButtons(item: notification, status: status, perform: onPostAction)
+                            .padding(.leading, Metrics.leadingSize + 12)
+                    }
+                }
             case .contentEvent:
                 contentEventRow
             case .systemEvent:
