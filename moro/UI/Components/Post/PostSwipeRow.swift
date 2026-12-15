@@ -149,8 +149,8 @@ struct PostSwipeRow<Content: View, DividerContent: View>: View {
                 isRTL: isPhysicalRTL,
                 isEnabled: isSwipeEnabled,
                 reservesLeadingEdgeForSystemPop: reservesLeadingEdgeForSystemPop,
-                leftActionProvider: { effectiveLeftAction },
-                rightActionProvider: { effectiveRightAction },
+                leftActionProvider: { effectiveLeftAction.isEnabled },
+                rightActionProvider: { effectiveRightAction.isEnabled },
                 onBegan: handleGestureBegan,
                 onChanged: handleGestureChanged,
                 onEnded: handleGestureEnded,
@@ -549,7 +549,7 @@ private struct PostSwipeArmedPlayback: Identifiable {
     let heartBloomPreset: HeartBloomPreset
 }
 
-private func swipeBadgeEdgeAlignment(
+func swipeBadgeEdgeAlignment(
     for direction: PostSwipeDirection?,
     isPhysicalRTL: Bool
 ) -> Alignment {
@@ -893,20 +893,20 @@ private struct SwipeRejectShakeEffect: GeometryEffect {
 // MARK: - Native UIKit Horizontal Pan Gesture Recognizer
 
 #if os(iOS)
-private final class PostSwipeUIPanGestureRecognizer: UIPanGestureRecognizer {
+final class PostSwipeUIPanGestureRecognizer: UIPanGestureRecognizer {
     // Avoid synthesized isolated teardown on the iOS 26.0–26.2 concurrency runtime.
     nonisolated deinit {}
 }
 
-private struct PostSwipePanGesture: UIGestureRecognizerRepresentable {
+struct PostSwipePanGesture: UIGestureRecognizerRepresentable {
     let rowID: String
     let coordinator: PostSwipeListCoordinator
     let drawerGate: PostSwipeDrawerGate?
     let isRTL: Bool
     let isEnabled: Bool
     let reservesLeadingEdgeForSystemPop: Bool
-    let leftActionProvider: () -> PostSwipeAction
-    let rightActionProvider: () -> PostSwipeAction
+    let leftActionProvider: () -> Bool
+    let rightActionProvider: () -> Bool
     let onBegan: (PostSwipeDirection) -> Void
     let onChanged: (CGFloat) -> Void
     let onEnded: () -> Void
@@ -980,8 +980,8 @@ private struct PostSwipePanGesture: UIGestureRecognizerRepresentable {
         var isRTL: Bool
         var isEnabled: Bool
         var reservesLeadingEdgeForSystemPop: Bool
-        var leftActionProvider: () -> PostSwipeAction
-        var rightActionProvider: () -> PostSwipeAction
+        var leftActionProvider: () -> Bool
+        var rightActionProvider: () -> Bool
         private var pendingDirection: PostSwipeDirection?
         private var touchStartInWindow: CGPoint?
         private var touchWindowWidth: CGFloat?
@@ -993,8 +993,8 @@ private struct PostSwipePanGesture: UIGestureRecognizerRepresentable {
             isRTL: Bool,
             isEnabled: Bool,
             reservesLeadingEdgeForSystemPop: Bool,
-            leftActionProvider: @escaping () -> PostSwipeAction,
-            rightActionProvider: @escaping () -> PostSwipeAction
+            leftActionProvider: @escaping () -> Bool,
+            rightActionProvider: @escaping () -> Bool
         ) {
             self.rowID = rowID
             self.listCoordinator = listCoordinator
@@ -1021,7 +1021,7 @@ private struct PostSwipePanGesture: UIGestureRecognizerRepresentable {
             guard isEnabled, !(drawerGate?.isDrawerActive ?? false) else {
                 return false
             }
-            guard leftActionProvider().isEnabled || rightActionProvider().isEnabled else {
+            guard leftActionProvider() || rightActionProvider() else {
                 return false
             }
             // Yield to nested horizontally scrollable views (e.g., tag strip or code blocks).
@@ -1074,8 +1074,8 @@ private struct PostSwipePanGesture: UIGestureRecognizerRepresentable {
                 windowWidth: windowWidth,
                 isRTL: isRTL,
                 reservesLeadingEdgeForSystemPop: reservesLeadingEdgeForSystemPop,
-                leftAction: leftActionProvider(),
-                rightAction: rightActionProvider()
+                leftEnabled: leftActionProvider(),
+                rightEnabled: rightActionProvider()
             ) else {
                 pendingDirection = nil
                 touchStartInWindow = nil
@@ -1111,7 +1111,7 @@ private struct PostSwipePanGesture: UIGestureRecognizerRepresentable {
             }
             // On Home root, let the drawer edge gesture win only when that direction is set to None.
             let drawerDirectionAction = isRTL ? leftActionProvider() : rightActionProvider()
-            return !drawerDirectionAction.isEnabled
+            return !drawerDirectionAction
         }
 
         func gestureRecognizer(

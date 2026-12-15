@@ -93,6 +93,8 @@ private struct NotificationFeedView: View {
     @Environment(\.moroTheme) private var theme
     @Environment(\.appRouter) private var router
     @ObservedObject private var notificationUnreadStore = NotificationUnreadStore.shared
+    @ObservedObject private var settings = AppSettings.shared
+    @StateObject private var swipeCoordinator = PostSwipeListCoordinator()
     @State private var actorsSheet: NotificationActorsSheetState?
     @State private var scrollPositionID: String?
     @State private var paginationFooterVisible = false
@@ -213,6 +215,48 @@ private struct NotificationFeedView: View {
     private func perform(_ action: NotificationPostAction, on item: NotificationDisplayItem, confirmed: Bool = false) {
         guard isActive else { return }
         Task { await feed.perform(action, on: item, scope: viewModel.scope, confirmed: confirmed) }
+    }
+
+    private func open(_ status: Status, from notification: NotificationDisplayItem) {
+        let target = status.displayStatus
+        Task {
+            await viewModel.traceAndWarmStatusDetailOpen(
+                for: target,
+                source: notification.kind == .quotedUpdate ? "notification-quoted-update" : "notification-main"
+            )
+        }
+        router.navigate(to: .statusDetail(target))
+    }
+
+    private func showActors(of notification: NotificationDisplayItem) {
+        actorsSheet = NotificationActorsSheetState(
+            id: notification.id,
+            title: actorsSheetTitle(for: notification),
+            accounts: notification.accounts,
+            serverGroupKey: notification.serverGroupKey,
+            totalActorCount: notification.actorCount
+        )
+    }
+
+    private func handleSwipe(_ action: NotificationSwipeAction, direction: PostSwipeDirection,
+                             on item: NotificationDisplayItem) {
+        guard isActive, feed.isCurrent,
+              let current = viewModel.notifications.first(where: { $0.id == item.id }),
+              current.effectiveStatusTarget?.id == item.effectiveStatusTarget?.id,
+              settings.notificationSwipes.action(for: current, direction: direction) == action else { return }
+        switch action {
+        case .none: return
+        case .viewPost:
+            if let target = current.effectiveStatusTarget { open(target, from: current) }
+        case .people:
+            if current.actorCount > 1 {
+                showActors(of: current)
+            } else if let account = current.presentationAccount {
+                router.navigate(to: .userProfile(account))
+            }
+        case .reply, .favourite, .boost:
+            if let action = action.postAction { perform(action, on: item) }
+        }
     }
 
     private func updatePlaybackActivity() {
@@ -357,32 +401,13 @@ private struct NotificationFeedView: View {
                                             router.navigate(to: .userProfile(account))
                                         }
                                     },
-                                    onStatusTap: { status in
-                                        let targetStatus = status.displayStatus
-                                        Task {
-                                            await viewModel.traceAndWarmStatusDetailOpen(
-                                                for: targetStatus,
-                                                source: notification.kind == .quotedUpdate
-                                                    ? "notification-quoted-update"
-                                                    : "notification-main"
-                                            )
-                                        }
-                                        router.navigate(to: .statusDetail(targetStatus))
-                                    },
+                                    onStatusTap: { open($0, from: notification) },
                                     onAccountTap: {
                                         if let account = notification.presentationAccount {
                                             router.navigate(to: .userProfile(account))
                                         }
                                     },
-                                    onActorsTap: {
-                                        actorsSheet = NotificationActorsSheetState(
-                                            id: notification.id,
-                                            title: actorsSheetTitle(for: notification),
-                                            accounts: notification.accounts,
-                                            serverGroupKey: notification.serverGroupKey,
-                                            totalActorCount: notification.actorCount
-                                        )
-                                    },
+                                    onActorsTap: { showActors(of: notification) },
                                     onAcceptFollowRequest: {
                                         Task { await viewModel.acceptFollowRequest(notification) }
                                     },
@@ -393,6 +418,12 @@ private struct NotificationFeedView: View {
                                     isRejectingFollowRequest: viewModel.isRejectingFollowRequest(id: notification.id),
                                     onPostAction: feed.isCurrent ? { perform($0, on: notification) } : nil
                                 )
+                                .modifier(NotificationSwipeModifier(
+                                    item: notification, preferences: settings.notificationSwipes,
+                                    coordinator: swipeCoordinator
+                                ) { action, direction in
+                                    handleSwipe(action, direction: direction, on: notification)
+                                })
                                 .onAppear {
                                     let prefetchWindowSize = 8
                                     guard index < prefetchWindowSize else { return }

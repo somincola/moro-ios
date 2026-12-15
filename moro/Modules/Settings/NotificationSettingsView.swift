@@ -54,6 +54,12 @@ private struct NotificationSettingsContentView: View {
     var body: some View {
         MoroSettingsList {
             pushPreferencesSection
+            Section {
+                NavigationLink(MoroL10n.NotificationSwipe.title) {
+                    NotificationSwipeSettingsView()
+                }
+                .accessibilityIdentifier("notificationSettings.swipes")
+            }
             notificationIntakeSection
         }
         .moroSettingsSwitchStyle()

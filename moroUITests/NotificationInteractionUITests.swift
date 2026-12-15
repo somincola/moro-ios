@@ -2,13 +2,13 @@ import XCTest
 
 @MainActor
 final class NotificationInteractionUITests: XCTestCase {
-    private func launch(large: Bool = false) -> XCUIApplication {
+    private func launch(large: Bool = false, swipes: String = "off") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["UITEST_PUSH_OPEN", "UITEST_DISABLE_ANIMATIONS", "-AppleLanguages", "(en)",
                                "-AppleLocale", "en_US", "-askBeforeBoostingAPost", "YES"]
         app.launchEnvironment = ["UITEST_USE_FULL_APP": "1", "UITEST_PUSH_SCENARIO": "inbox",
-                                 "UITEST_NOTIFICATION_ACTIONS": "1"]
+                                 "UITEST_NOTIFICATION_ACTIONS": "1", "UITEST_NOTIFICATION_SWIPES": swipes]
         if large {
             app.launchArguments += ["-postFontSize", "24"]
             app.launchEnvironment["UITEST_DYNAMIC_TYPE_SIZE"] = "accessibilityXXXL"
@@ -45,6 +45,43 @@ final class NotificationInteractionUITests: XCTestCase {
         reply.tap()
         XCTAssertTrue(app.textViews["compose.textInput"].waitForExistence(timeout: 8))
         attach(app, "notification-reply")
+    }
+
+    private func drag(_ app: XCUIApplication, left: Bool) {
+        let button = app.buttons["notifications.favourite.360"]
+        XCTAssertTrue(button.waitForExistence(timeout: 8))
+        let window = app.windows.firstMatch
+        let y = button.frame.midY / window.frame.height
+        let start = window.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.78 : 0.25, dy: y))
+        let end = window.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.25 : 0.78, dy: y))
+        start.press(forDuration: 0.05, thenDragTo: end)
+    }
+
+    func testNotificationSwipesToggleLikeAndReplyWithoutBlockingVerticalScroll() {
+        let app = launch(swipes: "on")
+        defer { app.terminate() }
+        let like = app.buttons["notifications.favourite.360"]
+        drag(app, left: true)
+        XCTAssertTrue(like.wait(for: \.label, toEqual: "Unlike", timeout: 5))
+        drag(app, left: true)
+        XCTAssertTrue(like.wait(for: \.label, toEqual: "Like", timeout: 5))
+        app.swipeUp()
+        XCTAssertTrue(like.wait(for: \.isHittable, toEqual: false, timeout: 5))
+        for _ in 0..<5 where !like.isHittable { app.swipeDown() }
+        XCTAssertTrue(like.isHittable)
+        drag(app, left: false)
+        XCTAssertTrue(app.textViews["compose.textInput"].waitForExistence(timeout: 8))
+    }
+
+    func testNotificationSwipeDoesNotBypassBoostConfirmation() {
+        let app = launch(swipes: "boost")
+        defer { app.terminate() }
+        drag(app, left: true)
+        let alert = app.alerts["Confirm Boost"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        attach(app, "notification-swipe-confirm")
+        alert.buttons["Cancel"].tap()
+        XCTAssertEqual(app.buttons["notifications.boost.360"].label, "Boost")
     }
 
     func testAccessibilityLayoutKeepsEveryActionReachable() {

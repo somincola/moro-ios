@@ -43,6 +43,12 @@ struct PushNotificationHarnessView: View {
             AppSettings.shared.receiveMentionsAndReplies = true
             AppSettings.shared.receiveFavourites = true
             AppSettings.shared.receiveBoosts = true
+            if let mode = ProcessInfo.processInfo.environment["UITEST_NOTIFICATION_SWIPES"] {
+                var swipes = NotificationSwipePreferences()
+                swipes.enabled = mode != "off"
+                if mode == "boost" { swipes[.reply, .left] = .boost }
+                AppSettings.shared.notificationSwipes = swipes
+            }
         }
         if scenario != "system", scenario != "inbox" {
             let payload: [AnyHashable: Any]

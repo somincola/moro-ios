@@ -1,0 +1,101 @@
+import Combine
+import SwiftUI
+
+/// Share the timeline's physical direction lock, edge exclusion and arm/disarm
+/// thresholds. Notification permissions and actions are resolved independently.
+struct NotificationSwipeModifier: ViewModifier {
+    let item: NotificationDisplayItem
+    let preferences: NotificationSwipePreferences
+    let coordinator: PostSwipeListCoordinator
+    let perform: (NotificationSwipeAction, PostSwipeDirection) -> Void
+
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.postSwipeDrawerGate) private var drawerGate
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.moroTheme) private var theme
+    @State private var engine = PostSwipeGestureEngine()
+    @State private var activeAction = NotificationSwipeAction.none
+    @State private var originalTarget: String?
+
+    private var isRTL: Bool { layoutDirection == .rightToLeft }
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let left = preferences.action(for: item, direction: .left)
+        let right = preferences.action(for: item, direction: .right)
+        if !voiceOver && (left != .none || right != .none) {
+            content
+                .offset(x: engine.state.visualOffset)
+                .background(alignment: swipeBadgeEdgeAlignment(for: engine.state.direction, isPhysicalRTL: isRTL)) {
+                    if engine.state.direction != nil {
+                        Image(systemName: icon)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(engine.state.isArmed ? theme.colors.themeTint : theme.colors.textSecondary)
+                            .frame(width: abs(engine.state.visualOffset))
+                            .clipped()
+                            .accessibilityHidden(true)
+                    }
+                }
+                .contentShape(Rectangle())
+                .gesture(PostSwipePanGesture(
+                    rowID: item.id, coordinator: coordinator, drawerGate: drawerGate, isRTL: isRTL,
+                    isEnabled: true, reservesLeadingEdgeForSystemPop: true,
+                    leftActionProvider: { left != .none }, rightActionProvider: { right != .none },
+                    onBegan: begin, onChanged: change, onEnded: end, onCancelled: cancel
+                ))
+                .onReceive(coordinator.cancelRowSubject) { if $0 == item.id { cancel() } }
+                .onReceive(drawerGate?.drawerDidActivate.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) {
+                    cancel()
+                }
+                .onChange(of: preferences) { cancel() }
+                .onDisappear(perform: cancel)
+        } else {
+            content
+        }
+    }
+
+    private var icon: String {
+        if let action = activeAction.postAction, let status = item.interactiveStatus {
+            return action.icon(for: status)
+        }
+        return activeAction == .people ? "person.2" : "text.bubble"
+    }
+
+    private func begin(_ direction: PostSwipeDirection) {
+        let action = preferences.action(for: item, direction: direction)
+        guard action != .none, coordinator.beginSwipe(for: item.id, aboveID: nil, belowID: nil) else { return }
+        activeAction = action
+        originalTarget = item.effectiveStatusTarget?.id
+        engine.begin(direction: direction, isAvailable: true)
+    }
+
+    private func change(_ translation: CGFloat) {
+        if engine.update(rawTranslationX: translation) == .armed {
+            UISelectionFeedbackGenerator().selectionChanged()
+        }
+    }
+
+    private func end() {
+        guard let direction = engine.state.direction else { return }
+        let action = activeAction
+        let outcome = withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { engine.end() }
+        let unchanged = originalTarget == item.effectiveStatusTarget?.id
+        release()
+        guard outcome.shouldExecute, unchanged, preferences.action(for: item, direction: direction) == action else { return }
+        perform(action, direction)
+    }
+
+    private func cancel() {
+        guard engine.state.direction != nil else { return }
+        engine.cancel()
+        release()
+    }
+
+    private func release() {
+        activeAction = .none
+        originalTarget = nil
+        coordinator.endSwipe(for: item.id, animation: nil)
+        coordinator.finishVisualSettlement(for: item.id)
+    }
+}

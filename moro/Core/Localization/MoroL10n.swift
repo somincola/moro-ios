@@ -1563,6 +1563,13 @@ public enum MoroL10n {
         public static var now: String { text("notifSettings.layout.now") }
     }
 
+    public enum NotificationSwipe {
+        public static var title: String { text("notificationSwipe.title") }
+        public static var enable: String { text("notificationSwipe.enable") }
+        public static var viewPost: String { text("notificationSwipe.viewPost") }
+        public static var people: String { text("notificationSwipe.people") }
+    }
+
     public enum NotificationSettings {
         public static var title: String { text("notifSettings.title") }
         public static var receiveFrom: String { text("notifSettings.inApp.receiveFrom") }

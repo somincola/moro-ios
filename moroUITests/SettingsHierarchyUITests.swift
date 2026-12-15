@@ -326,6 +326,30 @@ final class SettingsHierarchyUITests: XCTestCase {
         attach(app, "settings-delete-account-english-dark")
     }
 
+    func testNotificationSwipeSettingsOfferPerDirectionChoicesOnlyWhenEnabled() {
+        let app = launch()
+        defer { app.terminate() }
+        tap("settings.notifications", in: app)
+        tap("notificationSettings.swipes", in: app)
+        let toggle = app.switches["notificationSwipes.enabled"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        if toggle.value as? String == "1" { toggle.tap() }
+        let left = app.buttons["notificationSwipes.reply.left"]
+        XCTAssertFalse(left.exists)
+        toggle.tap()
+        XCTAssertTrue(left.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["notificationSwipes.reply.right"].isHittable)
+        attach(app, "notification-swipe-settings")
+        left.tap()
+        let view = app.buttons["View post"]
+        XCTAssertTrue(view.waitForExistence(timeout: 5))
+        view.tap()
+        XCTAssertTrue(left.waitForExistence(timeout: 5))
+        XCTAssertTrue(left.label.contains("View post") || (left.value as? String)?.contains("View post") == true)
+        toggle.tap()
+        XCTAssertFalse(left.exists)
+    }
+
     func testProfileDisplayAndNotificationScopesAreSeparate() {
         let app = launch()
         defer { app.terminate() }

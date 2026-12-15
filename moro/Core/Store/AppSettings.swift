@@ -78,6 +78,7 @@ final class AppSettings: ObservableObject {
         static let timelineOpenBehavior = "timelineOpenBehavior"
         static let timelineSmartRefreshMinutes = "timelineSmartRefreshMinutes"
         static let timelineSyncReadingPositionWithServer = "timelineSyncReadingPositionWithServer"
+        static let notificationSwipes = "notificationSwipes"
         static let postSwipeLeftAction = "postSwipeLeftAction"
         static let postSwipeRightAction = "postSwipeRightAction"
 
@@ -735,6 +736,14 @@ final class AppSettings: ObservableObject {
 
     // MARK: - Post Swipe Gestures
 
+    @Published var notificationSwipes: NotificationSwipePreferences {
+        didSet {
+            if let data = try? JSONEncoder().encode(notificationSwipes) {
+                userDefaults.set(data, forKey: Keys.notificationSwipes)
+            }
+        }
+    }
+
     static let defaultPostSwipeLeftAction: PostSwipeAction = .like
     static let defaultPostSwipeRightAction: PostSwipeAction = .none
 
@@ -1076,6 +1085,10 @@ final class AppSettings: ObservableObject {
         }
         self.syncReadingPositionWithServer =
             userDefaults.object(forKey: Keys.timelineSyncReadingPositionWithServer) as? Bool ?? true
+
+        self.notificationSwipes = userDefaults.data(forKey: Keys.notificationSwipes)
+            .flatMap { try? JSONDecoder().decode(NotificationSwipePreferences.self, from: $0) }
+            ?? NotificationSwipePreferences()
 
         if let leftRaw = userDefaults.string(forKey: Keys.postSwipeLeftAction),
             let leftAction = PostSwipeAction(rawValue: leftRaw)

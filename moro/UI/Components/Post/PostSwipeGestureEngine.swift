@@ -84,6 +84,18 @@ nonisolated struct PostSwipeGestureEngine: Equatable, Sendable {
         leftAction: PostSwipeAction,
         rightAction: PostSwipeAction
     ) -> PostSwipeDirection? {
+        shouldBegin(
+            translation: translation, velocity: velocity, startLocationInWindow: startLocationInWindow,
+            windowWidth: windowWidth, isRTL: isRTL, reservesLeadingEdgeForSystemPop: reservesLeadingEdgeForSystemPop,
+            leftEnabled: leftAction.isEnabled, rightEnabled: rightAction.isEnabled
+        )
+    }
+
+    /// Other surfaces have different actions but use exactly the same direction and edge rules.
+    static func shouldBegin(
+        translation: CGPoint, velocity: CGPoint, startLocationInWindow: CGPoint, windowWidth: CGFloat,
+        isRTL: Bool, reservesLeadingEdgeForSystemPop: Bool, leftEnabled: Bool, rightEnabled: Bool
+    ) -> PostSwipeDirection? {
         let absTX = abs(translation.x)
         let absTY = abs(translation.y)
         let absVX = abs(velocity.x)
@@ -99,8 +111,7 @@ nonisolated struct PostSwipeGestureEngine: Equatable, Sendable {
         }
 
         let direction: PostSwipeDirection = primaryDX < 0 ? .left : .right
-        let configuredAction = direction == .left ? leftAction : rightAction
-        guard configuredAction.isEnabled else {
+        guard (direction == .left ? leftEnabled : rightEnabled) else {
             return nil
         }
 
@@ -128,9 +139,15 @@ nonisolated struct PostSwipeGestureEngine: Equatable, Sendable {
             state = .idle
             return
         }
+        begin(direction: direction, isAvailable: isAvailable)
+        state.action = action
+    }
+
+    /// The caller has already resolved an enabled non-timeline action.
+    mutating func begin(direction: PostSwipeDirection, isAvailable: Bool) {
         state = State(
             direction: direction,
-            action: action,
+            action: .none,
             isAvailable: isAvailable,
             visualOffset: 0,
             morphProgress: 0,
@@ -141,7 +158,7 @@ nonisolated struct PostSwipeGestureEngine: Equatable, Sendable {
 
     /// Updates gesture physics from raw horizontal translation in the row's coordinate space.
     mutating func update(rawTranslationX: CGFloat) -> FeedbackEvent {
-        guard let direction = state.direction, state.action.isEnabled else {
+        guard let direction = state.direction else {
             return .none
         }
 
@@ -184,7 +201,6 @@ nonisolated struct PostSwipeGestureEngine: Equatable, Sendable {
     /// Ends the gesture on finger lift and determines whether the action should commit.
     mutating func end() -> EndOutcome {
         let shouldExecute = state.direction != nil
-            && state.action.isEnabled
             && state.isAvailable
             && state.isArmed
         let outcome = EndOutcome(
