@@ -17,6 +17,7 @@ struct NotificationSwipeModifier: ViewModifier {
     @Environment(\.moroTheme) private var theme
     @State private var engine = PostSwipeGestureEngine()
     @State private var activeAction = NotificationSwipeAction.none
+    @State private var committedBadge = false
     @State private var badgeDirection: PostSwipeDirection?
     @State private var originalTarget: String?
 
@@ -28,12 +29,12 @@ struct NotificationSwipeModifier: ViewModifier {
         let right = preferences.action(for: item, direction: .right)
         let enabled = isActive && !voiceOver && (left != .none || right != .none)
         content
-            .background(theme.colors.background)
+            .background(theme.colors.surfaceBase)
             .offset(x: engine.state.visualOffset)
             .background(alignment: swipeBadgeEdgeAlignment(for: badgeDirection, isPhysicalRTL: isRTL)) {
                 Image(systemName: icon)
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(engine.state.isArmed ? tint : theme.colors.textSecondary)
+                    .foregroundStyle(engine.state.isArmed || committedBadge ? tint : theme.colors.textSecondary)
                     .frame(width: abs(engine.state.visualOffset))
                     .clipped()
                     .accessibilityHidden(true)
@@ -74,6 +75,7 @@ struct NotificationSwipeModifier: ViewModifier {
     private func begin(_ direction: PostSwipeDirection) {
         let action = preferences.action(for: item, direction: direction)
         guard isActive, !voiceOver, action != .none, coordinator.beginSwipe(for: item.id, aboveID: nil, belowID: nil) else { return }
+        committedBadge = false
         badgeDirection = direction
         activeAction = action
         originalTarget = item.effectiveStatusTarget?.id
@@ -89,6 +91,8 @@ struct NotificationSwipeModifier: ViewModifier {
     private func end() {
         guard let direction = engine.state.direction else { return }
         let action = activeAction
+        // Keep the armed color until the badge has slid completely out of view.
+        committedBadge = engine.state.isArmed
         let outcome = withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { engine.end() }
         let unchanged = originalTarget == item.effectiveStatusTarget?.id
         release()
