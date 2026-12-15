@@ -36,6 +36,16 @@ nonisolated enum NotificationQuotePresentation: Equatable {
     }
 }
 
+/// A wide, plain SwiftUI button can still fire on release after a horizontal drag
+/// when no swipe action owns that direction. Require a tap for row navigation.
+private struct NotificationNavigationStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .onTapGesture { configuration.trigger() }
+            .accessibilityRepresentation { Button(configuration).buttonStyle(.plain) }
+    }
+}
+
 struct NotificationRow: View {
     let notification: NotificationDisplayItem
     var reportURL: URL? = nil
@@ -340,7 +350,7 @@ struct NotificationRow: View {
                     allowsAnimation: true
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(NotificationNavigationStyle())
             .accessibilityLabel(MoroL10n.Notifications.accessibilityOpenProfile)
         } else {
             semanticIconColumn
@@ -377,7 +387,7 @@ struct NotificationRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NotificationNavigationStyle())
         .accessibilityIdentifier("notifications.actors.\(notification.id)")
         .accessibilityLabel(
             isMultiActorNotification
@@ -411,7 +421,7 @@ struct NotificationRow: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(NotificationNavigationStyle())
                 .layoutPriority(1)
                 .accessibilityIdentifier("notifications.actor.\(notification.id)")
 
@@ -468,7 +478,7 @@ struct NotificationRow: View {
         Button(action: actorTapAction) {
             label().contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NotificationNavigationStyle())
         .accessibilityIdentifier("notifications.actor.\(notification.id)")
     }
 
@@ -478,7 +488,7 @@ struct NotificationRow: View {
         Button(action: eventTapAction) {
             label().contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NotificationNavigationStyle())
         .accessibilityIdentifier("notifications.\(part).\(notification.id)")
     }
 
@@ -600,7 +610,7 @@ struct NotificationRow: View {
                     } label: {
                         statusThumbnail(status)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(NotificationNavigationStyle())
                     .padding(.top, 2)
                     .accessibilityLabel(
                         statusPreviewText(for: status) ?? actionText
@@ -659,7 +669,7 @@ struct NotificationRow: View {
             } label: {
                 content
             }
-            .buttonStyle(.plain)
+            .buttonStyle(NotificationNavigationStyle())
             .applyAccessibilityIdentifier(statusTapAccessibilityIdentifier)
         } else {
             content
@@ -843,7 +853,7 @@ struct NotificationRow: View {
             } label: {
                 card
             }
-            .buttonStyle(.plain)
+            .buttonStyle(NotificationNavigationStyle())
         } else {
             card
         }

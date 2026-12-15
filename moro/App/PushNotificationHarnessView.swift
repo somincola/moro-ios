@@ -374,6 +374,8 @@ private final class PushNotificationFixtureProtocol: URLProtocol, @unchecked Sen
                 notification(359, type: "mention", text: "A private mention", isDirect: true),
                 notification(358, type: "status", text: "A new post"),
                 notification(357, type: "favourite", text: "An incoming like"),
+                ["id": "356", "type": "follow", "created_at": "2026-09-10T01:00:00Z",
+                 "account": DirectMessagesFixtureProtocol.account("push-follower")],
             ], at: 0)
         }
         if ProcessInfo.processInfo.environment["UITEST_NOTIFICATIONS_UPDATED"] == "1" {

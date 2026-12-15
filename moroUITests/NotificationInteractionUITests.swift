@@ -48,9 +48,66 @@ final class NotificationInteractionUITests: XCTestCase {
         attach(app, "notification-reply")
     }
 
-    private func drag(_ app: XCUIApplication, left: Bool) {
-        let button = app.buttons["notifications.favourite.360"]
+    func testDisabledSwipesCancelDragsOnReplyTextButNotTaps() {
+        let app = launch()
+        defer { app.terminate() }
+        let body = app.buttons["Reply to you"]
+        drag(app, left: true, across: body)
+        assertStillInInbox(app, on: body)
+        body.swipeRight(velocity: .fast)
+        assertStillInInbox(app, on: body)
+        XCTAssertEqual(app.buttons["notifications.favourite.360"].label, "Like")
+        body.tap()
+        XCTAssertTrue(app.buttons["statusDetail.quickReplyBar"].waitForExistence(timeout: 5))
+    }
+
+    func testUnassignedSwipesDoNotOpenLikedPostOrFollower() {
+        let app = launch(swipes: "on")
+        defer { app.terminate() }
+        let targets = [("An incoming like", "statusDetail.quickReplyBar"),
+                       ("notifications.action.356", "profile.moreButton")]
+        XCTAssertTrue(app.buttons["Reply to you"].waitForExistence(timeout: 8))
+        for (source, destination) in targets {
+            let item = app.buttons[source]
+            for _ in 0..<3 where !item.exists || !item.isHittable { app.swipeUp(velocity: .slow) }
+            drag(app, left: true, across: item)
+            assertStillInInbox(app, on: item)
+            item.swipeRight(velocity: .fast)
+            assertStillInInbox(app, on: item)
+            item.tap()
+            XCTAssertTrue(app.buttons[destination].waitForExistence(timeout: 5))
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+    }
+
+    func testOnlyAssignedDirectionActsOnReplyText() {
+        let app = launch(swipes: "on")
+        defer { app.terminate() }
+        app.buttons["inbox.notificationSettings"].tap()
+        app.buttons["notificationSettings.swipes"].tap()
+        app.buttons["notificationSwipes.reply.left"].tap()
+        app.buttons["None"].firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+
+        let body = app.buttons["Reply to you"]
+        drag(app, left: true, across: body)
+        assertStillInInbox(app, on: body)
+        XCTAssertEqual(app.buttons["notifications.favourite.360"].label, "Like")
+        drag(app, left: false, across: body)
+        XCTAssertTrue(app.textViews["compose.textInput"].waitForExistence(timeout: 8))
+    }
+
+    private func assertStillInInbox(_ app: XCUIApplication, on item: XCUIElement) {
+        XCTAssertTrue(app.buttons["inbox.filter.all"].isHittable)
+        XCTAssertTrue(item.isHittable)
+        XCTAssertFalse(app.textViews["compose.textInput"].exists)
+    }
+
+    private func drag(_ app: XCUIApplication, left: Bool, across target: XCUIElement? = nil) {
+        let button = target ?? app.buttons["notifications.favourite.360"]
         XCTAssertTrue(button.waitForExistence(timeout: 8))
+        XCTAssertTrue(button.isHittable)
         let window = app.windows.firstMatch
         let y = button.frame.midY / window.frame.height
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.78 : 0.25, dy: y))
