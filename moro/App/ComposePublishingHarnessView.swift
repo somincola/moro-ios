@@ -8,6 +8,7 @@ struct ComposePublishingHarnessView: View {
     @StateObject private var fixture = ComposePublishingFixtureState()
     @StateObject private var coordinator = RootTabCoordinator()
     @State private var movieReady = false
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack {
@@ -66,6 +67,7 @@ struct ComposePublishingHarnessView: View {
                     }
                 }
                 .environmentObject(fixture.appState)
+                .moroTheme(MoroTheme(colorScheme: colorScheme, accent: .monochrome))
                 .overlay(alignment: .top) {
                     if fixture.scenario == "delayed-dismiss", fixture.dismissalRequested {
                         Text("Dismissal requested").accessibilityIdentifier("publishFixture.dismissalRequested")
@@ -86,7 +88,7 @@ private final class ComposePublishingFixtureState: ObservableObject {
     @Published var publishedStatus: Status?
     @Published var dismissalRequested = false
     @Published var isRefreshing = false
-    var needsMovie: Bool { scenario == "paste" }
+    var needsMovie: Bool { scenario == "paste" || scenario == "paste-fail" }
 
     init() {
         let appState = AppState()
@@ -132,6 +134,7 @@ final class ComposePublishingFixtureProtocol: URLProtocol, @unchecked Sendable {
     private struct State {
         var posts: [String: Data] = [:]
         var requests = 0
+        var uploads = 0
     }
     private static let lock = NSLock()
     private static var states: [String: State] = [:]
@@ -161,6 +164,7 @@ final class ComposePublishingFixtureProtocol: URLProtocol, @unchecked Sendable {
             let url = request.url!
             var data: Data
             var losesResponse = false
+            var rejectUpload = false
             if url.path == "/api/v1/statuses", request.httpMethod == "POST" {
                 let body = try JSONSerialization.jsonObject(with: requestBody()) as? [String: Any]
                 let text = body?["status"] as? String ?? ""
@@ -185,6 +189,14 @@ final class ComposePublishingFixtureProtocol: URLProtocol, @unchecked Sendable {
                     return stored
                 }
             } else if url.path == "/api/v2/media" || url.path == "/api/v1/media" {
+                if ProcessInfo.processInfo.environment["UITEST_PUBLISH_SCENARIO"] == "paste-fail" {
+                    rejectUpload = Self.lock.withLock {
+                        var state = Self.states[url.host!] ?? State()
+                        state.uploads += 1
+                        Self.states[url.host!] = state
+                        return state.uploads == 1
+                    }
+                }
                 let gif = requestBody().range(of: Data("image/gif".utf8)) != nil
                 data = try JSONSerialization.data(withJSONObject: [
                     "id": gif ? "fixture-gif" : "fixture-photo", "type": gif ? "gifv" : "image",
@@ -200,12 +212,15 @@ final class ComposePublishingFixtureProtocol: URLProtocol, @unchecked Sendable {
             } else {
                 data = Data("[]".utf8)
             }
-            let result = data
+            let reject = rejectUpload
+            let result = reject ? Data(#"{"error":"Upload failed"}"#.utf8) : data
             let fail = losesResponse
             delivery = Task {
                 let scenario = ProcessInfo.processInfo.environment["UITEST_PUBLISH_SCENARIO"]
                 let delay: UInt64
-                if url.path == "/api/v1/statuses/refresh" {
+                if reject {
+                    delay = 6_000_000_000
+                } else if url.path == "/api/v1/statuses/refresh" {
                     delay = 15_000_000_000
                 } else if self.request.httpMethod == "POST" {
                     delay = scenario == "slow-post" || scenario == "slow-reply" ? 8_000_000_000
@@ -220,7 +235,7 @@ final class ComposePublishingFixtureProtocol: URLProtocol, @unchecked Sendable {
                 if fail {
                     self.client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
                 } else {
-                    let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                    let response = HTTPURLResponse(url: url, statusCode: reject ? 422 : 200, httpVersion: nil,
                         headerFields: ["Content-Type": "application/json"])!
                     self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                     self.client?.urlProtocol(self, didLoad: result)

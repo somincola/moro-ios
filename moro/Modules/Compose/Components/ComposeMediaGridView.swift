@@ -333,7 +333,7 @@ private struct ComposeMediaTileView: View {
                         Button(action: onRetry) {
                             Text(MoroL10n.ComposeMedia.retry)
                                 .font(theme.typography.caption)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(theme.colors.surfaceBase)
                                 .padding(.horizontal, theme.spacing.m)
                                 .padding(.vertical, theme.spacing.s)
                                 .background(
