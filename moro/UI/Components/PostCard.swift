@@ -74,8 +74,9 @@ struct PostCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !followedTags.isEmpty {
-                let visible = followedTags.prefix(2).joined(separator: "  ")
-                let more = followedTags.count > 2 ? "  +\(followedTags.count - 2)" : ""
+                let limit = theme.dynamicTypeSize.isAccessibilitySize ? 1 : 2
+                let visible = followedTags.prefix(limit).joined(separator: "  ")
+                let more = followedTags.count > limit ? "  +\(followedTags.count - limit)" : ""
                 (Text(MoroL10n.Topics.title + "  ") + Text(verbatim: visible).fontWeight(.semibold) + Text(verbatim: more))
                     .font(readingMetrics.contextHeaderFont)
                     .foregroundStyle(theme.colors.textSecondary)

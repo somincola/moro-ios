@@ -175,6 +175,7 @@ final class ProfileViewModel: ObservableObject {
     private let feedCoordinator: FeedCoordinator
     private let relationshipStore: RelationshipStore
     private let relationshipScope: String
+    private let relationshipClient: MastodonAPI
     private var cancellables = Set<AnyCancellable>()
     var currentAccountID: String? // Allow updating from ProfileView
     
@@ -286,6 +287,7 @@ final class ProfileViewModel: ObservableObject {
         let store = relationshipStore ?? .shared
         self.relationshipStore = store
         self.relationshipScope = store.activeScope
+        self.relationshipClient = (apiClient as? MastodonClient)?.sessionSnapshot() ?? apiClient
         // Open on the last-known relationship; loading revalidates it in the background.
         if !accountID.isEmpty, let known = store.relationship(for: accountID, scope: store.activeScope) {
             relationship = known
@@ -683,8 +685,13 @@ final class ProfileViewModel: ObservableObject {
         
         do {
             let version = relationshipRevision
-            let relationships = try await apiClient.fetchRelationships(accountIDs: [targetAccountID])
-            guard relationshipRevision == version, relationshipScope == relationshipStore.activeScope else { return }
+            let cachedVersion = relationshipStore.version(for: targetAccountID, scope: relationshipScope)
+            let relationships = try await relationshipClient.fetchRelationships(accountIDs: [targetAccountID])
+            guard relationshipRevision == version else { return }
+            guard relationshipStore.version(for: targetAccountID, scope: relationshipScope) == cachedVersion else {
+                relationship = relationshipStore.relationship(for: targetAccountID, scope: relationshipScope)
+                return
+            }
             if let fetched = relationships.first(where: { $0.id == targetAccountID }) {
                 relationship = fetched
             } else {
@@ -709,9 +716,9 @@ final class ProfileViewModel: ObservableObject {
             let updatedRelationship: Relationship
             if shouldUnfollow {
                 // The unfollow endpoint also cancels an outgoing follow request.
-                updatedRelationship = try await apiClient.unfollowAccount(id: targetAccountID)
+                updatedRelationship = try await relationshipClient.unfollowAccount(id: targetAccountID)
             } else {
-                updatedRelationship = try await apiClient.followAccount(
+                updatedRelationship = try await relationshipClient.followAccount(
                     id: targetAccountID,
                     reblogs: true,
                     notify: false
@@ -743,7 +750,7 @@ final class ProfileViewModel: ObservableObject {
         
         do {
             // Update notification setting by calling follow API again
-            self.relationship = try await apiClient.followAccount(
+            self.relationship = try await relationshipClient.followAccount(
                 id: targetAccountID,
                 reblogs: nil, // Keep existing setting
                 notify: !relationship.notifying
@@ -767,7 +774,7 @@ final class ProfileViewModel: ObservableObject {
         defer { isUpdatingReblogs = false }
 
         do {
-            let updated = try await apiClient.followAccount(
+            let updated = try await relationshipClient.followAccount(
                 id: targetAccountID,
                 reblogs: !relationship.showingReblogs,
                 notify: nil // Keep existing notification setting
@@ -786,7 +793,7 @@ final class ProfileViewModel: ObservableObject {
 
         let cleaned = comment.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            let updated = try await apiClient.setAccountNote(id: targetAccountID, comment: cleaned)
+            let updated = try await relationshipClient.setAccountNote(id: targetAccountID, comment: cleaned)
             relationship = updated
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             AppFeedbackCenter.shared.showSuccess(
@@ -810,7 +817,7 @@ final class ProfileViewModel: ObservableObject {
         defer { isUpdatingRelationship = false }
 
         do {
-            relationship = try await apiClient.muteAccount(
+            relationship = try await relationshipClient.muteAccount(
                 id: targetAccountID,
                 notifications: notifications,
                 duration: duration
@@ -835,7 +842,7 @@ final class ProfileViewModel: ObservableObject {
         defer { isUpdatingRelationship = false }
 
         do {
-            relationship = try await apiClient.unmuteAccount(id: targetAccountID)
+            relationship = try await relationshipClient.unmuteAccount(id: targetAccountID)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             AppFeedbackCenter.shared.showSuccess(MoroL10n.PostMenu.userUnmuted)
             return true
@@ -864,9 +871,9 @@ final class ProfileViewModel: ObservableObject {
         
         do {
             if relationship?.blocking == true {
-                relationship = try await apiClient.unblockAccount(id: targetAccountID)
+                relationship = try await relationshipClient.unblockAccount(id: targetAccountID)
             } else {
-                relationship = try await apiClient.blockAccount(id: targetAccountID)
+                relationship = try await relationshipClient.blockAccount(id: targetAccountID)
             }
         } catch {
             AppLogger.error("Failed to toggle block: \(error)")
@@ -964,7 +971,7 @@ final class ProfileViewModel: ObservableObject {
             }
             
         case .relationship(let updatedRelationship):
-            guard updatedRelationship.id == resolvedAccountID else { break }
+            guard relationshipStore.activeScope == relationshipScope, updatedRelationship.id == resolvedAccountID else { break }
             if let previous = relationship, let current = account,
                previous.following != updatedRelationship.following {
                 let delta = updatedRelationship.following ? 1 : -1

@@ -76,6 +76,49 @@ struct HomeTopicIndexTests {
         #expect(calls == 1)
     }
 
+    @Test func offlineRecoveryAndLatePageFailureKeepTheCompleteIndex() async {
+        let api = MockMastodonAPI(), store = RelationshipStore()
+        store.activeScope = "a"
+        let index = HomeTopicIndex(scope: "a", api: api, feed: FeedCoordinator(), relationships: store)
+        api.fetchFollowedTagsHandler = { _, _ in throw URLError(.notConnectedToInternet) }
+        await index.refresh()
+        #expect(index.needsRefresh && index.followed.isEmpty)
+        api.fetchFollowedTagsHandler = { _, _ in
+            .init(tags: [SearchTag(name: "Swift", url: url, history: nil)], nextMaxID: nil)
+        }
+        await index.refresh()
+        #expect(!index.needsRefresh && index.followed == ["swift"])
+        api.fetchFollowedTagsHandler = { cursor, _ in
+            guard cursor == nil else { throw URLError(.timedOut) }
+            return .init(tags: [SearchTag(name: "Other", url: url, history: nil)], nextMaxID: "page2")
+        }
+        await index.refresh()
+        #expect(index.needsRefresh && index.followed == ["swift"])
+        var pages = 0
+        api.fetchFollowedTagsHandler = { _, _ in
+            pages += 1
+            return .init(tags: [SearchTag(name: String(pages), url: url, history: nil)], nextMaxID: String(pages))
+        }
+        await index.refresh()
+        #expect(pages == 100 && index.needsRefresh && index.followed == ["swift"])
+    }
+
+    @Test func staleProfileReadCannotReplaceAnotherProfilesFollow() async {
+        let api = MockMastodonAPI(), store = RelationshipStore()
+        store.activeScope = "a"
+        let reader = ProfileViewModel(apiClient: api, accountID: "other", currentAccountID: "me", relationshipStore: store)
+        let writer = ProfileViewModel(apiClient: api, accountID: "other", currentAccountID: "me", relationshipStore: store)
+        api.followAccountHandler = { _, _, _ in relationship(following: true) }
+        api.fetchRelationshipsHandler = { _ in
+            await writer.toggleFollow()
+            return [relationship(following: false)]
+        }
+        await reader.loadRelationship()
+        #expect(reader.relationship?.following == true)
+        #expect(store.relationship(for: "other", scope: "a")?.following == true)
+        api.fetchRelationshipsHandler = nil
+    }
+
     @Test func followsRelationshipCursorsBatchesAuthorsAndObservesSessionChanges() async {
         let feed = FeedCoordinator()
         let api = MockMastodonAPI()
