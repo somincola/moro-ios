@@ -33,7 +33,12 @@ final class ReadingSurfaceUITests: XCTestCase {
             XCTAssertTrue(actor.isHittable)
             XCTAssertTrue(actor.label.contains("Albert"))
             let time = app.buttons["notifications.time.reply-notification"]
-            XCTAssertLessThanOrEqual(actor.frame.maxX, time.frame.minX + 1)
+            if size == 24 {
+                XCTAssertLessThanOrEqual(actor.frame.maxY, time.frame.minY + 1)
+                XCTAssertGreaterThan(actor.frame.width, app.frame.width / 2)
+            } else {
+                XCTAssertLessThanOrEqual(actor.frame.maxX, time.frame.minX + 1)
+            }
             attach(app, "notification-identity-\(size)-ax\(accessibility)")
             actor.tap()
             XCTAssertEqual(app.staticTexts["notification.tapResult"].label, "tap:profile:actor-2")

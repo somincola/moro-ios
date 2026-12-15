@@ -388,7 +388,10 @@ struct NotificationRow: View {
     @ViewBuilder
     private var personHeader: some View {
         if let account = primaryAccount {
-            HStack(alignment: .center, spacing: 4) {
+            let layout = needsWideTextColumn
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: reading.bylineLineSpacing))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: 4))
+            layout {
                 // Keep the entire identity a single profile target. Allow the
                 // handle to move below a long name before truncating either.
                 Button(action: { onAccountTap?() }) {
@@ -409,7 +412,16 @@ struct NotificationRow: View {
                 .layoutPriority(1)
                 .accessibilityIdentifier("notifications.actor.\(notification.id)")
 
-                eventButton(part: "time") { metaTime }
+                eventButton(part: "time") {
+                    if needsWideTextColumn {
+                        Text(DateFormatting.relativeString(for: notification.createdAt))
+                            .font(reading.metadataFont)
+                            .foregroundStyle(subtleMetaColor)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        metaTime
+                    }
+                }
             }
             .frame(minHeight: identityLineHeight, alignment: .center)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -484,7 +496,7 @@ struct NotificationRow: View {
             account: account,
             typography: .bodyStrong,
             textColor: theme.colors.textPrimary,
-            lineLimit: 1,
+            lineLimit: needsWideTextColumn && !usesIntrinsicWidth ? 2 : 1,
             truncationMode: .tail,
             allowsTightening: true,
             fontOverride: reading.displayNameFont,
@@ -507,7 +519,7 @@ struct NotificationRow: View {
         let handle = Text("@\(account.acct)")
             .font(reading.contextHeaderFont)
             .foregroundStyle(subtleMetaColor)
-            .lineLimit(1)
+            .lineLimit(needsWideTextColumn && !usesIntrinsicWidth ? 2 : 1)
             .truncationMode(.middle)
 
         if usesIntrinsicWidth {
