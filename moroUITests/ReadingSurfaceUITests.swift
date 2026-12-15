@@ -143,10 +143,17 @@ final class ReadingSurfaceUITests: XCTestCase {
         XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertEqual(edit.frame.minY, y, accuracy: 2)
         attach(app, "profile-statusbar-top")
-        XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertGreaterThan(app.frame.width, app.frame.height)
-        XCUIDevice.shared.orientation = .portrait
-        XCTAssertLessThan(app.frame.width, app.frame.height)
+        // The rotation notification arrives before the final window frame on iOS 18.
+        let portrait = app.frame.size
+        func rotate(to orientation: UIDeviceOrientation, expected: CGSize) {
+            XCUIDevice.shared.orientation = orientation
+            let sized = NSPredicate { _, _ in app.frame.size == expected }
+            let wait = XCTNSPredicateExpectation(predicate: sized, object: app)
+            XCTAssertEqual(XCTWaiter.wait(for: [wait], timeout: 5), .completed)
+            XCTAssertEqual(app.frame.size, expected)
+        }
+        rotate(to: .landscapeLeft, expected: CGSize(width: portrait.height, height: portrait.width))
+        rotate(to: .portrait, expected: portrait)
         attach(app, "profile-statusbar-return")
         XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertEqual(edit.frame.minY, y, accuracy: 2)
