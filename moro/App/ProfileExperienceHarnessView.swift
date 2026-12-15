@@ -54,7 +54,11 @@ struct ProfileExperienceHarnessView: View {
                     AnyView(ProfileView(account: ProfileFixtureProtocol.account(), onLogout: {}, apiClient: client)),
                     router: coordinator.meRouter),
                 routeView: { route, router in
-                    routedView(
+                    // Exercise the real link routing and back stack without opening a remote site.
+                    if case .webPreview(let url) = route {
+                        return AnyView(Text(verbatim: url.absoluteString).accessibilityIdentifier("profile.linkTarget"))
+                    }
+                    return routedView(
                         AppRouteViewFactory(apiClient: client, appState: appState, cacheManager: .shared)
                             .view(for: route), router: router)
                 }
@@ -206,7 +210,10 @@ final class ProfileFixtureProtocol: URLProtocol, @unchecked Sendable {
             payload["display_name"] = "爱读书的 Albert With A Very Long Display Name"
         }
         if compactInfo {
-            payload["note"] = "<p>Indie developer and creator of Moro for Mastodon.</p><p>Building thoughtful products for the open web.</p><p>Happy to be here—nice to meet you all! 👋</p>"
+            let greeting = "Happy to be here—nice to meet you all! 👋"
+            let lastParagraph = ProcessInfo.processInfo.arguments.contains("UITEST_PROFILE_BIO_LINK")
+                ? "<a href=\"https://profile-fixture.invalid/bio\">\(greeting)</a>" : greeting
+            payload["note"] = "<p>Indie developer and creator of Moro for Mastodon.</p><p>Building thoughtful products for the open web.</p><p>\(lastParagraph)</p>"
             payload["fields"] = [
                 ["name": "X", "value": "<a href=\"https://x.com/hey_akie\">x.com/hey_akie</a>"],
                 ["name": "blog", "value": "<a href=\"https://somlar.com\">somlar.com</a>", "verified_at": "2026-09-27T00:00:00.000Z"],

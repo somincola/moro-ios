@@ -127,6 +127,7 @@ enum ProfileStickyTabLogic {
 }
 
 struct ProfileChromeLayout: Equatable {
+    let tabBarHeight: CGFloat
     let pinnedContentHeight: CGFloat
     let tabPlacement: ProfileTabPlacement
     let tabOverlayOffset: CGFloat?
@@ -152,6 +153,7 @@ struct ProfileTabScrollPosition: ViewModifier {
     let currentScrollOffset: CGFloat
     let currentPlacement: ProfileTabPlacement
     let pinThreshold: CGFloat
+    let viewportHeight: CGFloat
     let scrollToTopRequest: Int
     let reportOffset: (CGFloat) -> Void
 
@@ -161,6 +163,7 @@ struct ProfileTabScrollPosition: ViewModifier {
         currentScrollOffset: CGFloat,
         currentPlacement: ProfileTabPlacement,
         pinThreshold: CGFloat,
+        viewportHeight: CGFloat,
         scrollToTopRequest: Int,
         reportOffset: @escaping (CGFloat) -> Void
     ) {
@@ -170,6 +173,7 @@ struct ProfileTabScrollPosition: ViewModifier {
         self.currentScrollOffset = currentScrollOffset
         self.currentPlacement = currentPlacement
         self.pinThreshold = pinThreshold
+        self.viewportHeight = viewportHeight
         self.scrollToTopRequest = scrollToTopRequest
         self.reportOffset = reportOffset
     }
@@ -231,6 +235,13 @@ struct ProfileTabScrollPosition: ViewModifier {
                     reportOffset(max(0, offset))
                 }
             }
+            .onChange(of: viewportHeight) { previous, current in
+                // Returning from a detail restores the system tab bar. The shorter
+                // filler can otherwise pull a short, pinned page below the nav bar.
+                guard isActive, current < previous, currentPlacement == .topPinned,
+                      abs(currentScrollOffset - pinThreshold) <= 1 else { return }
+                position.scrollTo(y: pinThreshold)
+            }
             .onChange(of: scrollToTopRequest) { _, _ in
                 if isActive {
                     pendingScrollTarget = nil
@@ -247,16 +258,18 @@ struct ProfileChromeState: Equatable {
     var isRefreshing = false
     var isPullRefreshArmed = false
     var headerHeight: CGFloat = 0
-    var tabBarHeight: CGFloat = 0
+    // Only Posts has the featured-tag row. Resizing a retained page to another
+    // tab's bar can clamp its scroll position before that page becomes active.
+    private var tabBarHeights: [ProfileViewModel.Tab: CGFloat] = [:]
 
     mutating func updateHeaderHeight(_ height: CGFloat) {
         guard height > 1, abs(headerHeight - height) > 0.5 else { return }
         headerHeight = height
     }
 
-    mutating func updateTabBarHeight(_ height: CGFloat) {
-        guard height > 1, abs(tabBarHeight - height) > 0.5 else { return }
-        tabBarHeight = height
+    mutating func updateTabBarHeight(_ height: CGFloat, for tab: ProfileViewModel.Tab) {
+        guard height > 1, abs((tabBarHeights[tab] ?? 0) - height) > 0.5 else { return }
+        tabBarHeights[tab] = height
     }
 
     @discardableResult
@@ -322,9 +335,12 @@ struct ProfileChromeState: Equatable {
     }
 
     func layout(
+        for tab: ProfileViewModel.Tab,
         viewportHeight: CGFloat,
         topChromeHeight: CGFloat
     ) -> ProfileChromeLayout {
+        // Use the initial page's measurement until the new tab reports its own.
+        let tabBarHeight = tabBarHeights[tab] ?? tabBarHeights[.posts] ?? 0
         let placement = ProfileStickyTabLogic.placement(
             headerHeight: headerHeight,
             topChromeHeight: topChromeHeight,
@@ -334,6 +350,7 @@ struct ProfileChromeState: Equatable {
         )
 
         return ProfileChromeLayout(
+            tabBarHeight: tabBarHeight,
             pinnedContentHeight: max(
                 1,
                 viewportHeight - topChromeHeight - tabBarHeight

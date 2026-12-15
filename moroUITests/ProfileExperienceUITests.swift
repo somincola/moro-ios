@@ -1,6 +1,24 @@
 import UIKit
 import XCTest
 
+extension XCUIApplication {
+    // Stop once the full bottom edge clears the docked bar's 6 pt shadow.
+    // Scrolling for extra space after the bar moves with the header overshoots the last field.
+    func revealProfileBottom(of element: XCUIElement, above tabs: XCUIElement) {
+        XCTAssertTrue(element.waitForExistence(timeout: 5))
+        let origin = coordinate(withNormalizedOffset: .zero)
+        for _ in 0..<12 {
+            let gap = element.frame.maxY - tabs.frame.minY
+            if gap <= -6 { break }
+            let start = origin.withOffset(CGVector(dx: frame.midX, dy: frame.height * 0.6))
+            let end = start.withOffset(CGVector(dx: 0, dy: -min(gap + 80, frame.height * 0.28)))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.25)
+        }
+        XCTAssertLessThanOrEqual(element.frame.maxY, tabs.frame.minY - 6)
+        XCTAssertGreaterThan(element.frame.maxY, navigationBars.firstMatch.frame.maxY + 30)
+    }
+}
+
 @MainActor
 final class ProfileExperienceUITests: XCTestCase {
     private let rawLink = "https://example.com/a/long/path?first=1&second=2"
@@ -132,6 +150,18 @@ final class ProfileExperienceUITests: XCTestCase {
         }
     }
 
+    func testVisitorCanFollowFromTheProfileHeader() {
+        let app = launch(extra: ["UITEST_OTHER_PROFILE": "1", "UITEST_PROFILE_RELATIONSHIP": "notFollowing"])
+        defer { app.terminate() }
+        let follow = app.buttons["profile.follow"]
+        XCTAssertTrue(follow.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(app.buttons["profile.editButton"].exists)
+        XCTAssertEqual(follow.label, "Follow")
+        follow.tap()
+        XCTAssertTrue(follow.wait(for: \.label, toEqual: "Following", timeout: 5))
+        XCTAssertTrue(app.buttons["profile.notificationToggle"].isHittable)
+    }
+
     func testFollowStateWaitsForTheServerAndBellShowsSubscriptionState() {
         for scheme in ["light", "dark"] {
             let app = launch(extra: ["UITEST_OTHER_PROFILE": "1", "UITEST_PROFILE_RELATIONSHIP": "following",
@@ -206,18 +236,21 @@ final class ProfileExperienceUITests: XCTestCase {
                 let posts = app.buttons["profile.tab.posts"].firstMatch
                 if large {
                     let blog = app.staticTexts["somlar.com"].firstMatch
-                    for _ in 0..<10 {
-                        if blog.frame.maxY < posts.frame.minY - 24 { break }
-                        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-                            .press(forDuration: 0.1,
-                                thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)),
-                                withVelocity: .slow, thenHoldForDuration: 0.2)
-                    }
+                    app.revealProfileBottom(of: blog, above: posts)
                     XCTAssertTrue(blog.isHittable, "Fields below a long bio must remain reachable")
-                    XCTAssertGreaterThan(blog.frame.minY, app.navigationBars.firstMatch.frame.maxY)
-                    XCTAssertLessThan(blog.frame.maxY, posts.frame.minY - 24,
-                        "The last field must not be hidden behind docked tabs")
+                    let frame = blog.frame
+                    XCTAssertGreaterThan(frame.minY, app.navigationBars.firstMatch.frame.maxY)
+                    XCTAssertLessThan(frame.midY, posts.frame.minY - 24)
                     attach(app, "profile-compact-fields-\(suffix)")
+                    // An element tap can auto-scroll the field. Hit the visible link directly.
+                    app.coordinate(withNormalizedOffset: .zero)
+                        .withOffset(CGVector(dx: frame.minX + 12, dy: frame.midY)).tap()
+                    let target = app.staticTexts["profile.linkTarget"]
+                    XCTAssertTrue(target.waitForExistence(timeout: 5))
+                    XCTAssertEqual(target.label, "https://somlar.com")
+                    back(app)
+                    XCTAssertTrue(blog.wait(for: \.isHittable, toEqual: true, timeout: 5))
+                    XCTAssertEqual(blog.frame.minY, frame.minY, accuracy: 2)
                 }
                 reveal(posts, in: app)
                 XCTAssertTrue(posts.isHittable)
@@ -780,8 +813,11 @@ final class ProfileExperienceUITests: XCTestCase {
         func scrollToItem(_ item: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> CGFloat {
             let window = app.frame
             for _ in 0..<16 {
-                var start = 0.78
-                var end = 0.43
+                // On SE the docked section bar covers 78% of the way down the screen.
+                // Start in the scroll view until the bar moves to the top.
+                let tabY = posts.frame.minY
+                var start = tabY > window.midY ? min(0.78, (tabY - 24) / window.height) : 0.78
+                var end = start - 0.35
                 if item.exists {
                     let frame = item.frame
                     if item.isHittable, (window.height * 0.23 ... window.height * 0.89).contains(frame.midY) {

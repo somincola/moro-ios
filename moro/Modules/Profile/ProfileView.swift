@@ -158,11 +158,10 @@ struct ProfileView: View {
         return GeometryReader { geometry in
             let topSafeInset = resolvedTopSafeInset(geometry.safeAreaInsets.top)
             let topChromeHeight = navigationChromeHeight(topSafeInset: topSafeInset)
-            let chromeLayout = chromeState.layout(
-                viewportHeight: geometry.size.height,
-                topChromeHeight: topChromeHeight
-            )
             let contentID = viewModel.selectedContentID
+            let chromeLayout = chromeState.layout(
+                for: contentID.tab, viewportHeight: geometry.size.height, topChromeHeight: topChromeHeight
+            )
             // Keep a tab's native list and measured rows only while it has content to return to.
             let pages = viewModel.availableTabs.map { viewModel.contentID(for: $0) }.filter {
                 $0 == contentID || (retainedTabs.contains($0) && viewModel.hasContent(for: $0.tab))
@@ -193,9 +192,12 @@ struct ProfileView: View {
                 .ignoresSafeArea(.container, edges: .horizontal)
 
                 ForEach(pages, id: \.self) { page in
+                    let pageLayout = page == contentID ? chromeLayout : chromeState.layout(
+                        for: page.tab, viewportHeight: geometry.size.height, topChromeHeight: topChromeHeight
+                    )
                     profileScrollPage(page, profileEmoji: emoji, isActive: page == contentID, topSafeInset: topSafeInset,
-                                      topChromeHeight: topChromeHeight,
-                                      chromeLayout: chromeLayout, pinThreshold: pin, initialOffset: firstOffset)
+                                      viewportHeight: geometry.size.height, topChromeHeight: topChromeHeight,
+                                      chromeLayout: pageLayout, pinThreshold: pin, initialOffset: firstOffset)
                 }
 
                 profileNavigationChromeBackground(
@@ -329,7 +331,7 @@ struct ProfileView: View {
     }
 
     private func profileScrollPage(_ id: ProfileViewModel.TabContentID, profileEmoji: ProfileAccountEmoji, isActive: Bool, topSafeInset: CGFloat,
-                                   topChromeHeight: CGFloat,
+                                   viewportHeight: CGFloat, topChromeHeight: CGFloat,
                                    chromeLayout: ProfileChromeLayout, pinThreshold: CGFloat,
                                    initialOffset: CGFloat) -> some View {
         let textCollapseCoordinator = textCollapseCoordinatorStore.coordinator(forKey: "\(id.tab.rawValue)")
@@ -354,7 +356,7 @@ struct ProfileView: View {
                                 }
                             }
                     } else {
-                        Color.clear.frame(height: chromeState.tabBarHeight)
+                        Color.clear.frame(height: chromeLayout.tabBarHeight)
                     }
 
                     ProfileContentStream(viewModel: viewModel, tab: id.tab, apiClient: apiClient, postActions: postActions)
@@ -370,6 +372,7 @@ struct ProfileView: View {
                 currentScrollOffset: chromeState.scrollOffset,
                 currentPlacement: chromeLayout.tabPlacement,
                 pinThreshold: pinThreshold,
+                viewportHeight: viewportHeight,
                 scrollToTopRequest: scrollToTopRequest
             ) { offset in
                 if id == viewModel.selectedContentID { updateScrollState(offset) }
@@ -382,7 +385,7 @@ struct ProfileView: View {
             .postTextCollapseContainer(
                 coordinator: textCollapseCoordinator,
                 isActive: isActive,
-                topExtraInset: topChromeHeight + chromeState.tabBarHeight,
+                topExtraInset: topChromeHeight + chromeLayout.tabBarHeight,
                 bottomOverlayPadding: 12,
                 onScrollToRow: { rowID in
                     if reduceMotion {
@@ -404,7 +407,7 @@ struct ProfileView: View {
                 if id == viewModel.selectedContentID { chromeState.updateHeaderHeight(height) }
             }
             .onPreferenceChange(ProfileTabBarHeightKey.self) { height in
-                if id == viewModel.selectedContentID { chromeState.updateTabBarHeight(height) }
+                if id == viewModel.selectedContentID { chromeState.updateTabBarHeight(height, for: id.tab) }
             }
             .environment(\.moroPlaybackScope, isActive ? playbackScope : inactivePlayback)
             .opacity(isActive ? 1 : 0)
@@ -924,20 +927,33 @@ struct ProfileView: View {
         let acc = viewModel.account ?? account
         let avatarSize: CGFloat = 76
 
-        HStack(alignment: .bottom, spacing: theme.spacing.m) {
-            profileAvatar(account: acc, size: avatarSize)
+        let avatar = profileAvatar(account: acc, size: avatarSize)
             .overlay(
                 Circle()
                     .stroke(theme.colors.surfaceBase, lineWidth: 3)
             )
             .shadow(color: .black.opacity(0.14), radius: 5, x: 0, y: 2)
 
-            Spacer()
-
+        Group {
             if isCurrentUser {
-                editProfileButton
+                // Keep the avatar on the banner edge even when the title needs its own row.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .bottom, spacing: theme.spacing.m) {
+                        avatar
+                        Spacer(minLength: 0)
+                        editProfileButton.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: theme.spacing.s) {
+                        avatar
+                        editProfileButton.frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                }
             } else {
-                actionButtons
+                HStack(alignment: .bottom, spacing: theme.spacing.m) {
+                    avatar
+                    Spacer()
+                    actionButtons
+                }
             }
         }
         .padding(.horizontal, theme.spacing.contentHorizontalInset)
@@ -1054,8 +1070,6 @@ struct ProfileView: View {
     // MARK: - Action Buttons
 
     @ViewBuilder
-    /// Own-profile counterpart of the Follow button: same footprint, secondary surface,
-    /// so the header keeps its geometry and "my profile" reads differently at a glance.
     private var editProfileButton: some View {
         Button {
             router.navigate(to: .editProfile)
@@ -1063,9 +1077,11 @@ struct ProfileView: View {
             Text(MoroL10n.Profile.editProfileButton)
                 .font(theme.typography.body)
                 .fontWeight(.semibold)
-                .lineLimit(1)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(theme.colors.textPrimary)
                 .padding(.horizontal, 20)
+                .padding(.vertical, theme.spacing.xs)
                 .frame(minHeight: 36)
                 .moroRelationshipControlSurface(.secondary, theme: theme)
                 .frame(minHeight: 44)

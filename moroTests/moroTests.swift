@@ -3577,14 +3577,14 @@ struct moroTests {
         var state = ProfileChromeState()
 
         state.updateHeaderHeight(900)
-        state.updateTabBarHeight(50)
+        state.updateTabBarHeight(50, for: .posts)
         state.updateHeaderHeight(900.4)
 
         #expect(state.headerHeight == 900)
-        #expect(state.tabBarHeight == 50)
         #expect(
-            state.layout(viewportHeight: 800, topChromeHeight: 100)
+            state.layout(for: .posts, viewportHeight: 800, topChromeHeight: 100)
                 == ProfileChromeLayout(
+                    tabBarHeight: 50,
                     pinnedContentHeight: 650,
                     tabPlacement: .bottomDocked,
                     tabOverlayOffset: 750
@@ -3603,6 +3603,21 @@ struct moroTests {
         state.finishRefresh()
         #expect(!state.isRefreshing)
         #expect(state.pullDistance == 0)
+    }
+
+    @Test @MainActor func profileRetainedPagesKeepTheirOwnMeasuredTabHeight() {
+        var state = ProfileChromeState()
+        state.updateHeaderHeight(900)
+        state.updateTabBarHeight(108, for: .posts)
+        let posts = state.layout(for: .posts, viewportHeight: 800, topChromeHeight: 100)
+        #expect(posts.tabOverlayOffset == 692)
+        #expect(posts.pinnedContentHeight == 592)
+
+        state.updateTabBarHeight(60, for: .replies)
+        let replies = state.layout(for: .replies, viewportHeight: 800, topChromeHeight: 100)
+        #expect(replies.tabOverlayOffset == 740)
+        #expect(replies.pinnedContentHeight == 640)
+        #expect(state.layout(for: .posts, viewportHeight: 800, topChromeHeight: 100) == posts)
     }
 
     @Test @MainActor func profileLoadedEmptyTabDoesNotRequestAgain() async throws {
