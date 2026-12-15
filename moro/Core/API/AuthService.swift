@@ -10,6 +10,13 @@ import UIKit
 import Combine
 import CryptoKit
 
+extension OAuthTokenResponse {
+    /// An omitted scope is common on older servers and conveys no denial.
+    var pushScopeGranted: Bool? {
+        scope.map { $0.split(whereSeparator: \.isWhitespace).contains("push") }
+    }
+}
+
 @MainActor
 final class AuthService: ObservableObject {
     // Avoid synthesized isolated teardown on the iOS 26.0–26.2 concurrency runtime.
@@ -222,7 +229,8 @@ final class AuthService: ObservableObject {
             token: tokenResponse.accessToken,
             account: account,
             instanceURL: baseURL,
-            activate: true
+            activate: true,
+            pushScopeGranted: tokenResponse.pushScopeGranted
         )
 
         state = .authorized
@@ -351,7 +359,8 @@ final class AuthService: ObservableObject {
                 token: userAccessToken,
                 account: account,
                 instanceURL: baseURL,
-                activate: true
+                activate: true,
+                pushScopeGranted: registrationToken.pushScopeGranted
             )
             state = .authorized
             return .authenticated(token: userAccessToken, account: account, instanceURL: baseURL)

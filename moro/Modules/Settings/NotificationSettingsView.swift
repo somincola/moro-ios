@@ -245,7 +245,11 @@ private struct NotificationSettingsContentView: View {
                 }
                 .accessibilityIdentifier("notificationSettings.push.layout")
 
-                if pushSync.savingSettings.contains(accountKey) {
+                if pushSync.missingPushScope.contains(accountKey) {
+                    Label(MoroL10n.AppError.recoveryRelogin, systemImage: "bell.slash")
+                        .foregroundStyle(theme.colors.textSecondary)
+                        .accessibilityIdentifier("notificationSettings.push.scope")
+                } else if pushSync.savingSettings.contains(accountKey) {
                     HStack(spacing: 8) {
                         ProgressView()
                         Text(MoroL10n.EditProfile.saving)

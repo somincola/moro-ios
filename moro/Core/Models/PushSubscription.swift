@@ -33,6 +33,21 @@ public struct PushSubscription: Codable, Equatable, Sendable {
             case adminReport = "admin.report"
         }
 
+        // Older servers omit alert types they do not implement. Never enable an
+        // omitted switch when carrying this subscription across a token change.
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            func flag(_ key: CodingKeys) throws -> Bool {
+                try values.decodeIfPresent(Bool.self, forKey: key) ?? false
+            }
+            try self.init(
+                mention: flag(.mention), status: flag(.status), reblog: flag(.reblog),
+                follow: flag(.follow), followRequest: flag(.followRequest),
+                favourite: flag(.favourite), poll: flag(.poll), update: flag(.update),
+                adminSignUp: flag(.adminSignUp), adminReport: flag(.adminReport)
+            )
+        }
+
         public init(
             mention: Bool = false,
             status: Bool = false,
@@ -58,14 +73,15 @@ public struct PushSubscription: Codable, Equatable, Sendable {
         }
     }
 
-    public let id: Int?
+    // Mastodon has used numeric IDs. Other servers may return an opaque ULID.
+    public let id: String?
     public let endpoint: String?
     public let serverKey: String?
     public var alerts: Alerts
     public var policy: String?
 
     public init(
-        id: Int? = nil,
+        id: String? = nil,
         endpoint: String? = nil,
         serverKey: String? = nil,
         alerts: Alerts,
@@ -76,6 +92,19 @@ public struct PushSubscription: Codable, Equatable, Sendable {
         self.serverKey = serverKey
         self.alerts = alerts
         self.policy = policy
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        if let numericID = try? values.decode(Int64.self, forKey: .id) {
+            id = String(numericID)
+        } else {
+            id = try values.decodeIfPresent(String.self, forKey: .id)
+        }
+        endpoint = try values.decodeIfPresent(String.self, forKey: .endpoint)
+        serverKey = try values.decodeIfPresent(String.self, forKey: .serverKey)
+        alerts = try values.decode(Alerts.self, forKey: .alerts)
+        policy = try values.decodeIfPresent(String.self, forKey: .policy)
     }
 
     enum CodingKeys: String, CodingKey {

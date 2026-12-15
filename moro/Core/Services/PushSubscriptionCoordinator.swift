@@ -24,27 +24,34 @@ final class PushSubscriptionCoordinator: ObservableObject {
         var boosts: Bool
         var favourites: Bool
         var followers: Bool
+        var followRequests: Bool?
+
+        static func serverPolicy(_ value: String) -> String {
+            value == "following" ? "followed" : value
+        }
 
         init(settings: AppSettings) {
             switch settings.notificationPolicy {
             case .anyone: policy = "all"
             case .followers: policy = "follower"
-            case .followed: policy = "following"
+            case .followed: policy = "followed"
             case .noone: policy = "none"
             }
             mentions = settings.receiveMentionsAndReplies
             boosts = settings.receiveBoosts
             favourites = settings.receiveFavourites
             followers = settings.receiveNewFollowers
+            followRequests = followers
         }
 
         /// The choice a server subscription currently carries.
         init(subscription: PushSubscription) {
-            policy = subscription.policy ?? "all"
+            policy = Self.serverPolicy(subscription.policy ?? "all")
             mentions = subscription.alerts.mention
             boosts = subscription.alerts.reblog
             favourites = subscription.alerts.favourite
             followers = subscription.alerts.follow
+            followRequests = subscription.alerts.followRequest
         }
 
         func applying(to alerts: PushSubscription.Alerts) -> PushSubscription.Alerts {
@@ -53,11 +60,12 @@ final class PushSubscriptionCoordinator: ObservableObject {
             alerts.reblog = boosts
             alerts.favourite = favourites
             alerts.follow = followers
-            alerts.followRequest = followers
+            alerts.followRequest = followRequests ?? followers
             return alerts
         }
     }
 
+    @Published private(set) var missingPushScope = Set<String>()
     @Published private(set) var savingSettings = Set<String>()
     @Published private(set) var failedSettings = Set<String>()
     private static let pendingSettingsKey = "push_pending_settings_v1"
@@ -84,8 +92,13 @@ final class PushSubscriptionCoordinator: ObservableObject {
     }
 
     private static func loadSettings(_ userDefaults: UserDefaults, key: String) -> [String: Preferences] {
-        userDefaults.data(forKey: key)
+        let stored = userDefaults.data(forKey: key)
             .flatMap { try? JSONDecoder().decode([String: Preferences].self, from: $0) } ?? [:]
+        return stored.mapValues { saved in
+            var result = saved
+            result.policy = Preferences.serverPolicy(saved.policy)
+            return result
+        }
     }
 
     func saveSettings(_ preferences: Preferences, apiClient: MastodonAPI, accountKey: String) {
@@ -96,7 +109,7 @@ final class PushSubscriptionCoordinator: ObservableObject {
     }
 
     func resumeSettings(apiClient: MastodonAPI, sessionKey: String?) {
-        guard let key = sessionKey, pendingSettings[key] != nil, settingsTasks[key] == nil else { return }
+        guard let key = sessionKey, !missingPushScope.contains(key), pendingSettings[key] != nil, settingsTasks[key] == nil else { return }
         let client: MastodonAPI = (apiClient as? MastodonClient)?.sessionSnapshot() ?? apiClient
         let workID = UUID()
         settingsWorkIDs[key] = workID
@@ -129,13 +142,14 @@ final class PushSubscriptionCoordinator: ObservableObject {
             } catch {
                 guard !Task.isCancelled, self.settingsWorkIDs[key] == workID else { return }
                 self.failedSettings.insert(key)
-                AppLogger.error("[Push] settings sync failed: \(error)")
+                AppLogger.error("[Push] settings sync failed")
                 AppFeedbackCenter.shared.showError(MoroL10n.NotificationSettings.pushSaveFailed)
             }
         }
     }
 
     func removeSettings(for accountKey: String) {
+        missingPushScope.remove(accountKey)
         settingsWorkIDs.removeValue(forKey: accountKey)
         settingsTasks.removeValue(forKey: accountKey)?.cancel()
         pendingSettings.removeValue(forKey: accountKey)
@@ -169,8 +183,17 @@ final class PushSubscriptionCoordinator: ObservableObject {
     }
 
     /// Called whenever the app lands on the main UI for a session.
-    func activate(apiClient: MastodonAPI, sessionKey: String?) {
-        guard PushRegistrationCenter.isPushCapabilityEnabled else { return }
+    func activate(apiClient: MastodonAPI, sessionKey: String?, pushScopeGranted: Bool? = nil) {
+        guard PushRegistrationCenter.isPushCapabilityEnabled, let sessionKey else { return }
+        if pushScopeGranted == false {
+            missingPushScope.insert(sessionKey)
+            settingsTasks.removeValue(forKey: sessionKey)?.cancel()
+            settingsWorkIDs.removeValue(forKey: sessionKey)
+            savingSettings.remove(sessionKey)
+            tokenCancellable = nil
+            return
+        }
+        missingPushScope.remove(sessionKey)
         let apiClient: MastodonAPI = (apiClient as? MastodonClient)?.sessionSnapshot() ?? apiClient
         resumeSettings(apiClient: apiClient, sessionKey: sessionKey)
         let registration = PushRegistrationCenter.shared
@@ -224,7 +247,7 @@ final class PushSubscriptionCoordinator: ObservableObject {
         } catch {
             // Offline or a server hiccup says nothing about the subscription. Recreating
             // here would reset the user's alerts to defaults; retry on the next activation.
-            AppLogger.error("[Push] subscription check failed: \(error)")
+            AppLogger.error("[Push] subscription check failed")
             return
         }
 
@@ -259,7 +282,7 @@ final class PushSubscriptionCoordinator: ObservableObject {
         } catch {
             // Quietly retried on next launch/activation; the diagnostics page
             // surfaces the state for manual repair.
-            AppLogger.error("[Push] automatic subscription failed: \(error)")
+            AppLogger.error("[Push] automatic subscription failed")
         }
     }
 

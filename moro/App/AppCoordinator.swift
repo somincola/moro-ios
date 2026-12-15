@@ -305,7 +305,8 @@ final class AppCoordinator: ObservableObject {
         // main UI, then automatic relay subscription for this session.
         PushSubscriptionCoordinator.shared.activate(
             apiClient: apiClient,
-            sessionKey: authService.activeStoredSessionID()
+            sessionKey: activeSessionID,
+            pushScopeGranted: accountSessions.first { $0.id == activeSessionID }?.pushScopeGranted
         )
     }
 

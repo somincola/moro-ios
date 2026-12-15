@@ -5,6 +5,72 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct PushSettingsSyncTests {
+    @Test func decodesLegacyAndOpaqueSubscriptionIDsWithoutEnablingOmittedAlerts() throws {
+        for (id, expected) in [("42", "42"), (#""42""#, "42"), (#""01J1H8Y7746D3QNVKQY1T7XCH9""#, "01J1H8Y7746D3QNVKQY1T7XCH9")] {
+            let json = #"{"id":\#(id),"alerts":{"mention":true,"follow":true,"admin.report":true}}"#
+            let decoded = try JSONDecoder().decode(PushSubscription.self, from: Data(json.utf8))
+            #expect(decoded.id == expected)
+            #expect(decoded.alerts == PushSubscription.Alerts(mention: true, follow: true, adminReport: true))
+            let rebound = PushSubscriptionCoordinator.Preferences(subscription: decoded).applying(to: decoded.alerts)
+            #expect(!rebound.followRequest)
+            let encoded = try JSONEncoder().encode(decoded)
+            #expect(try JSONDecoder().decode(PushSubscription.self, from: encoded) == decoded)
+        }
+        for json in [#"{"id":false,"alerts":{}}"#, #"{"alerts":{"mention":"yes"}}"#, #"{"id":4}"#] {
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode(PushSubscription.self, from: Data(json.utf8))
+            }
+        }
+    }
+
+    @Test func grantedScopeIsTokenSpecificAndOmissionIsUnknown() throws {
+        for (scope, expected) in [("read push write", true), ("read push:other", false), ("", false)] {
+            let data = Data(#"{"access_token":"a","token_type":"Bearer","scope":"\#(scope)"}"#.utf8)
+            #expect(try JSONDecoder().decode(OAuthTokenResponse.self, from: data).pushScopeGranted == expected)
+        }
+        let data = Data(#"{"access_token":"a","token_type":"Bearer"}"#.utf8)
+        #expect(try JSONDecoder().decode(OAuthTokenResponse.self, from: data).pushScopeGranted == nil)
+        let (defaults, suite) = makeDefaults()
+        let keychain = KeychainService(service: suite, accessGroup: nil)
+        defer {
+            try? keychain.deleteAll()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let sessions = AccountSessionStore(keychain: keychain, userDefaults: defaults, syncBootstrapOnInit: false)
+        func save(_ token: String, scope: Bool? = nil) throws -> StoredAccountSession {
+            try sessions.saveSession(token: token, account: ThreadReadingFixtures.status("1").account,
+                instanceURL: URL(string: "https://push-fixture.invalid")!, activate: false, pushScopeGranted: scope)
+        }
+        let first = try save("a", scope: false)
+        #expect(try save("a").pushScopeGranted == false)
+        let replaced = try save("b")
+        #expect(replaced.id == first.id)
+        #expect(replaced.pushScopeGranted == nil)
+        #expect(try save("b", scope: true).pushScopeGranted == true)
+    }
+
+    @Test func oldPolicySpellingMigratesForQueuedAndConfirmedSettings() async throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let legacy = Data(#"{"a":{"policy":"following","mentions":false,"boosts":false,"favourites":true,"followers":false}}"#.utf8)
+        defaults.set(legacy, forKey: "push_pending_settings_v1")
+        defaults.set(legacy, forKey: "push_synced_settings_v1")
+        let store = PushSubscriptionCoordinator(userDefaults: defaults)
+        let api = MockMastodonAPI()
+        var updated: String?
+        api.fetchPushSubscriptionHandler = { subscription(.standardDefaults) }
+        api.updatePushSubscriptionHandler = { alerts, policy in
+            updated = policy
+            #expect(!alerts.mention && !alerts.follow && !alerts.followRequest)
+            return subscription(alerts, policy: policy)
+        }
+        store.resumeSettings(apiClient: api, sessionKey: "a")
+        try await finish(store, accountKey: "a")
+        #expect(updated == "followed")
+        #expect(PushSubscriptionCoordinator.Preferences(subscription: subscription(.standardDefaults, policy: "following")).policy == "followed")
+        #expect(PushSubscriptionCoordinator.Preferences(subscription: subscription(.standardDefaults, policy: nil)).policy == "all")
+    }
+
     @Test func quickChangesSyncAfterCallerReturnsAndPreserveOtherAlerts() async throws {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -163,7 +229,7 @@ struct PushSettingsSyncTests {
         #expect(store.savingSettings.isEmpty)
         #expect(store.failedSettings.isEmpty)
         let settings = AppSettings(userDefaults: defaults)
-        for (policy, expected) in [(AppSettings.NotificationPolicy.anyone, "all"), (.followers, "follower"), (.followed, "following"), (.noone, "none")] {
+        for (policy, expected) in [(AppSettings.NotificationPolicy.anyone, "all"), (.followers, "follower"), (.followed, "followed"), (.noone, "none")] {
             settings.notificationPolicy = policy
             #expect(PushSubscriptionCoordinator.Preferences(settings: settings).policy == expected)
         }
@@ -253,7 +319,7 @@ struct PushSettingsSyncTests {
         try await finish(relaunched, accountKey: "a")
         let recreated = try #require(created.first)
         #expect(!recreated.0.favourite && recreated.0.mention)
-        #expect(recreated.1 == "following")
+        #expect(recreated.1 == "followed")
         #expect(server?.alerts.favourite == false)
     }
 
@@ -304,7 +370,7 @@ struct PushSettingsSyncTests {
     }
 
     private func subscription(_ alerts: PushSubscription.Alerts, policy: String? = "all") -> PushSubscription {
-        PushSubscription(id: 1, endpoint: "https://relay.example/a", serverKey: nil, alerts: alerts, policy: policy)
+        PushSubscription(id: "1", endpoint: "https://relay.example/a", serverKey: nil, alerts: alerts, policy: policy)
     }
 
     private func finish(_ store: PushSubscriptionCoordinator, accountKey: String) async throws {

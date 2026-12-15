@@ -14,6 +14,7 @@ struct StoredAccountSession: Identifiable, Codable, Equatable {
     var instanceURLString: String
     var tokenStorageKey: String
     var lastUsedAt: Date
+    var pushScopeGranted: Bool? = nil
 
     var instanceURL: URL? {
         URL(string: instanceURLString)
@@ -164,7 +165,8 @@ final class AccountSessionStore {
         token: String,
         account: Account,
         instanceURL: URL,
-        activate: Bool
+        activate: Bool,
+        pushScopeGranted: Bool? = nil
     ) throws -> StoredAccountSession {
         var sessions = loadSessions()
         let instanceURLString = instanceURL.absoluteString
@@ -178,6 +180,10 @@ final class AccountSessionStore {
         if let existingIndex {
             var session = sessions[existingIndex]
             session.account = account
+            // Revalidation of the same token must not erase an explicit denial.
+            if pushScopeGranted != nil || (try? keychain.get(forKey: session.tokenStorageKey)) != token {
+                session.pushScopeGranted = pushScopeGranted
+            }
             session.lastUsedAt = now
             sessions[existingIndex] = session
             savedSession = session
@@ -189,7 +195,8 @@ final class AccountSessionStore {
                 account: account,
                 instanceURLString: instanceURLString,
                 tokenStorageKey: tokenStorageKey,
-                lastUsedAt: now
+                lastUsedAt: now,
+                pushScopeGranted: pushScopeGranted
             )
             sessions.append(session)
             savedSession = session
