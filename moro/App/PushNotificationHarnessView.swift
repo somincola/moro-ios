@@ -371,7 +371,7 @@ private final class PushNotificationFixtureProtocol: URLProtocol, @unchecked Sen
         if ProcessInfo.processInfo.environment["UITEST_NOTIFICATION_ACTIONS"] == "1" {
             items.insert(contentsOf: [
                 notification(360, type: "mention", text: "Reply to you", replyTo: "parent"),
-                notification(359, type: "mention", text: "A public mention"),
+                notification(359, type: "mention", text: "A private mention", isDirect: true),
                 notification(358, type: "status", text: "A new post"),
                 notification(357, type: "favourite", text: "An incoming like"),
             ], at: 0)

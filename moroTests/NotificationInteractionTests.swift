@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 @testable import moro
@@ -82,7 +83,7 @@ struct NotificationInteractionTests {
         #expect(!mismatched)
         #expect(mentions.notifications.first?.status?.favourited == true)
         api.unfavouriteStatusHandler = { _ in throw URLError(.timedOut) }
-        #expect(await store.perform(.favourite, on: updated, scope: .everything))
+        #expect(await !store.perform(.favourite, on: updated, scope: .everything))
         #expect(mentions.notifications.first?.status?.favourited == true)
         #expect(await store.perform(.reply, on: updated, scope: .everything))
         #expect(store.reply?.id == "target")
@@ -117,6 +118,96 @@ struct NotificationInteractionTests {
         let previous = await disk.load(for: disk.session(for: "old"), scope: .everything)
         #expect(previous?.notifications.first?.status?.favourited == false)
         #expect(await disk.load(for: disk.session(for: "new"), scope: .everything) == nil)
+    }
+
+    @Test func failedActionCannotReplaceNewerRefreshOrCommitToDisk() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = NotificationSnapshotStore(directory: directory)
+        let api = MockMastodonAPI()
+        let status = post()
+        var fresh = false
+        api.fetchNotificationsHandler = { _, _, _, _ in
+            [item(fresh ? "901" : "900", status: fresh ? status.updating(favouritesCount: 19, favourited: true) : status)]
+        }
+        let store = NotificationFeedStore(apiClient: api, sessionID: "failure", snapshotStore: disk)
+        let model = store.model(for: .everything)
+        _ = await model.loadInitial()
+        let row = try #require(model.notifications.first)
+        api.favouriteStatusHandler = { _ in
+            fresh = true
+            _ = await model.refresh()
+            throw URLError(.timedOut)
+        }
+        #expect(await !store.perform(.favourite, on: row, scope: .everything))
+        #expect(model.notifications.first?.status?.favouritesCount == 19)
+        let saved = await disk.load(for: disk.session(for: "failure"), scope: .everything)
+        #expect(saved?.notifications.first?.status?.favouritesCount == 19)
+        api.favouriteStatusHandler = nil
+    }
+
+    @Test func serviceAndNotificationMutationsReachHomeDetailBothTabsAndDiskWithoutReplayingSnapshots() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = NotificationSnapshotStore(directory: directory)
+        let api = MockMastodonAPI(), bus = FeedCoordinator(sessionID: "a")
+        let status = post(), current = status.updating(bookmarked: true, reblogged: true)
+        let home = TimelineViewModel(apiClient: api, feedCoordinator: bus, cacheClientID: "a")
+        home.statuses = [current]
+        let detail = StatusDetailViewModel(status: current, apiClient: api, feedCoordinator: bus)
+        let store = NotificationFeedStore(apiClient: api, sessionID: "a", snapshotStore: disk, feedCoordinator: bus)
+        let other = NotificationFeedStore(apiClient: api, sessionID: "b", snapshotStore: disk, feedCoordinator: bus)
+        let all = store.model(for: .everything), mentions = store.model(for: .mentions)
+        let b = other.model(for: .everything)
+        api.fetchNotificationsHandler = { _, _, _, _ in [item(status: status)] }
+        for model in [all, mentions, b] { _ = await model.loadInitial() }
+        api.favouriteStatusHandler = { _ in status.updating(favouritesCount: 3, favourited: true) }
+        let first = try #require(all.notifications.first)
+        #expect(await store.perform(.favourite, on: first, scope: .everything))
+        for value in [try #require(home.statuses.first), detail.focusedStatus] {
+            #expect(value.favourited && value.bookmarked && value.reblogged)
+        }
+        let interactions = PostInteractionService(apiClient: api, feedCoordinator: bus)
+        api.unfavouriteStatusHandler = { _ in current }
+        await interactions.toggleFavourite(detail.focusedStatus)
+        api.reblogStatusHandler = { _ in current }
+        await interactions.toggleBoost(status, askFirst: false)
+        for model in [all, mentions] {
+            let value = try #require(model.notifications.first?.status)
+            #expect(!value.favourited && value.reblogged)
+        }
+        #expect(b.notifications.first?.status?.reblogged == false)
+        bus.publishUpdate(.deletedPost(status.id))
+        for model in [all, mentions] {
+            #expect(model.notifications.first?.status == nil)
+            let snapshot = await disk.load(for: disk.session(for: "a"), scope: model.scope)
+            #expect(snapshot?.notifications.first?.status == nil)
+        }
+        #expect(b.notifications.first?.status != nil)
+        #expect(await !store.perform(.favourite, on: first, scope: .everything))
+    }
+
+    @Test func cancelledOrFailedBoostDoesNotCommitOrEmitOldValues() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = NotificationSnapshotStore(directory: directory)
+        let api = MockMastodonAPI(), bus = FeedCoordinator(sessionID: "a")
+        api.fetchNotificationsHandler = { _, _, _, _ in [item(status: post())] }
+        let store = NotificationFeedStore(apiClient: api, sessionID: "a", snapshotStore: disk, feedCoordinator: bus)
+        let model = store.model(for: .everything)
+        _ = await model.loadInitial()
+        let row = try #require(model.notifications.first)
+        var changes = 0
+        let observation = bus.updates.sink { _ in changes += 1 }
+        defer { observation.cancel() }
+        for error in [CancellationError() as Error, URLError(.timedOut)] {
+            api.reblogStatusHandler = { _ in throw error }
+            #expect(await !store.perform(.boost, on: row, scope: .everything, confirmed: true))
+            #expect(model.notifications.first?.status?.reblogged == false)
+        }
+        #expect(changes == 0)
+        let saved = await disk.load(for: disk.session(for: "a"), scope: .everything)
+        #expect(saved?.notifications.first?.status?.reblogsCount == 1)
     }
 
     @Test func lateRefreshAndUnopenedSnapshotKeepConfirmedChanges() async throws {

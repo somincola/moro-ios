@@ -25,6 +25,17 @@ enum NotificationPostAction: String, CaseIterable {
     }
 }
 
+extension NotificationItem {
+    func referencesAnyPost(in ids: Set<String>) -> Bool {
+        guard let status else { return false }
+        if ids.contains(status.id) || ids.contains(status.displayStatus.id) { return true }
+        if type == "quoted_update", let target = status.quote?.displayableStatus {
+            return ids.contains(target.displayStatus.id)
+        }
+        return false
+    }
+}
+
 extension NotificationDisplayItem {
     /// A concealed post must be opened before interacting. Never infer a target
     /// from an actor, a group ID or the notification's own ID.
@@ -81,6 +92,7 @@ struct NotificationPostButtons: View {
     let perform: (NotificationPostAction) -> Void
 
     var body: some View {
+        let iconSize = min(28, theme.postReadingMetrics.secondaryActionUIFont.pointSize + 3)
         let layout = theme.dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(spacing: 8))
@@ -90,17 +102,19 @@ struct NotificationPostButtons: View {
                 Button { perform(action) } label: {
                     HStack(spacing: 8) {
                         Image(systemName: action.icon(for: status))
-                            .font(.system(size: 17, weight: .medium))
+                            .font(.system(size: iconSize, weight: .medium))
+                            .frame(width: theme.dynamicTypeSize.isAccessibilitySize ? iconSize * 1.3 : nil)
                         if theme.dynamicTypeSize.isAccessibilitySize {
                             Text(title).font(theme.postReadingMetrics.secondaryActionFont)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(color(action))
+                .foregroundStyle(action.isAvailable(for: status) ? color(action) : theme.colors.textTertiary)
+                .opacity(action.isAvailable(for: status) ? 1 : 0.65)
                 .disabled(!action.isAvailable(for: status))
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("notifications.\(action.rawValue).\(item.id)")

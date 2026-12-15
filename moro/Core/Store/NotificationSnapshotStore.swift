@@ -94,12 +94,31 @@ final class NotificationSnapshotStore {
     func applyInteraction(_ update: NotificationInteractionUpdate, for session: Session) -> Task<Void, Never>? {
         guard isCurrent(session) else { return nil }
         let disk = disk
-        return enqueue {
+        return enqueue { [weak self] in
             for scope in MastodonNotificationScope.allCases {
-                guard var snapshot = await disk.load(sessionID: session.id, scope: scope.rawValue),
+                guard self?.isCurrent(session) == true,
+                      var snapshot = await disk.load(sessionID: session.id, scope: scope.rawValue),
+                      self?.isCurrent(session) == true,
                       snapshot.notifications.contains(where: { $0.status?.displayStatus.id == update.id }) else { continue }
                 update.apply(to: &snapshot.notifications)
                 await disk.save(snapshot, sessionID: session.id, scope: scope.rawValue)
+            }
+        }
+    }
+
+    func erasePost(_ id: String, for session: Session) {
+        let disk = disk
+        _ = enqueue { [weak self] in
+            for scope in MastodonNotificationScope.allCases {
+                guard self?.isCurrent(session) == true,
+                      var snapshot = await disk.load(sessionID: session.id, scope: scope.rawValue),
+                      self?.isCurrent(session) == true else { continue }
+                var changed = false
+                for index in snapshot.notifications.indices where snapshot.notifications[index].referencesAnyPost(in: [id]) {
+                    snapshot.notifications[index].status = nil
+                    changed = true
+                }
+                if changed { await disk.save(snapshot, sessionID: session.id, scope: scope.rawValue) }
             }
         }
     }

@@ -46,6 +46,8 @@ enum NotificationFilter: String, CaseIterable, Identifiable {
 }
 
 struct NotificationsView: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.settingsContext) private var settingsContext
     @StateObject private var models: NotificationFeedStore
     @State private var localSelectedFilter: NotificationFilter = .all
     private let presentation: NotificationsPresentation
@@ -75,6 +77,31 @@ struct NotificationsView: View {
         )
         .id(selectedFilterBinding.wrappedValue.serverScope)
         .environment(\.moroFilterContext, .notifications)
+        .alert(item: $models.pendingBoost) { item in
+            Alert(
+                title: Text(MoroL10n.Timeline.confirmBoostTitle),
+                message: Text(MoroL10n.Timeline.confirmBoostMessage),
+                primaryButton: .default(Text(MoroL10n.Timeline.confirmBoostAction)) {
+                    guard isActive else { return }
+                    let scope = selectedFilterBinding.wrappedValue.serverScope
+                    Task { await models.perform(.boost, on: item, scope: scope, confirmed: true) }
+                },
+                secondaryButton: .cancel(Text(MoroL10n.Common.cancel))
+            )
+        }
+        .fullScreenCover(item: $models.reply) { target in
+            ComposeView(
+                context: .reply(to: target),
+                apiClient: models.interactionClient,
+                currentUserID: appState.currentAccount?.id,
+                accountSwitching: ComposeAccountSwitching.live(
+                    sessions: settingsContext.accountSessions, activeSessionID: settingsContext.activeSessionID),
+                onDismiss: { models.reply = nil }
+            ) { _ in
+                Task { _ = await models.model(for: selectedFilterBinding.wrappedValue.serverScope).refresh() }
+            }
+            .environmentObject(appState)
+        }
     }
 
     private var selectedFilterBinding: Binding<NotificationFilter> {
@@ -174,27 +201,6 @@ private struct NotificationFeedView: View {
         }
         .onChange(of: canResumePagination) { _, ready in
             if ready { loadMoreFromVisibleFooter() }
-        }
-        .alert(item: $feed.pendingBoost) { item in
-            Alert(
-                title: Text(MoroL10n.Timeline.confirmBoostTitle),
-                message: Text(MoroL10n.Timeline.confirmBoostMessage),
-                primaryButton: .default(Text(MoroL10n.Timeline.confirmBoostAction)) {
-                    perform(.boost, on: item, confirmed: true)
-                },
-                secondaryButton: .cancel(Text(MoroL10n.Common.cancel))
-            )
-        }
-        .fullScreenCover(item: $feed.reply) { target in
-            ComposeView(
-                context: .reply(to: target),
-                apiClient: feed.interactionClient,
-                currentUserID: appState.currentAccount?.id,
-                onDismiss: { feed.reply = nil }
-            ) { _ in
-                Task { _ = await viewModel.refresh() }
-            }
-            .environmentObject(appState)
         }
         .sheet(item: $actorsSheet) { item in
             NotificationActorsSheet(
@@ -418,9 +424,15 @@ private struct NotificationFeedView: View {
                                     isRejectingFollowRequest: viewModel.isRejectingFollowRequest(id: notification.id),
                                     onPostAction: feed.isCurrent ? { perform($0, on: notification) } : nil
                                 )
+                                .background {
+                                    if highlightedRowIDs.contains(notification.id) {
+                                        theme.colors.themeTint.opacity(0.10)
+                                            .accessibilityIdentifier("notifications.newRowHighlight")
+                                    }
+                                }
                                 .modifier(NotificationSwipeModifier(
                                     item: notification, preferences: settings.notificationSwipes,
-                                    coordinator: swipeCoordinator
+                                    isActive: isActive && feed.isCurrent, coordinator: swipeCoordinator
                                 ) { action, direction in
                                     handleSwipe(action, direction: direction, on: notification)
                                 })
@@ -445,12 +457,6 @@ private struct NotificationFeedView: View {
                                         .onAppear {
                                             Task { await viewModel.loadMore() }
                                         }
-                                }
-                            }
-                            .background {
-                                if highlightedRowIDs.contains(notification.id) {
-                                    theme.colors.themeTint.opacity(0.10)
-                                        .accessibilityIdentifier("notifications.newRowHighlight")
                                 }
                             }
                             .onScrollVisibilityChange(threshold: 0.5) { isVisible in
@@ -791,6 +797,7 @@ private struct NotificationActorsSheet: View {
                                     account: account,
                                     typography: .subtitle,
                                     textColor: theme.colors.textPrimary,
+                                    lineLimit: theme.dynamicTypeSize.isAccessibilitySize ? nil : 2,
                                     fontOverride: theme.postReadingMetrics.detailDisplayNameFont,
                                     uiFontOverride: theme.postReadingMetrics.detailDisplayNameUIFont
                                 )

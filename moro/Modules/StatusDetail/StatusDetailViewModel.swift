@@ -387,6 +387,10 @@ final class StatusDetailViewModel: ObservableObject, FeedCoordinatorUpdatable {
         switch update {
         case .createdPost:
             break
+        case .interaction(let change):
+            let current = focusedStatus.displayStatus.id == change.id ? focusedStatus.displayStatus
+                : threadModel?.threadItems.first(where: { $0.status.displayStatus.id == change.id })?.status.displayStatus
+            if let current { updateStatus(change.applying(to: current)) }
         case .post(let updatedStatus):
             updateStatus(updatedStatus)
         case .deletedPost(let deletedID):

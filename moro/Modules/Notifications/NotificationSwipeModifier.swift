@@ -6,6 +6,7 @@ import SwiftUI
 struct NotificationSwipeModifier: ViewModifier {
     let item: NotificationDisplayItem
     let preferences: NotificationSwipePreferences
+    let isActive: Bool
     let coordinator: PostSwipeListCoordinator
     let perform: (NotificationSwipeAction, PostSwipeDirection) -> Void
 
@@ -16,6 +17,7 @@ struct NotificationSwipeModifier: ViewModifier {
     @Environment(\.moroTheme) private var theme
     @State private var engine = PostSwipeGestureEngine()
     @State private var activeAction = NotificationSwipeAction.none
+    @State private var badgeDirection: PostSwipeDirection?
     @State private var originalTarget: String?
 
     private var isRTL: Bool { layoutDirection == .rightToLeft }
@@ -24,34 +26,41 @@ struct NotificationSwipeModifier: ViewModifier {
     func body(content: Content) -> some View {
         let left = preferences.action(for: item, direction: .left)
         let right = preferences.action(for: item, direction: .right)
-        if !voiceOver && (left != .none || right != .none) {
-            content
-                .offset(x: engine.state.visualOffset)
-                .background(alignment: swipeBadgeEdgeAlignment(for: engine.state.direction, isPhysicalRTL: isRTL)) {
-                    if engine.state.direction != nil {
-                        Image(systemName: icon)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(engine.state.isArmed ? theme.colors.themeTint : theme.colors.textSecondary)
-                            .frame(width: abs(engine.state.visualOffset))
-                            .clipped()
-                            .accessibilityHidden(true)
-                    }
-                }
-                .contentShape(Rectangle())
-                .gesture(PostSwipePanGesture(
-                    rowID: item.id, coordinator: coordinator, drawerGate: drawerGate, isRTL: isRTL,
-                    isEnabled: true, reservesLeadingEdgeForSystemPop: true,
-                    leftActionProvider: { left != .none }, rightActionProvider: { right != .none },
-                    onBegan: begin, onChanged: change, onEnded: end, onCancelled: cancel
-                ))
-                .onReceive(coordinator.cancelRowSubject) { if $0 == item.id { cancel() } }
-                .onReceive(drawerGate?.drawerDidActivate.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) {
-                    cancel()
-                }
-                .onChange(of: preferences) { cancel() }
-                .onDisappear(perform: cancel)
-        } else {
-            content
+        let enabled = isActive && !voiceOver && (left != .none || right != .none)
+        content
+            .background(theme.colors.background)
+            .offset(x: engine.state.visualOffset)
+            .background(alignment: swipeBadgeEdgeAlignment(for: badgeDirection, isPhysicalRTL: isRTL)) {
+                Image(systemName: icon)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(engine.state.isArmed ? tint : theme.colors.textSecondary)
+                    .frame(width: abs(engine.state.visualOffset))
+                    .clipped()
+                    .accessibilityHidden(true)
+            }
+            .clipped()
+            .contentShape(Rectangle())
+            .gesture(PostSwipePanGesture(
+                rowID: item.id, coordinator: coordinator, drawerGate: drawerGate, isRTL: isRTL,
+                isEnabled: enabled, reservesLeadingEdgeForSystemPop: true,
+                leftActionProvider: { left != .none }, rightActionProvider: { right != .none },
+                onBegan: begin, onChanged: change, onEnded: end, onCancelled: cancel
+            ))
+            .onReceive(coordinator.cancelRowSubject) { if $0 == item.id { cancel() } }
+            .onReceive(drawerGate?.drawerDidActivate.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) {
+                cancel()
+            }
+            .onChange(of: preferences) { cancel() }
+            .onChange(of: enabled) { if !enabled { cancel() } }
+            .onChange(of: item.effectiveStatusTarget?.id) { cancel() }
+            .onDisappear(perform: cancel)
+    }
+
+    private var tint: Color {
+        switch activeAction {
+        case .favourite: Color(hex: 0xFF3B5C)
+        case .boost: theme.colors.success
+        default: theme.colors.themeTint
         }
     }
 
@@ -59,12 +68,13 @@ struct NotificationSwipeModifier: ViewModifier {
         if let action = activeAction.postAction, let status = item.interactiveStatus {
             return action.icon(for: status)
         }
-        return activeAction == .people ? "person.2" : "text.bubble"
+        return activeAction == .people ? (item.actorCount > 1 ? "person.2" : "person") : "text.bubble"
     }
 
     private func begin(_ direction: PostSwipeDirection) {
         let action = preferences.action(for: item, direction: direction)
-        guard action != .none, coordinator.beginSwipe(for: item.id, aboveID: nil, belowID: nil) else { return }
+        guard isActive, !voiceOver, action != .none, coordinator.beginSwipe(for: item.id, aboveID: nil, belowID: nil) else { return }
+        badgeDirection = direction
         activeAction = action
         originalTarget = item.effectiveStatusTarget?.id
         engine.begin(direction: direction, isAvailable: true)
@@ -82,7 +92,7 @@ struct NotificationSwipeModifier: ViewModifier {
         let outcome = withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { engine.end() }
         let unchanged = originalTarget == item.effectiveStatusTarget?.id
         release()
-        guard outcome.shouldExecute, unchanged, preferences.action(for: item, direction: direction) == action else { return }
+        guard isActive, !voiceOver, outcome.shouldExecute, unchanged, preferences.action(for: item, direction: direction) == action else { return }
         perform(action, direction)
     }
 
@@ -93,7 +103,6 @@ struct NotificationSwipeModifier: ViewModifier {
     }
 
     private func release() {
-        activeAction = .none
         originalTarget = nil
         coordinator.endSwipe(for: item.id, animation: nil)
         coordinator.finishVisualSettlement(for: item.id)

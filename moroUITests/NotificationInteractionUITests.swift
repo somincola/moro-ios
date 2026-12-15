@@ -29,6 +29,7 @@ final class NotificationInteractionUITests: XCTestCase {
         XCTAssertTrue(like.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(reply.isHittable && boost.isHittable)
         XCTAssertTrue(app.buttons["notifications.reply.359"].exists)
+        XCTAssertFalse(app.buttons["notifications.boost.359"].isEnabled)
         XCTAssertTrue(app.buttons["notifications.reply.358"].exists)
         XCTAssertFalse(app.buttons["notifications.reply.357"].exists)
         attach(app, "notification-actions")

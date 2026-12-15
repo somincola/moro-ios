@@ -1564,6 +1564,7 @@ public enum MoroL10n {
     }
 
     public enum NotificationSwipe {
+        public static var scope: String { text("notificationSwipe.scope") }
         public static var title: String { text("notificationSwipe.title") }
         public static var enable: String { text("notificationSwipe.enable") }
         public static var viewPost: String { text("notificationSwipe.viewPost") }

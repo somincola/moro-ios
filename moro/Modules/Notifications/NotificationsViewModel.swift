@@ -14,6 +14,9 @@ final class NotificationFeedStore: ObservableObject {
     nonisolated deinit {}
 
     private let apiClient: MastodonAPI
+    private let coordinator: FeedCoordinator
+    private var observer: AnyCancellable?
+    private var deleted = Set<String>()
     private let snapshotStore: NotificationSnapshotStore
     private let snapshotSession: NotificationSnapshotStore.Session?
     private let automaticRefreshTTL: TimeInterval
@@ -60,11 +63,11 @@ final class NotificationFeedStore: ObservableObject {
         inFlight[target.id] = action
         // Isolate the response channel for this request. A mismatched server response
         // must neither settle an optimistic value nor update a different pending row.
-        let channel = FeedCoordinator()
+        let channel = FeedCoordinator(sessionID: snapshotSession?.id)
         let interactions = PostInteractionService(apiClient: interactionClient, feedCoordinator: channel)
         let observer = channel.updates.sink { [weak self] event in
             guard let self, self.isCurrent, case .post(let status) = event,
-                  status.displayStatus.id == target.id else { return }
+                  status.displayStatus.id == target.id, self.pendingUpdates[target.id] == nil else { return }
             let update = NotificationInteractionUpdate(status.displayStatus, action: action)
             self.pendingUpdates[update.id] = update
             for model in self.models.values { model.applyInteraction(update, settled: false) }
@@ -74,31 +77,59 @@ final class NotificationFeedStore: ObservableObject {
             inFlight[target.id] = nil
             pendingUpdates[target.id] = nil
         }
-        let accepted = action == .boost
-            ? await interactions.toggleBoost(target, askFirst: confirmed ? false : nil)
-            : await interactions.toggleFavourite(target)
-        guard accepted, isCurrent else { return false }
-        guard case .post(let result) = channel.mostRecentUpdate, result.displayStatus.id == target.id,
-              let update = pendingUpdates[target.id] else {
-            let rollback = NotificationInteractionUpdate(target, action: action)
-            for model in models.values { model.applyInteraction(rollback, settled: false) }
+        let start = revision
+        let result = await interactions.confirmedToggle(action, on: target)
+        guard isCurrent else { return false }
+        pendingUpdates[target.id] = nil
+        guard let result, !Task.isCancelled, !deleted.contains(target.id),
+              (settled[target.id]?[action]?.0 ?? 0) <= start else {
+            // Refreshes update rawNotifications underneath the optimistic overlay.
+            for model in models.values { model.restoreConfirmedDisplay() }
             return false
         }
-        // PostInteractionService sends the authoritative value on success and the
-        // original on failure. Neither pending mutations nor their counts go to disk.
-        revision += 1
-        settled[target.id, default: [:]][action] = (revision, update)
-        for model in models.values { model.applyInteraction(update, settled: true) }
-        if let snapshotSession {
-            snapshotStore.applyInteraction(update, for: snapshotSession)
+        let update = NotificationInteractionUpdate(result, action: action)
+        commit(update)
+        if coordinator.currentSession == snapshotSession?.id {
+            coordinator.publishUpdate(.interaction(update))
         }
-        FeedCoordinator.shared.publishUpdate(.post(update.applying(to: target)))
         return true
+    }
+
+    private func commit(_ update: NotificationInteractionUpdate) {
+        guard !deleted.contains(update.id) else { return }
+        revision += 1
+        settled[update.id, default: [:]][update.action] = (revision, update)
+        for model in models.values { model.applyInteraction(update, settled: true) }
+        if let snapshotSession { snapshotStore.applyInteraction(update, for: snapshotSession) }
+    }
+
+    private func incorporate(_ event: UpdatedElement) {
+        switch event {
+        case .interaction(let update):
+            commit(update)
+        case .post(let status):
+            for action in [NotificationPostAction.favourite, .boost] {
+                commit(.init(status.displayStatus, action: action))
+            }
+        case .deletedPost(let id):
+            deleted.insert(id)
+            settled[id] = nil
+            pendingUpdates[id] = nil
+            if pendingBoost?.effectiveStatusTarget?.id == id { pendingBoost = nil }
+            for model in models.values { model.restoreConfirmedDisplay() }
+            if let snapshotSession { snapshotStore.erasePost(id, for: snapshotSession) }
+        default: break
+        }
     }
 
     /// Reapply only actions which finished after this load began. A later fresh
     /// response may legitimately carry a newer value from another client.
     fileprivate func reconcile(_ items: inout [NotificationItem], since version: Int) {
+        if !deleted.isEmpty {
+            for index in items.indices where items[index].referencesAnyPost(in: deleted) {
+                items[index].status = nil
+            }
+        }
         for index in items.indices {
             guard let status = items[index].status, let changes = settled[status.displayStatus.id] else { continue }
             var current = status
@@ -115,14 +146,20 @@ final class NotificationFeedStore: ObservableObject {
 
     init(apiClient: MastodonAPI, sessionID: String? = nil,
         snapshotStore: NotificationSnapshotStore? = nil, automaticRefreshTTL: TimeInterval = 300,
+        feedCoordinator: FeedCoordinator? = nil,
         isOffline: @escaping @MainActor () -> Bool = { NetworkMonitor.shared.isOffline }) {
         self.apiClient = apiClient
+        self.coordinator = feedCoordinator ?? .shared
         interactionClient = (apiClient as? MastodonClient)?.sessionSnapshot() ?? apiClient
         let snapshotStore = snapshotStore ?? .shared
         self.snapshotStore = snapshotStore
         self.snapshotSession = sessionID.map { snapshotStore.session(for: $0) }
         self.automaticRefreshTTL = automaticRefreshTTL
         self.isOffline = isOffline
+        observer = coordinator.committedPosts.sink { [weak self] change in
+            guard let self, self.isCurrent, change.session == self.snapshotSession?.id else { return }
+            self.incorporate(change.event)
+        }
     }
 
     func model(for scope: MastodonNotificationScope) -> NotificationsViewModel {
@@ -211,6 +248,10 @@ final class NotificationsViewModel: ObservableObject {
             guard let status = notifications[index].status, status.displayStatus.id == update.id else { continue }
             notifications[index].status = update.applying(to: status)
         }
+    }
+
+    fileprivate func restoreConfirmedDisplay() {
+        rebuildDisplay(since: feed?.revision ?? 0)
     }
 
     private func rebuildDisplay(since revision: Int) {

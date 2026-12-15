@@ -154,6 +154,9 @@ final class HashtagViewModel: ObservableObject, FeedCoordinatorUpdatable {
 
     func incorporateUpdate(_ update: UpdatedElement) {
         switch update {
+        case .interaction(let change):
+            guard let current = statuses.first(where: { $0.displayStatus.id == change.id }) else { return }
+            incorporateUpdate(.post(change.applying(to: current.displayStatus)))
         case .post(let updatedStatus):
             let canonicalUpdate = updatedStatus.displayStatus
             var didUpdate = false

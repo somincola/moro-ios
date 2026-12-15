@@ -116,6 +116,21 @@ final class PostInteractionService: ObservableObject {
 
     // MARK: - Async Public API
     
+    /// Unlike the dispatch APIs below, this returns only a confirmed server write.
+    /// The caller already owns confirmation and uses a private optimistic channel.
+    func confirmedToggle(_ action: NotificationPostAction, on status: Status) async -> Status? {
+        guard !Task.isCancelled else { return nil }
+        switch action {
+        case .favourite:
+            guard let claim = claimToggleFavourite(status) else { return nil }
+            return await executeToggleFavourite(claim)
+        case .boost:
+            guard let claim = claimToggleBoost(status) else { return nil }
+            return await executeToggleBoost(claim)
+        case .reply: return nil
+        }
+    }
+
     /// Handle favourite/unfavourite action
     @discardableResult
     func toggleFavourite(_ status: Status) async -> Bool {
@@ -208,7 +223,7 @@ final class PostInteractionService: ObservableObject {
             favouritesCount: expectedCount,
             favourited: !isCurrentlyFavourited
         )
-        feedCoordinator.publishUpdate(.post(optimisticStatus))
+        feedCoordinator.publishUpdate(.post(optimisticStatus), transient: true)
 
         return FavouriteClaim(
             originalStatus: status,
@@ -220,7 +235,9 @@ final class PostInteractionService: ObservableObject {
         )
     }
 
-    private func executeToggleFavourite(_ claim: FavouriteClaim) async {
+    @discardableResult
+    private func executeToggleFavourite(_ claim: FavouriteClaim) async -> Status? {
+        let session = feedCoordinator.currentSession
         defer { releaseInFlight(statusID: claim.targetStatusID, token: claim.token) }
 
         do {
@@ -228,20 +245,21 @@ final class PostInteractionService: ObservableObject {
                 ? apiClient.unfavouriteStatus(id: claim.targetStatusID)
                 : apiClient.favouriteStatus(id: claim.targetStatusID))
 
-            feedCoordinator.publishUpdate(
-                .post(
-                    normalizedFavouriteResult(
-                        result,
-                        originalCount: claim.originalCount,
-                        expectedCount: claim.expectedCount,
-                        shouldBeFavourited: !claim.isCurrentlyFavourited
-                    )
-                )
-            )
+            try Task.checkCancellation()
+            guard result.displayStatus.id == claim.targetStatusID else { throw URLError(.cannotParseResponse) }
+            guard session == feedCoordinator.currentSession else { return nil }
+            let value = normalizedFavouriteResult(
+                result.displayStatus, originalCount: claim.originalCount, expectedCount: claim.expectedCount,
+                shouldBeFavourited: !claim.isCurrentlyFavourited)
+            feedCoordinator.publishUpdate(.post(value), interaction: .init(value, action: .favourite))
+            return value
         } catch {
-            feedCoordinator.publishUpdate(.post(claim.originalStatus))
+            guard session == feedCoordinator.currentSession else { return nil }
+            feedCoordinator.publishUpdate(.post(claim.originalStatus), transient: true)
+            guard !Task.isCancelled, !(error is CancellationError) else { return nil }
             AppFeedbackCenter.shared.showError(MoroL10n.StatusAction.failureToastLike)
             AppLogger.error("Failed to toggle favourite: \(error)")
+            return nil
         }
     }
 
@@ -273,7 +291,7 @@ final class PostInteractionService: ObservableObject {
             reblogsCount: expectedCount,
             reblogged: !isCurrentlyBoosted
         )
-        feedCoordinator.publishUpdate(.post(optimisticStatus))
+        feedCoordinator.publishUpdate(.post(optimisticStatus), transient: true)
 
         return BoostClaim(
             originalStatus: status,
@@ -285,7 +303,9 @@ final class PostInteractionService: ObservableObject {
         )
     }
 
-    private func executeToggleBoost(_ claim: BoostClaim) async {
+    @discardableResult
+    private func executeToggleBoost(_ claim: BoostClaim) async -> Status? {
+        let session = feedCoordinator.currentSession
         defer { releaseInFlight(statusID: claim.targetStatusID, token: claim.token) }
 
         do {
@@ -293,21 +313,21 @@ final class PostInteractionService: ObservableObject {
                 ? apiClient.unreblogStatus(id: claim.targetStatusID)
                 : apiClient.reblogStatus(id: claim.targetStatusID))
 
-            let canonicalResult = result.displayStatus
-            feedCoordinator.publishUpdate(
-                .post(
-                    normalizedBoostResult(
-                        canonicalResult,
-                        originalCount: claim.originalCount,
-                        expectedCount: claim.expectedCount,
-                        shouldBeReblogged: !claim.isCurrentlyBoosted
-                    )
-                )
-            )
+            try Task.checkCancellation()
+            guard result.displayStatus.id == claim.targetStatusID else { throw URLError(.cannotParseResponse) }
+            guard session == feedCoordinator.currentSession else { return nil }
+            let value = normalizedBoostResult(
+                result.displayStatus, originalCount: claim.originalCount, expectedCount: claim.expectedCount,
+                shouldBeReblogged: !claim.isCurrentlyBoosted)
+            feedCoordinator.publishUpdate(.post(value), interaction: .init(value, action: .boost))
+            return value
         } catch {
-            feedCoordinator.publishUpdate(.post(claim.originalStatus))
+            guard session == feedCoordinator.currentSession else { return nil }
+            feedCoordinator.publishUpdate(.post(claim.originalStatus), transient: true)
+            guard !Task.isCancelled, !(error is CancellationError) else { return nil }
             AppFeedbackCenter.shared.showError(MoroL10n.StatusAction.failureToastRepost)
             AppLogger.error("Failed to toggle boost: \(error)")
+            return nil
         }
     }
 
@@ -324,7 +344,7 @@ final class PostInteractionService: ObservableObject {
         )
 
         let optimisticStatus = status.updating(bookmarked: !isCurrentlyBookmarked)
-        feedCoordinator.publishUpdate(.post(optimisticStatus))
+        feedCoordinator.publishUpdate(.post(optimisticStatus), transient: true)
 
         return BookmarkClaim(
             originalStatus: status,
@@ -343,10 +363,10 @@ final class PostInteractionService: ObservableObject {
                 : apiClient.bookmarkStatus(id: claim.targetStatusID))
 
             feedCoordinator.publishUpdate(
-                .post(result.displayStatus.updating(bookmarked: !claim.isCurrentlyBookmarked))
+                .post(result.displayStatus.updating(bookmarked: !claim.isCurrentlyBookmarked)), transient: true
             )
         } catch {
-            feedCoordinator.publishUpdate(.post(claim.originalStatus))
+            feedCoordinator.publishUpdate(.post(claim.originalStatus), transient: true)
             AppFeedbackCenter.shared.showError(MoroL10n.StatusAction.failureToastBookmark)
             AppLogger.error("Failed to toggle bookmark: \(error)")
         }

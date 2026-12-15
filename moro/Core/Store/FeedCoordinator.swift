@@ -15,6 +15,7 @@ enum UpdatedElement {
     case deletedPost(String)  // Status ID
     case createdPost(Status)
     case post(Status)
+    case interaction(NotificationInteractionUpdate)
     case hashtag(Status.Tag)
     case relationship(Relationship)
 }
@@ -33,12 +34,29 @@ final class FeedCoordinator: ObservableObject {
     /// Shared singleton instance
     static let shared = FeedCoordinator()
     
-    init() {}
+    // Persistence consumers must not see optimistic frames or rollback snapshots.
+    let committedPosts = PassthroughSubject<(session: String, event: UpdatedElement), Never>()
+    private let sessionID: String?
+    var currentSession: String { sessionID ?? RelationshipStore.shared.activeScope }
+
+    init(sessionID: String? = nil) { self.sessionID = sessionID }
     
     /// Publish an update to all listening ViewModels
-    func publishUpdate(_ update: UpdatedElement) {
+    func publishUpdate(_ update: UpdatedElement, transient: Bool = false,
+                       interaction: NotificationInteractionUpdate? = nil) {
+        let session = currentSession
         mostRecentUpdate = update
         updates.send(update)
+        if case .interaction = update {
+            // A delta is meaningful only for live readers of the same session.
+            mostRecentUpdate = nil
+        }
+        guard !transient else { return }
+        switch update {
+        case .post, .deletedPost:
+            committedPosts.send((session, interaction.map(UpdatedElement.interaction) ?? update))
+        default: break
+        }
     }
 }
 

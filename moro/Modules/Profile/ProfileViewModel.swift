@@ -897,6 +897,19 @@ final class ProfileViewModel: ObservableObject {
                 media.insert(status, at: 0)
             }
 
+        case .interaction(let change):
+            if let index = posts.firstIndex(where: { $0.displayStatus.id == change.id }) {
+                posts[index] = change.applying(to: posts[index])
+            }
+            if let index = replies.firstIndex(where: { $0.displayStatus.id == change.id }) {
+                replies[index] = change.applying(to: replies[index])
+            }
+            if let index = media.firstIndex(where: { $0.displayStatus.id == change.id }) {
+                media[index] = change.applying(to: media[index])
+            }
+            if let index = pinnedStatuses.firstIndex(where: { $0.displayStatus.id == change.id }) {
+                pinnedStatuses[index] = change.applying(to: pinnedStatuses[index])
+            }
         case .post(let updatedStatus):
             guard matchesSelectedTag(updatedStatus) else {
                 if posts.contains(where: { $0.displayStatus.id == updatedStatus.id }) {

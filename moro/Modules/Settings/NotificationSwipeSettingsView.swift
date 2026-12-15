@@ -8,6 +8,8 @@ struct NotificationSwipeSettingsView: View {
             Section {
                 Toggle(MoroL10n.NotificationSwipe.enable, isOn: $settings.notificationSwipes.enabled)
                     .accessibilityIdentifier("notificationSwipes.enabled")
+            } footer: {
+                Text(MoroL10n.NotificationSwipe.scope)
             }
             if settings.notificationSwipes.enabled {
                 ForEach(NotificationSwipeCategory.allCases, id: \.self) { category in

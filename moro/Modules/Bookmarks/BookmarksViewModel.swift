@@ -190,6 +190,9 @@ final class BookmarksViewModel: ObservableObject {
     private func incorporate(_ update: UpdatedElement) {
         switch update {
         case .deletedPost(let id): removeLocal(id: id)
+        case .interaction(let change):
+            guard let current = statuses.first(where: { $0.displayStatus.id == change.id }) else { return }
+            incorporate(.post(change.applying(to: current.displayStatus)))
         case .post(let post):
             if post.bookmarked { removedDuringPaging.remove(post.id) }
             guard statuses.contains(where: { $0.displayStatus.id == post.id }) else { return }

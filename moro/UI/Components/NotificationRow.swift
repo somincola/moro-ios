@@ -254,10 +254,13 @@ struct NotificationRow: View {
                         .foregroundStyle(theme.colors.textPrimary)
 
                     if let account = primaryAccount {
-                        HStack(spacing: 4) {
+                        let layout = needsWideTextColumn
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                            : AnyLayout(HStackLayout(spacing: 4))
+                        layout {
                             Text("@\(account.acct)")
                                 .font(reading.contextHeaderFont)
-                                .lineLimit(1)
+                                .lineLimit(needsWideTextColumn ? nil : 1)
                             metaTime
                         }
                         .foregroundStyle(subtleMetaColor)
@@ -716,7 +719,7 @@ struct NotificationRow: View {
             textColor: textColor,
             linkColor: textColor,
             codeBackgroundColor: theme.colors.surfaceSubtle,
-            codeFontSize: 12,
+            codeFontSize: max(11, reading.contextHeaderUIFont.pointSize - 1),
             underlinesLinks: false,
             linksAreInteractive: false
         )
@@ -744,7 +747,7 @@ struct NotificationRow: View {
 
             Group {
                 if hasEmoji {
-                    InlineEmojiText(runs: runs, emojiSize: 15)
+                    InlineEmojiText(runs: runs, emojiSize: reading.contextHeaderUIFont.pointSize + 2)
                         .allowsHitTesting(false)
                 } else {
                     Text(InlineTextRunBuilder.flattened(runs))
@@ -794,7 +797,7 @@ struct NotificationRow: View {
                         staticImageURL: quotedStatus.account.avatarURL,
                         initials: quotedStatus.account.displayNameInitials,
                         seed: quotedStatus.account.placeholderSeed,
-                        size: 16,
+                        size: reading.quoteAvatarSize,
                         allowsAnimation: false
                     )
 

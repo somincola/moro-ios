@@ -62,6 +62,8 @@ extension SearchCoreViewController {
     func incorporatePostUpdate(_ update: UpdatedElement) {
         let transform: ([Status]) -> [Status]
         switch update {
+        case .interaction(let change):
+            transform = { $0.map { change.applying(to: $0) } }
         case .post(let status):
             transform = { statuses in
                 statuses.compactMap { current in

@@ -1023,6 +1023,11 @@ final class TimelineViewModel: ObservableObject, FeedCoordinatorUpdatable {
             // TimelineHomeView decides whether a created post is revealed immediately
             // or represented by the persistent new-post notice.
             break
+        case .interaction(let change):
+            guard let current = (liveTimeline?.statuses ?? statuses).first(where: {
+                $0.displayStatus.id == change.id
+            }) else { return }
+            updateStatus(change.applying(to: current.displayStatus))
         case .post(let updatedStatus):
             updateStatus(updatedStatus)
         case .deletedPost(let deletedID):

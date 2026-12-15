@@ -107647,6 +107647,65 @@
         }
       }
     },
+    "notificationSwipe.scope" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antworten, Erwähnungen und neue Beiträge erlauben direkte Aktionen. Andere Gesten öffnen nur Inhalte oder Profile. Folgeanfragen werden per Taste bearbeitet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replies, mentions and new posts support quick actions. Other swipes only open posts or people. Use the buttons to review follow requests."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las respuestas, menciones y publicaciones nuevas admiten acciones rápidas. Los demás gestos solo abren publicaciones o perfiles. Usa los botones para revisar solicitudes de seguimiento."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les réponses, mentions et nouvelles publications proposent des actions rapides. Les autres gestes ouvrent seulement des publications ou des profils. Utilisez les boutons pour traiter les demandes de suivi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Risposte, menzioni e nuovi post consentono azioni rapide. Gli altri gesti aprono solo post o profili. Usa i pulsanti per le richieste di follow."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信・メンション・新規投稿では直接操作できます。その他のスワイプは投稿やユーザーの表示のみです。フォローリクエストはボタンで処理します。"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As respostas, menções e novas publicações permitem ações rápidas. Os outros gestos apenas abrem publicações ou perfis. Use os botões para gerir pedidos de seguimento."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回复、提及和新帖可直接互动。其他滑动操作仅用于查看帖子、用户或名单。请用按钮处理关注请求。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回覆、提及和新貼文可直接互動。其他滑動操作僅供查看貼文、使用者或名單。請用按鈕處理跟隨請求。"
+          }
+        }
+      }
+    },
     "notificationSwipe.title" : {
       "extractionState" : "manual",
       "localizations" : {
