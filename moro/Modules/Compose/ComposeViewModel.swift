@@ -420,7 +420,7 @@ final class ComposeViewModel: ObservableObject {
         selectedLanguageCode = code
     }
 
-    func cancelTransientAccountTasks() {
+    func cancelTransientAccountTasks(discardPastes: Bool = false) {
         // Providers still decoding belong to the previous editor/account. Already
         // attached media follows the normal explicit account-switch reupload flow.
         for batch in pasteTasks.values {
@@ -428,7 +428,7 @@ final class ComposeViewModel: ObservableObject {
             for image in batch.images { image.cancel() }
         }
         pasteTasks.removeAll()
-        for id in pendingPasteIDs where mediaAttachment(id: id)?.hasLocalReuploadSource == false {
+        for id in pendingPasteIDs where discardPastes || mediaAttachment(id: id)?.hasLocalReuploadSource == false {
             cancelPhotoImportReservation(id: id)
         }
         pendingPasteIDs.removeAll()
@@ -440,7 +440,8 @@ final class ComposeViewModel: ObservableObject {
     }
 
     func cleanupMediaStaging() {
-        cancelTransientAccountTasks()
+        // No new account will take ownership of an in-flight tile after closing.
+        cancelTransientAccountTasks(discardPastes: true)
         if hasCreatedMediaStagingDirectory.withLock({ $0 }) {
             let directory = mediaStagingDirectory
             hasCreatedMediaStagingDirectory.withLock { $0 = false }

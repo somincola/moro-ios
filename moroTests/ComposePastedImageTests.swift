@@ -174,6 +174,43 @@ struct ComposePastedImageTests {
         model.cleanupMediaStaging()
     }
 
+    @Test func closingDuringUploadDiscardsTheLocalTileAndLateServerResponse() async throws {
+        let api = MockMastodonAPI()
+        let model = ComposeViewModel(context: .newPost, apiClient: api)
+        model.hasLoadedInstanceLimits = true
+        let image = try #require(ComposePastedImage(provider(ProfileMediaFixture.gifData())))
+        var didUpload = false
+        api.uploadMediaHandler = { [weak model] _, _, _ in
+            didUpload = true
+            #expect(model?.mediaAttachments.first?.hasLocalReuploadSource == true)
+            model?.cleanupMediaStaging()
+            #expect(Task.isCancelled)
+            // The transport may still return its final response after close.
+            return .init(id: "late", type: "gifv", url: URL(string: "https://fixture.invalid/late.mp4")!)
+        }
+        model.startPaste([image]) { _ in Issue.record("feedback after close") }
+        let task = try #require(model.pasteTasks.values.first?.task)
+        await task.value
+        #expect(didUpload)
+        #expect(model.pasteTasks.isEmpty && model.pendingPasteIDs.isEmpty)
+        #expect(model.mediaAttachments.isEmpty && model.mediaUploadStates.isEmpty)
+    }
+
+    @Test func finishingTheFirstUploadDoesNotChangeTheOpenSecondPhoto() throws {
+        let url = URL(string: "https://fixture.invalid/screenshot.png")!
+        var grid = ["first", "second"].map {
+            MediaAttachment(id: $0, url: url, previewURL: nil, type: "image",
+                            description: nil, focus: nil, uploadState: .uploaded)
+        }
+        grid[0].uploadState = .uploading(progress: 0.4)
+        let open = try #require(ComposeMediaPreview(selected: "second", in: grid))
+        grid[0].uploadState = .uploaded
+        let reopened = try #require(ComposeMediaPreview(selected: "second", in: grid))
+        #expect(open.photos.map(\.id) == ["second"] && open.photoIndex == 0)
+        #expect(reopened.photos.map(\.id) == ["first", "second"] && reopened.photoIndex == 1)
+        #expect(open.target.id == "second" && reopened.target.id == "second")
+    }
+
     @Test func closingWhileReadingCancelsTasksAndRemovesReservations() async throws {
         let api = MockMastodonAPI()
         api.uploadMediaHandler = { _, _, _ in Issue.record("closed editor uploaded"); throw CancellationError() }
