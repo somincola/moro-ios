@@ -21,8 +21,11 @@ final class RelationshipStore {
     /// when they are created so a late response can never land in another account.
     var activeScope = ""
 
+    let followingChanges = PassthroughSubject<(scope: String, relationship: Relationship), Never>()
     private let limit: Int
     private var entries: [String: Relationship] = [:]
+    private var versions = [String: UUID]()
+    func version(for id: String, scope: String) -> UUID? { versions[Self.key(scope, id)] }
     private var recency: [String] = []
     private var subscription: AnyCancellable?
 
@@ -44,10 +47,15 @@ final class RelationshipStore {
     func store(_ relationship: Relationship, scope: String) {
         guard !relationship.id.isEmpty else { return }
         let key = Self.key(scope, relationship.id)
+        let changed = entries[key]?.following != relationship.following
         entries[key] = relationship
+        versions[key] = UUID()
         touch(key)
+        if changed { followingChanges.send((scope, relationship)) }
         while recency.count > limit {
-            entries.removeValue(forKey: recency.removeFirst())
+            let oldest = recency.removeFirst()
+            entries[oldest] = nil
+            versions[oldest] = nil
         }
     }
 

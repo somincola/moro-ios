@@ -41,7 +41,7 @@ final class TopicFollowModel: ObservableObject {
             try Task.checkCancellation()
             guard let state = tag.following else { throw URLError(.cannotParseResponse) }
             self.following = state
-            FeedCoordinator.shared.topicChanges.send((scope, name, state))
+            FeedCoordinator.shared.topicChanges.send((scope, tag.name, state))
             error = nil
         } catch is CancellationError {
         } catch { self.error = error }

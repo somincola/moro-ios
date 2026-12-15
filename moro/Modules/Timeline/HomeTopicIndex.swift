@@ -16,11 +16,18 @@ final class HomeTopicIndex: ObservableObject {
     private var changesDuringRefresh: [String: Bool] = [:]
     private var pendingAuthors = Set<String>()
     private var changes: AnyCancellable?
+    private var authorChanges: AnyCancellable?
+    private(set) var needsRefresh = true
+    private var revalidateAuthors = false
 
     init(scope: String, api: MastodonAPI, feed: FeedCoordinator, relationships: RelationshipStore) {
         self.scope = scope
         self.api = (api as? MastodonClient)?.sessionSnapshot() ?? api
         self.relationships = relationships
+        authorChanges = relationships.followingChanges.sink { [weak self] event in
+            guard let self, event.scope == scope, self.followingByAuthor[event.relationship.id] != nil else { return }
+            self.updateRelationship(event.relationship)
+        }
         changes = feed.topicChanges.sink { [weak self] change in
             guard let self, change.scope == scope else { return }
             let key = Self.key(change.name)
@@ -33,14 +40,22 @@ final class HomeTopicIndex: ObservableObject {
     func refresh() async {
         guard !scope.isEmpty, scope != "no-active-session", scope == relationships.activeScope else { return }
         let token = UUID()
+        needsRefresh = true
         refreshID = token
         changesDuringRefresh.removeAll()
         defer { if refreshID == token { refreshID = nil } }
         let model = FollowedTopicsViewModel(apiClient: api)
+        var pages = 0
         repeat {
+            guard pages < 100 else { return }
+            pages += 1
             await model.load()
             guard !Task.isCancelled, token == refreshID, scope == relationships.activeScope else { return }
-            if model.error != nil { break }
+            if model.error != nil {
+                if pages == 1 { followed = [] }
+                return
+            }
+            if model.lastPageWasEmpty { break }
         } while model.nextMaxID != nil
 
         var names = Set(model.tags.filter { $0.following != false }.map { Self.key($0.name) })
@@ -48,11 +63,14 @@ final class HomeTopicIndex: ObservableObject {
             if following { names.insert(name) } else { names.remove(name) }
         }
         // Publish once, even for a long list. Missing pages never imply a match.
+        revalidateAuthors = !followed.isEmpty
+        needsRefresh = false
         followed = names
     }
 
     func updateRelationship(_ relationship: Relationship) {
         guard scope == relationships.activeScope else { return }
+        guard followingByAuthor[relationship.id] != relationship.following else { return }
         followingByAuthor[relationship.id] = relationship.following
     }
 
@@ -64,13 +82,17 @@ final class HomeTopicIndex: ObservableObject {
         }.map(\.account.id))
         var known = followingByAuthor.filter { candidates.contains($0.key) }
         var missing = Set<String>()
-        for id in candidates where known[id] == nil && !pendingAuthors.contains(id) {
+        var versions = [String: UUID]()
+        for id in candidates {
             if let cached = relationships.relationship(for: id, scope: scope) {
                 known[id] = cached.following
-            } else {
+                versions[id] = relationships.version(for: id, scope: scope)
+            }
+            if (revalidateAuthors || known[id] == nil) && !pendingAuthors.contains(id) {
                 missing.insert(id)
             }
         }
+        revalidateAuthors = false
         if followingByAuthor != known { followingByAuthor = known }
         guard !missing.isEmpty else { return }
         pendingAuthors.formUnion(missing)
@@ -79,8 +101,13 @@ final class HomeTopicIndex: ObservableObject {
               !Task.isCancelled, scope == relationships.activeScope else { return }
         // A Follow/Unfollow action received during the request wins over its response.
         var updated = followingByAuthor
-        for relationship in result where missing.contains(relationship.id) && updated[relationship.id] == nil {
-            updated[relationship.id] = relationship.following
+        for relationship in result where missing.contains(relationship.id) {
+            let id = relationship.id
+            guard relationships.version(for: id, scope: scope) == versions[id] else {
+                updated[id] = relationships.relationship(for: id, scope: scope)?.following
+                continue
+            }
+            updated[id] = relationship.following
             relationships.store(relationship, scope: scope)
         }
         if followingByAuthor != updated { followingByAuthor = updated }
@@ -101,14 +128,18 @@ final class HomeTopicIndex: ObservableObject {
               let tags = status.tags else { return [] }
         var seen = Set<String>()
         return tags.compactMap { tag in
-            let name = tag.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = Self.normalized(tag.name)
             let key = Self.key(name)
             guard !key.isEmpty, followed.contains(key), seen.insert(key).inserted else { return nil }
             return "#" + name
         }
     }
 
+    private static func normalized(_ name: String) -> String {
+        String(name.trimmingCharacters(in: .whitespacesAndNewlines).drop(while: { $0 == "#" }))
+    }
+
     private static func key(_ name: String) -> String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        normalized(name).lowercased()
     }
 }

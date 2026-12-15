@@ -74,11 +74,15 @@ struct PostCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !followedTags.isEmpty {
-                (Text(MoroL10n.Topics.title + "  ") + Text(verbatim: followedTags.joined(separator: "  ")).fontWeight(.semibold))
+                let visible = followedTags.prefix(2).joined(separator: "  ")
+                let more = followedTags.count > 2 ? "  +\(followedTags.count - 2)" : ""
+                (Text(MoroL10n.Topics.title + "  ") + Text(verbatim: visible).fontWeight(.semibold) + Text(verbatim: more))
                     .font(readingMetrics.contextHeaderFont)
                     .foregroundStyle(theme.colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, readingMetrics.timelineContentLeadingInset)
+                    .lineLimit(2)
+                    .accessibilityLabel(Text(MoroL10n.Topics.title + "  " + followedTags.joined(separator: "  ")))
+                    .padding(.leading, hideAvatar ? 0 : readingMetrics.timelineContentLeadingInset)
                     .padding(.bottom, readingMetrics.contextBottomSpacing)
                     .accessibilityIdentifier("timeline.topics.\(status.id)")
             }

@@ -6,6 +6,7 @@
 //  Supports timeline switching (Home/Local/Federated).
 //
 
+import Combine
 import SwiftUI
 
 #if os(iOS)
@@ -330,6 +331,9 @@ struct TimelineHomeView: View {
             guard hasLoadedHome else { return }
             await homeViewModel.homeTopics?.refresh()
         }
+        .onReceive(NetworkMonitor.shared.$isConnected.removeDuplicates().dropFirst()) { connected in
+            if connected, hasLoadedHome, homeViewModel.homeTopics?.needsRefresh == true { topicRefreshRevision &+= 1 }
+        }
         .onReceive(scrollBridge.layoutEvents) { timeline in
             guard timeline == selectedTimeline else { return }
             processLiveUpdates(for: timeline, viewModel: viewModel)
@@ -495,6 +499,7 @@ struct TimelineHomeView: View {
                     scrollBridge.resumeAfterBackground()
                 }
                 guard hasLoadedHome else { return }
+                if homeViewModel.homeTopics?.needsRefresh == true { topicRefreshRevision &+= 1 }
                 refreshAnnouncementBadge(initialDelay: false)
                 detectionManager.startDetection()
                 streamWatcher.ensureUserSession(accessToken: appState.authToken)

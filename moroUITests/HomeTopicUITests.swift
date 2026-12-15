@@ -19,6 +19,21 @@ final class HomeTopicUITests: XCTestCase {
         attach(app, "home-followed-topics")
     }
 
+    func testManyMatchesUseTwoLinesAtMostAndRemainAccessible() {
+        let app = XCUIApplication()
+        app.launchArguments = ["UITEST_TIMELINE_LIVE", "UITEST_HOME_TOPICS", "UITEST_MANY_TOPICS",
+                               "-AppleLanguages", "(en)", "-postFontSize", "24",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchEnvironment = ["UITEST_USE_FULL_APP": "1"]
+        app.launch(isolatedFor: self)
+        defer { app.terminate() }
+        let label = app.staticTexts["timeline.topics.100"]
+        XCTAssertTrue(label.waitForExistence(timeout: 10))
+        XCTAssertTrue(label.label.contains("#Topic6"))
+        XCTAssertLessThanOrEqual(label.frame.height, 110)
+        attach(app, "home-many-topics-ax5")
+    }
+
     private func attach(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

@@ -97,8 +97,10 @@ final class ProfileViewModel: ObservableObject {
     )
     @Published private(set) var loadingMoreTabs: Set<Tab> = []
     @Published private(set) var loadMoreFailedTabs: Set<Tab> = []
+    private var relationshipRevision = 0
     @Published var relationship: Relationship? {
         didSet {
+            relationshipRevision &+= 1
             // Every change — fetched, followed, muted, blocked — becomes the last-known
             // state other screens open with.
             if let relationship { relationshipStore.store(relationship, scope: relationshipScope) }
@@ -680,8 +682,10 @@ final class ProfileViewModel: ObservableObject {
         }
         
         do {
+            let version = relationshipRevision
             let relationships = try await apiClient.fetchRelationships(accountIDs: [targetAccountID])
-            if let fetched = relationships.first {
+            guard relationshipRevision == version, relationshipScope == relationshipStore.activeScope else { return }
+            if let fetched = relationships.first(where: { $0.id == targetAccountID }) {
                 relationship = fetched
             } else {
                 relationship = nil

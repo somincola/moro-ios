@@ -315,7 +315,10 @@ extension TimelineHomeView {
             timelineLoadingRows
         case .loaded:
             if case .list = timelineType, case .failed = viewModel.refreshState {
-                TimelineCachedContentNotice { Task { await viewModel.refresh() } }
+                TimelineCachedContentNotice {
+                    if viewModel.homeTopics?.needsRefresh == true { topicRefreshRevision &+= 1 }
+                    Task { await viewModel.refresh() }
+                }
             }
             timelineStatusRows(for: viewModel, timelineType: timelineType)
         case .empty(let spec):
@@ -595,6 +598,7 @@ extension TimelineHomeView {
                     message: MoroErrorCopy.message(for: error),
                     actionTitle: MoroL10n.Timeline.retry,
                     action: {
+                        if viewModel.homeTopics?.needsRefresh == true { topicRefreshRevision &+= 1 }
                         Task { await viewModel.loadInitial() }
                     }
                 ))
@@ -629,6 +633,7 @@ extension TimelineHomeView {
                 message: MoroL10n.Timeline.emptyHomeMessage,
                 actionTitle: MoroL10n.Timeline.refresh,
                 action: {
+                    topicRefreshRevision &+= 1
                     Task { await viewModel.refresh() }
                 }
             )

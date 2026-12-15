@@ -123,6 +123,11 @@ final class TimelineLiveFixtureProtocol: URLProtocol, @unchecked Sendable {
     }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    private static var topicNames: [String] {
+        ["Swift", "读书"] + (ProcessInfo.processInfo.arguments.contains("UITEST_MANY_TOPICS")
+            ? (1...6).map { "Topic\($0)" } : [])
+    }
+
     override func startLoading() {
         Task { @MainActor in
             let encoder = JSONEncoder()
@@ -133,12 +138,12 @@ final class TimelineLiveFixtureProtocol: URLProtocol, @unchecked Sendable {
             let posts: [Status]
             let testsTopics = ProcessInfo.processInfo.arguments.contains("UITEST_HOME_TOPICS")
             if isInitial, testsTopics {
-                let tagURL = URL(string: "https://example.invalid/tags/Swift")!
+                let tags = Self.topicNames + ["swift"]
                 posts = [Status(id: "100", content: "<p>A small collection of reading notes.</p>",
                     createdAt: Date(), account: ThreadReadingFixtures.other, mediaAttachments: [],
                     favouritesCount: 0, reblogsCount: 0, repliesCount: 0, bookmarked: false,
                     favourited: false, reblogged: false, visibility: "public",
-                    tags: ["Swift", "swift", "读书"].map { Status.Tag(name: $0, url: tagURL) }), Self.post(99)]
+                    tags: tags.map { Status.Tag(name: $0, url: URL(string: "https://example.invalid/tags/")!.appendingPathComponent($0)) }), Self.post(99)]
             } else if isInitial, ProcessInfo.processInfo.arguments.contains("UITEST_POST_EMOJI") {
                 posts = [PostEmojiPlaybackFixture.post]
             } else if isInitial {
@@ -158,7 +163,9 @@ final class TimelineLiveFixtureProtocol: URLProtocol, @unchecked Sendable {
             }
             var data = (try? encoder.encode(posts)) ?? Data("[]".utf8)
             if testsTopics, request.url?.path == "/api/v1/followed_tags" {
-                data = Data(#"[{"name":"SWIFT","url":"https://example.invalid/s"},{"name":"读书","url":"https://example.invalid/b"}]"#.utf8)
+                data = (try? JSONSerialization.data(withJSONObject: Self.topicNames.enumerated().map {
+                    ["name": $0.element, "url": "https://example.invalid/tags/\($0.offset)"]
+                })) ?? data
             } else if testsTopics, request.url?.path == "/api/v1/accounts/relationships" {
                 let relationship = Relationship(id: "other", following: false, followedBy: false,
                     blocking: false, blockedBy: false, muting: false, mutingNotifications: false,

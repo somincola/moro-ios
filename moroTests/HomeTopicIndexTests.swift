@@ -24,6 +24,58 @@ struct HomeTopicIndexTests {
                      endorsed: false, notifying: false, note: nil)
     }
 
+    @Test func profileWriteWinsOverInflightRelationshipAndRefreshesHomeInBothDirections() async {
+        let feed = FeedCoordinator(), api = MockMastodonAPI()
+        let store = RelationshipStore(updates: feed.updates)
+        store.activeScope = "a"
+        let index = HomeTopicIndex(scope: "a", api: api, feed: feed, relationships: store)
+        let profile = ProfileViewModel(apiClient: api, accountID: "other", currentAccountID: "me",
+                                       feedCoordinator: feed, relationshipStore: store)
+        api.fetchFollowedTagsHandler = { _, _ in
+            FollowedTagsPage(tags: [SearchTag(name: "swift", url: url, history: nil)], nextMaxID: nil)
+        }
+        api.followAccountHandler = { _, _, _ in relationship(following: true) }
+        api.unfollowAccountHandler = { _ in relationship(following: false) }
+        api.fetchRelationshipsHandler = { _ in
+            await profile.toggleFollow()
+            return [relationship(following: false)]
+        }
+        await index.refresh()
+        await index.resolveAuthors(in: [status()], currentAccountID: "me")
+        #expect(store.relationship(for: "other", scope: "a")?.following == true)
+        #expect(index.tags(for: status(), currentAccountID: "me").isEmpty)
+        await profile.toggleFollow()
+        #expect(index.tags(for: status(), currentAccountID: "me") == ["#Swift"])
+        await profile.toggleFollow()
+        #expect(index.tags(for: status(), currentAccountID: "me").isEmpty)
+        store.activeScope = "b"
+        store.store(relationship(following: false), scope: "b")
+        #expect(index.tags(for: status(), currentAccountID: "me").isEmpty)
+        api.fetchRelationshipsHandler = nil
+    }
+
+    @Test func incompleteRefreshNeverPublishesAPartialIndexAndEmptyPagesStop() async {
+        let api = MockMastodonAPI(), store = RelationshipStore()
+        store.activeScope = "a"
+        let index = HomeTopicIndex(scope: "a", api: api, feed: FeedCoordinator(), relationships: store)
+        var calls = 0
+        api.fetchFollowedTagsHandler = { cursor, _ in
+            calls += 1
+            if cursor != nil { throw URLError(.timedOut) }
+            return FollowedTagsPage(tags: [SearchTag(name: "Swift", url: url, history: nil)], nextMaxID: "2")
+        }
+        await index.refresh()
+        #expect(index.followed.isEmpty)
+        #expect(calls == 2)
+        calls = 0
+        api.fetchFollowedTagsHandler = { _, _ in
+            calls += 1
+            return FollowedTagsPage(tags: [], nextMaxID: calls < 5 ? String(calls) : nil)
+        }
+        await index.refresh()
+        #expect(calls == 1)
+    }
+
     @Test func followsRelationshipCursorsBatchesAuthorsAndObservesSessionChanges() async {
         let feed = FeedCoordinator()
         let api = MockMastodonAPI()

@@ -12,6 +12,7 @@ final class FollowedTopicsViewModel: ObservableObject {
     @Published private(set) var nextMaxID: String?
     @Published private(set) var removing = Set<String>()
     @Published private(set) var removalError: Error?
+    private(set) var lastPageWasEmpty = false
     private(set) var hasLoaded = false
     private var visitedCursors = Set<String>()
     private var failedRefresh = false
@@ -29,6 +30,7 @@ final class FollowedTopicsViewModel: ObservableObject {
         do {
             let page = try await apiClient.fetchFollowedTags(maxID: cursor, limit: 100)
             try Task.checkCancellation()
+            lastPageWasEmpty = page.tags.isEmpty
             if refresh { visitedCursors = []; tags = []; removalError = nil }
             var seen = Set(tags.map(\.id))
             tags.append(contentsOf: page.tags.filter { seen.insert($0.id).inserted })
