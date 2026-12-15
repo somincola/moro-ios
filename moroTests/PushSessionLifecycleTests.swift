@@ -1,0 +1,147 @@
+import Foundation
+import Testing
+@testable import moro
+
+@MainActor
+struct PushSessionLifecycleTests {
+    typealias Session = PushSubscriptionCoordinator.Session
+
+    private func session(_ id: String, _ api: MockMastodonAPI, token: String = "first", scope: Bool? = true) -> Session {
+        Session(id: id, instance: URL(string: "https://fixture.invalid")!, token: token,
+                client: api, pushScopeGranted: scope)
+    }
+
+    private func fixture() -> MockMastodonAPI {
+        let api = MockMastodonAPI()
+        api.fetchPushSubscriptionHandler = { throw APIError.http(statusCode: 404, data: nil) }
+        api.createPushSubscriptionHandler = { alerts, policy in
+            PushSubscription(alerts: alerts, policy: policy)
+        }
+        return api
+    }
+
+    private func coordinator(retryDelays: [Duration] = []) -> PushSubscriptionCoordinator {
+        PushSubscriptionCoordinator(userDefaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                    retryDelays: retryDelays)
+    }
+
+    @Test func delayedTokenAndForegroundRecoverEveryEligibleAccount() async {
+        let store = coordinator()
+        let a = fixture(), b = fixture(), denied = fixture()
+        var offline = true
+        b.fetchPushSubscriptionHandler = {
+            if offline { throw URLError(.notConnectedToInternet) }
+            throw APIError.http(statusCode: 404, data: nil)
+        }
+        let sessions = [session("a", a), session("b", b, scope: nil), session("c", denied, scope: false)]
+        await store.synchronize(sessions, deviceToken: nil)
+        #expect(a.pushEndpoints.isEmpty && b.pushEndpoints.isEmpty)
+        await store.synchronize(sessions, deviceToken: "01")
+        #expect(a.pushEndpoints.count == 1 && b.pushEndpoints.isEmpty)
+        offline = false
+        await store.synchronize(sessions.reversed(), deviceToken: "01")
+        #expect(a.pushEndpoints.count == 1 && b.pushEndpoints.count == 1)
+        await store.synchronize(sessions, deviceToken: "02")
+        for (key, api) in [("a", a), ("b", b)] {
+            #expect(api.pushEndpoints == ["01", "02"].map {
+                PushRegistrationCenter.relayEndpointURL(deviceTokenHex: $0, sessionKey: key)
+            })
+        }
+        #expect(denied.pushEndpoints.isEmpty)
+        #expect(store.missingPushScope == ["c"])
+    }
+
+    @Test func missingServerPolicyDoesNotBroadenAnExistingChoice() async {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let saved = Data(#"{"a":{"policy":"following","mentions":true,"boosts":false,"favourites":true,"followers":false}}"#.utf8)
+        defaults.set(saved, forKey: "push_synced_settings_v1")
+        let store = PushSubscriptionCoordinator(userDefaults: defaults)
+        let api = fixture()
+        let endpoint = PushRegistrationCenter.relayEndpointURL(deviceTokenHex: "01", sessionKey: "a")
+        api.fetchPushSubscriptionHandler = { PushSubscription(endpoint: endpoint, alerts: .init(mention: true)) }
+        var rebound: String?
+        api.createPushSubscriptionHandler = { alerts, policy in
+            rebound = policy
+            return PushSubscription(alerts: alerts, policy: policy)
+        }
+        await store.synchronize([session("a", api)], deviceToken: "01")
+        await store.synchronize([session("a", api)], deviceToken: "02")
+        #expect(rebound == "followed")
+    }
+
+    @Test func unchangedUUIDAndDeviceStillRecheckNewCredentials() async {
+        let store = coordinator()
+        let old = fixture(), new = fixture()
+        await store.synchronize([session("a", old)], deviceToken: "01")
+        await store.synchronize([session("a", new, token: "new")], deviceToken: "01")
+        #expect(old.pushEndpoints.count == 1 && new.pushEndpoints.count == 1)
+    }
+
+    @Test func transientRetryIsBoundedAndAuthorizationDoesNotLoop() async {
+        let store = coordinator(retryDelays: [.zero, .zero])
+        let a = fixture(), b = fixture()
+        var counts = [0, 0]
+        a.fetchPushSubscriptionHandler = {
+            counts[0] += 1
+            throw APIError.networkUnavailable
+        }
+        b.fetchPushSubscriptionHandler = {
+            counts[1] += 1
+            throw APIError.http(statusCode: 403, data: nil)
+        }
+        await store.synchronize([session("a", a), session("b", b)], deviceToken: "01")
+        #expect(counts == [3, 1])
+        #expect(a.pushEndpoints.isEmpty && b.pushEndpoints.isEmpty)
+    }
+
+    @Test func rotationDuringCreationWritesLatestEndpointLast() async throws {
+        let store = coordinator()
+        let api = fixture()
+        let sessions = [session("a", api)]
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let (wait, release) = AsyncStream<Void>.makeStream()
+        api.createPushSubscriptionHandler = { alerts, policy in
+            if api.pushEndpoints.count == 1 {
+                signal.yield()
+                for await _ in wait { break }
+            }
+            return PushSubscription(alerts: alerts, policy: policy)
+        }
+        let first = Task { await store.synchronize(sessions, deviceToken: "old") }
+        for await _ in started { break }
+        let last = Task { await store.synchronize(sessions, deviceToken: "new") }
+        release.yield()
+        await first.value
+        await last.value
+        #expect(api.pushEndpoints == ["old", "new"].map {
+            PushRegistrationCenter.relayEndpointURL(deviceTokenHex: $0, sessionKey: "a")
+        })
+        api.createPushSubscriptionHandler = nil
+    }
+
+    @Test func removalWaitsForInflightPostAndLeavesAnotherAccountAlone() async {
+        let store = coordinator()
+        let a = fixture(), b = fixture()
+        let first = session("a", a), other = session("b", b)
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let (wait, release) = AsyncStream<Void>.makeStream()
+        var order: [String] = []
+        a.createPushSubscriptionHandler = { alerts, policy in
+            signal.yield()
+            for await _ in wait { break }
+            order.append("created")
+            return PushSubscription(alerts: alerts, policy: policy)
+        }
+        a.deletePushSubscriptionHandler = { order.append("deleted") }
+        b.deletePushSubscriptionHandler = { order.append("deleted b") }
+        let pending = Task { await store.synchronize([first, other], deviceToken: "01") }
+        for await _ in started { break }
+        let cleanup = store.unregister(first)
+        release.yield()
+        await pending.value
+        await cleanup.value
+        await store.synchronize([other], deviceToken: "01")
+        #expect(order == ["created", "deleted"])
+        #expect(b.pushEndpoints.count == 1)
+    }
+}

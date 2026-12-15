@@ -5,13 +5,13 @@
 Push 注册和 Mastodon Web Push 订阅属于生产链路。
 
 - `PushRegistrationCenter` 管理系统通知授权、APNs device token 和 relay endpoint。
-- `PushSubscriptionCoordinator` 在登录会话与 device token 可用后自动检查当前订阅；endpoint 不匹配或订阅缺失时重新创建。
+- `PushSubscriptionCoordinator` 在授权和设备令牌可用时检查每个有效会话。明确未取得 `push` 范围时暂停绑定，旧响应省略授权范围时由订阅接口判定。
 - Web Push 的 `p256dh` 与 `auth` 密钥由 `WebPushKeyStore` 提供。
 - `moroNotificationService` 从共享 Keychain 读取 Web Push 密钥，解密 relay 转发的 payload，改写通知内容并按 session 聚合 badge。
 - `NotificationSettingsView` 读取现有订阅，并把通知类型和 policy 的变化经过防抖同步到服务器；应用内过滤仍即时生效。
 - `PushNotificationPayload` 只保留账号会话、通知 ID、类型和可选网页 URL；不会将密文、access token 或系统响应对象带入页面状态。
 - `PushNotificationResolver` 使用通知所属账号解析目标；目标不可用时保留收件箱作为回退。
-- 自动绑定失败不会阻塞登录或启动，会记录日志并在后续激活时重试。
+- 自动绑定失败不会阻塞登录或启动。临时错误有限退避，回前台重新检查未成功的会话。诊断日志不包含原始错误载荷或令牌。
 
 ## API 边界
 
@@ -25,10 +25,11 @@ Push 注册和 Mastodon Web Push 订阅属于生产链路。
 
 1. App 获取通知授权并注册远程通知。
 2. APNs token 转为稳定的十六进制值。
-3. 当前会话和 token 共同生成订阅去重 key，并生成对应 relay endpoint。
+3. 首登、追加、恢复、回前台和令牌变更均按已保存会话同步。按会话、实例、凭据摘要和设备令牌去重，每会话串行处理绑定，旧请求完成后以最新令牌为准。
 4. 若服务器订阅已指向该 endpoint，则不重复创建；否则使用当前 Web Push 密钥重新绑定。
 5. Notification Service 收到密文后完成本地解密与 badge 聚合，不读取 Mastodon access token。
 6. 用户修改订阅类型或 policy 时，仅在订阅存在后同步服务器；同步失败保留本地设置，并等待后续变化或激活重试。
+7. 普通切换保留其他会话的订阅。移除账号时先留存该会话客户端快照，清理本地任务和偏好，等待已发出的创建请求结束后尽力删除原订阅。离线失败不阻塞退出。详见[多账号推送与阅读互动契约](多账号推送与阅读互动契约.md)。
 
 ## 系统通知样式
 

@@ -9266,10 +9266,13 @@ final class MockMastodonAPI: MastodonAPI {
     var fetchPushSubscriptionHandler: (() async throws -> PushSubscription)?
     var updatePushSubscriptionHandler: ((PushSubscription.Alerts, String?) async throws -> PushSubscription)?
     var createPushSubscriptionHandler: ((PushSubscription.Alerts, String?) async throws -> PushSubscription)?
+    var deletePushSubscriptionHandler: (() async throws -> Void)?
+    private(set) var pushEndpoints: [String] = []
     func createPushSubscription(
         endpoint: String, p256dh: String, auth: String,
         alerts: PushSubscription.Alerts, policy: String?
     ) async throws -> PushSubscription {
+        pushEndpoints.append(endpoint)
         guard let createPushSubscriptionHandler else { throw MockError.unimplemented }
         return try await createPushSubscriptionHandler(alerts, policy)
     }
@@ -9279,7 +9282,10 @@ final class MockMastodonAPI: MastodonAPI {
         guard let updatePushSubscriptionHandler else { throw MockError.unimplemented }
         return try await updatePushSubscriptionHandler(alerts, policy)
     }
-    func deletePushSubscription() async throws { throw MockError.unimplemented }
+    func deletePushSubscription() async throws {
+        guard let deletePushSubscriptionHandler else { throw MockError.unimplemented }
+        try await deletePushSubscriptionHandler()
+    }
     var fetchFiltersHandler: (() async throws -> [ServerFilter])?
     var createFilterHandler: ((String, [ServerFilter.KeywordMutation], [ServerFilter.Context], ServerFilter.Action) async throws -> ServerFilter)?
     var updateFilterHandler: ((String, String, [ServerFilter.Context], ServerFilter.Action, [ServerFilter.KeywordMutation]) async throws -> ServerFilter)?

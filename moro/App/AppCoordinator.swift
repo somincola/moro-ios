@@ -301,13 +301,14 @@ final class AppCoordinator: ObservableObject {
         StartupPerformanceTracker.shared.markMainDestinationShownIfNeeded()
         reloadSessions()
 
-        // Standard push onboarding: permission prompt on first arrival at the
-        // main UI, then automatic relay subscription for this session.
-        PushSubscriptionCoordinator.shared.activate(
-            apiClient: apiClient,
-            sessionKey: activeSessionID,
-            pushScopeGranted: accountSessions.first { $0.id == activeSessionID }?.pushScopeGranted
-        )
+        refreshPushSubscriptions()
+    }
+
+    func refreshPushSubscriptions() {
+        guard activeSessionID != nil else { return }
+        PushSubscriptionCoordinator.shared.activate { [weak authService] in
+            authService?.pushSessions() ?? []
+        }
     }
 
     private func reconcileStartupSession(seedToken: String) async {

@@ -2,13 +2,10 @@
 //  PushSubscriptionCoordinator.swift
 //  moro
 //
-//  Standard app push onboarding: when the main UI appears (login, restore or
-//  account switch), ask for notification permission once, register with APNs
-//  on grant, and bind the Web Push subscription to the active account as soon
-//  as the device token is known. The diagnostics page in settings remains the
-//  manual repair surface; this coordinator just makes the happy path automatic.
+//  Keep Web Push subscriptions isolated by stored session and credential.
 //
 
+import CryptoKit
 import Combine
 import Foundation
 import UserNotifications
@@ -78,14 +75,39 @@ final class PushSubscriptionCoordinator: ObservableObject {
     private var settingsTasks: [String: Task<Void, Never>] = [:]
     private var settingsWorkIDs: [String: UUID] = [:]
 
-    private var tokenCancellable: AnyCancellable?
-    /// "sessionKey|deviceToken" pairs already verified against the server this
-    /// launch, so repeated activations (tab switches, account switches back)
-    /// don't re-hit /push/subscription.
-    private var ensuredKeys = Set<String>()
-    private var ensuringKeys = Set<String>()
+    struct Session {
+        let id: String
+        let client: MastodonAPI
+        let pushScopeGranted: Bool?
+        fileprivate let identity: SHA256.Digest
 
-    init(userDefaults: UserDefaults = .standard) {
+        init(id: String, instance: URL, token: String, client: MastodonAPI, pushScopeGranted: Bool?) {
+            self.id = id
+            self.client = client
+            self.pushScopeGranted = pushScopeGranted
+            // Only an in-memory digest is needed for deduplication after a credential change.
+            identity = SHA256.hash(data: Data((instance.absoluteString + "\u{0}" + token).utf8))
+        }
+    }
+
+    private struct Binding {
+        let session: Session
+        let token: String
+        let generation = UUID()
+    }
+
+    private var tokenCancellable: AnyCancellable?
+    private var readSessions: (() -> [Session])?
+    private var authorizationTask: Task<Void, Never>?
+    private var identities: [String: SHA256.Digest] = [:]
+    private var ensuredTokens: [String: String] = [:]
+    private var bindings: [String: Binding] = [:]
+    private var workers: [String: Task<Void, Never>] = [:]
+    private var delays: [String: Task<Void, Never>] = [:]
+    private let retryDelays: [Duration]
+
+    init(userDefaults: UserDefaults = .standard, retryDelays: [Duration] = [.seconds(2), .seconds(8)]) {
+        self.retryDelays = retryDelays
         self.userDefaults = userDefaults
         pendingSettings = Self.loadSettings(userDefaults, key: Self.pendingSettingsKey)
         syncedSettings = Self.loadSettings(userDefaults, key: Self.syncedSettingsKey)
@@ -150,11 +172,9 @@ final class PushSubscriptionCoordinator: ObservableObject {
 
     func removeSettings(for accountKey: String) {
         missingPushScope.remove(accountKey)
-        settingsWorkIDs.removeValue(forKey: accountKey)
-        settingsTasks.removeValue(forKey: accountKey)?.cancel()
+        invalidateBinding(for: accountKey)
         pendingSettings.removeValue(forKey: accountKey)
         syncedSettings.removeValue(forKey: accountKey)
-        savingSettings.remove(accountKey)
         failedSettings.remove(accountKey)
         persistPendingSettings()
         persistSyncedSettings()
@@ -182,107 +202,192 @@ final class PushSubscriptionCoordinator: ObservableObject {
         }
     }
 
-    /// Called whenever the app lands on the main UI for a session.
-    func activate(apiClient: MastodonAPI, sessionKey: String?, pushScopeGranted: Bool? = nil) {
-        guard PushRegistrationCenter.isPushCapabilityEnabled, let sessionKey else { return }
-        if pushScopeGranted == false {
-            missingPushScope.insert(sessionKey)
-            settingsTasks.removeValue(forKey: sessionKey)?.cancel()
-            settingsWorkIDs.removeValue(forKey: sessionKey)
-            savingSettings.remove(sessionKey)
-            tokenCancellable = nil
-            return
-        }
-        missingPushScope.remove(sessionKey)
-        let apiClient: MastodonAPI = (apiClient as? MastodonClient)?.sessionSnapshot() ?? apiClient
-        resumeSettings(apiClient: apiClient, sessionKey: sessionKey)
+    /// The provider reads fresh credential snapshots without retaining inactive accounts' tokens.
+    func activate(readSessions: @escaping () -> [Session]) {
+        guard PushRegistrationCenter.isPushCapabilityEnabled else { return }
+        self.readSessions = readSessions
         let registration = PushRegistrationCenter.shared
-
-        // Re-arm the token observer against the session's client. The token
-        // usually arrives (or is already cached) right after registration.
-        tokenCancellable = registration.$deviceTokenHex
-            .compactMap { $0 }
-            .removeDuplicates()
-            .sink { [weak self] token in
-                guard let self else { return }
-                Task {
-                    await self.ensureSubscription(
-                        apiClient: apiClient, sessionKey: sessionKey, deviceToken: token)
+        if tokenCancellable == nil {
+            tokenCancellable = registration.$deviceTokenHex
+                .removeDuplicates()
+                .dropFirst() // Cached tokens are handled below, after checking OS permission.
+                .sink { [weak self] _ in
+                    Task { @MainActor in await self?.refreshBindings() }
                 }
-            }
-
-        Task {
+        }
+        guard authorizationTask == nil else { return }
+        authorizationTask = Task { [weak self] in
             await registration.refreshAuthorizationStatus()
             switch registration.authorizationStatus {
             case .notDetermined:
-                // First launch: the system permission alert.
                 await registration.requestAuthorizationAndRegister()
             case .authorized, .provisional, .ephemeral:
-                // Permission already granted: refresh the APNs token silently.
                 registration.registerForRemoteNotifications()
             default:
-                // Denied — never nag. The push diagnostics page explains how
-                // to re-enable from system settings.
                 break
+            }
+            self?.authorizationTask = nil
+            await self?.refreshBindings()
+        }
+    }
+
+    private func refreshBindings() async {
+        let registration = PushRegistrationCenter.shared
+        let token: String?
+        switch registration.authorizationStatus {
+        case .authorized, .provisional, .ephemeral: token = registration.deviceTokenHex
+        default: token = nil
+        }
+        await synchronize(readSessions?() ?? [], deviceToken: token)
+    }
+
+    /// All sessions are scheduled before awaiting any one instance. A slow server cannot
+    /// delay another account. A newer token supersedes queued work for the same account.
+    func synchronize(_ sessions: [Session], deviceToken: String?) async {
+        missingPushScope = Set(sessions.filter { $0.pushScopeGranted == false }.map(\.id))
+        let eligible = sessions.filter { $0.pushScopeGranted != false }
+        let keys = Set(eligible.map(\.id))
+        for key in Set(identities.keys).union(settingsTasks.keys).subtracting(keys) {
+            invalidateBinding(for: key)
+        }
+
+        var scheduled: [Task<Void, Never>] = []
+        for session in eligible {
+            let key = session.id
+            if let identity = identities[key], identity != session.identity {
+                invalidateBinding(for: key)
+            }
+            identities[key] = session.identity
+            guard let deviceToken, !deviceToken.isEmpty else {
+                stopBinding(for: key)
+                continue
+            }
+            resumeSettings(apiClient: session.client, sessionKey: key)
+            guard ensuredTokens[key] != deviceToken else { continue }
+            if bindings[key]?.token != deviceToken {
+                ensuredTokens[key] = nil
+                bindings[key] = Binding(session: session, token: deviceToken)
+            }
+            // A foreground event can resume an offline account without waiting for backoff.
+            delays.removeValue(forKey: key)?.cancel()
+            if workers[key] == nil {
+                workers[key] = Task { [weak self] in
+                    guard let self else { return }
+                    await self.runBindings(for: key)
+                }
+            }
+            if let worker = workers[key] { scheduled.append(worker) }
+        }
+        for worker in scheduled { await worker.value }
+    }
+
+    private func stopBinding(for key: String) {
+        bindings[key] = nil
+        ensuredTokens[key] = nil
+        delays.removeValue(forKey: key)?.cancel()
+    }
+
+    private func invalidateBinding(for key: String) {
+        stopBinding(for: key)
+        identities[key] = nil
+        settingsWorkIDs[key] = nil
+        settingsTasks.removeValue(forKey: key)?.cancel()
+        savingSettings.remove(key)
+    }
+
+    /// Do not cancel an in-flight POST. A server can apply it even after client cancellation.
+    /// Drain it first, then issue the newest binding or DELETE on the original account.
+    @discardableResult
+    func unregister(_ session: Session) -> Task<Void, Never> {
+        let worker = workers[session.id]
+        let settings = settingsTasks[session.id]
+        removeSettings(for: session.id)
+        return Task {
+            await worker?.value
+            await settings?.value
+            guard session.pushScopeGranted != false else { return }
+            do {
+                try await session.client.deletePushSubscription()
+            } catch where Self.isMissingSubscription(error) {
+                return
+            } catch {
+                AppLogger.error("[Push] subscription removal failed")
             }
         }
     }
 
-    func ensureSubscription(
-        apiClient: MastodonAPI, sessionKey: String?, deviceToken: String
-    ) async {
-        let key = "\(sessionKey ?? "-")|\(deviceToken)"
-        guard !ensuredKeys.contains(key), !ensuringKeys.contains(key) else { return }
-        ensuringKeys.insert(key)
-        defer { ensuringKeys.remove(key) }
+    private func runBindings(for key: String) async {
+        defer { workers[key] = nil }
+        while let binding = bindings[key] {
+            var retries = retryDelays.makeIterator()
+            while bindings[key]?.generation == binding.generation {
+                do {
+                    try await bind(binding)
+                    guard bindings[key]?.generation == binding.generation else { break }
+                    ensuredTokens[key] = binding.token
+                    bindings[key] = nil
+                } catch {
+                    guard bindings[key]?.generation == binding.generation else { break }
+                    let transient = (error as? APIError)?.isRetryable ?? (error is URLError)
+                    guard transient, let delay = retries.next() else {
+                        bindings[key] = nil
+                        AppLogger.error("[Push] subscription sync failed")
+                        break
+                    }
+                    let wait = Task<Void, Never> { try? await Task.sleep(for: delay) }
+                    delays[key] = wait
+                    await wait.value
+                    delays[key] = nil
+                }
+            }
+        }
+    }
 
+    private func bind(_ binding: Binding) async throws {
+        let key = binding.session.id
+        let apiClient = binding.session.client
         let expectedEndpoint = PushRegistrationCenter.relayEndpointURL(
-            deviceTokenHex: deviceToken, sessionKey: sessionKey)
-
+            deviceTokenHex: binding.token, sessionKey: key)
+        let confirmedBeforeFetch = syncedSettings[key]
         let existing: PushSubscription?
         do {
             existing = try await apiClient.fetchPushSubscription()
-        } catch let error where Self.isMissingSubscription(error) {
+        } catch where Self.isMissingSubscription(error) {
             existing = nil
-        } catch {
-            // Offline or a server hiccup says nothing about the subscription. Recreating
-            // here would reset the user's alerts to defaults; retry on the next activation.
-            AppLogger.error("[Push] subscription check failed")
-            return
         }
-
-        // Already bound to this device? Remember the server's choice and stop.
+        guard bindings[key]?.generation == binding.generation else { return }
         if let existing, existing.endpoint == expectedEndpoint {
-            if let sessionKey { recordSynced(Preferences(subscription: existing), for: sessionKey) }
-            ensuredKeys.insert(key)
-            resumeSettings(apiClient: apiClient, sessionKey: sessionKey)
+            if pendingSettings[key] == nil, syncedSettings[key] == confirmedBeforeFetch {
+                var preference = Preferences(subscription: existing)
+                // Some servers omit policy on GET. Do not replace a known restriction with "all".
+                if existing.policy == nil, let saved = confirmedBeforeFetch {
+                    preference.policy = saved.policy
+                }
+                recordSynced(preference, for: key)
+                if existing.policy == "following" {
+                    saveSettings(preference, apiClient: apiClient, accountKey: key)
+                }
+            }
+            resumeSettings(apiClient: apiClient, sessionKey: key)
             return
         }
 
-        // Missing, or pointing at a stale token/relay: (re)create. Mastodon's
-        // POST replaces any previous subscription for this token. Carry the user's
-        // choice over: unsent edit, then last confirmed choice, then whatever the
-        // stale subscription still holds; defaults only for a brand-new account.
-        do {
-            let preferences = sessionKey.flatMap { pendingSettings[$0] ?? syncedSettings[$0] }
-                ?? existing.map(Preferences.init(subscription:))
-            let baseAlerts = existing?.alerts ?? .standardDefaults
-            _ = try await apiClient.createPushSubscription(
-                endpoint: expectedEndpoint,
-                p256dh: try WebPushKeyStore.publicKeyBase64URL(),
-                auth: try WebPushKeyStore.authSecretBase64URL(),
-                alerts: preferences?.applying(to: baseAlerts) ?? baseAlerts,
-                policy: preferences?.policy ?? "all"
-            )
-            ensuredKeys.insert(key)
-            // Recreating a subscription can finish after a settings PUT; reapply the latest choice.
-            if let sessionKey, let latest = pendingSettings[sessionKey] ?? syncedSettings[sessionKey] {
-                saveSettings(latest, apiClient: apiClient, accountKey: sessionKey)
-            }
-        } catch {
-            // Quietly retried on next launch/activation; the diagnostics page
-            // surfaces the state for manual repair.
-            AppLogger.error("[Push] automatic subscription failed")
+        let preferences = pendingSettings[key] ?? syncedSettings[key] ?? existing.map(Preferences.init(subscription:))
+        let base = existing?.alerts ?? .standardDefaults
+        let created = try await apiClient.createPushSubscription(
+            endpoint: expectedEndpoint,
+            p256dh: try WebPushKeyStore.publicKeyBase64URL(),
+            auth: try WebPushKeyStore.authSecretBase64URL(),
+            alerts: preferences?.applying(to: base) ?? base,
+            policy: preferences?.policy ?? "all"
+        )
+        guard bindings[key]?.generation == binding.generation else { return }
+        // Settings may have changed during the POST. Only reapply a newer choice.
+        if let latest = pendingSettings[key] ?? syncedSettings[key], latest != preferences {
+            saveSettings(latest, apiClient: apiClient, accountKey: key)
+        } else {
+            recordSynced(preferences ?? Preferences(subscription: created), for: key)
+            resumeSettings(apiClient: apiClient, sessionKey: key)
         }
     }
 

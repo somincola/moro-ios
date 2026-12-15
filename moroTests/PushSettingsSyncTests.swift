@@ -279,7 +279,7 @@ struct PushSettingsSyncTests {
             server = subscription(alerts, policy: policy)
             return server
         }
-        await store.ensureSubscription(apiClient: api, sessionKey: "a", deviceToken: "00ff")
+        await store.synchronize([session(api)], deviceToken: "00ff")
         try await finish(store, accountKey: "a")
         #expect(saves == 2)
         #expect(!server.alerts.mention)
@@ -315,7 +315,7 @@ struct PushSettingsSyncTests {
         // The server dropped the subscription while the app was closed.
         server = nil
         let relaunched = PushSubscriptionCoordinator(userDefaults: defaults)
-        await relaunched.ensureSubscription(apiClient: api, sessionKey: "a", deviceToken: "00ff")
+        await relaunched.synchronize([session(api)], deviceToken: "00ff")
         try await finish(relaunched, accountKey: "a")
         let recreated = try #require(created.first)
         #expect(!recreated.0.favourite && recreated.0.mention)
@@ -326,7 +326,7 @@ struct PushSettingsSyncTests {
     @Test func failedSubscriptionCheckNeverRecreatesWithDefaults() async throws {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
-        let store = PushSubscriptionCoordinator(userDefaults: defaults)
+        let store = PushSubscriptionCoordinator(userDefaults: defaults, retryDelays: [])
         let api = MockMastodonAPI()
         api.fetchPushSubscriptionHandler = { throw URLError(.notConnectedToInternet) }
         var creates = 0
@@ -334,12 +334,12 @@ struct PushSettingsSyncTests {
             creates += 1
             return subscription(alerts, policy: policy)
         }
-        await store.ensureSubscription(apiClient: api, sessionKey: "a", deviceToken: "00ff")
+        await store.synchronize([session(api)], deviceToken: "00ff")
         #expect(creates == 0)
 
         // The check is retried on the next activation once the network is back.
         api.fetchPushSubscriptionHandler = { throw APIError.http(statusCode: 404, data: nil) }
-        await store.ensureSubscription(apiClient: api, sessionKey: "a", deviceToken: "00ff")
+        await store.synchronize([session(api)], deviceToken: "00ff")
         #expect(creates == 1)
     }
 
@@ -358,10 +358,15 @@ struct PushSettingsSyncTests {
             created = (alerts, policy)
             return subscription(alerts, policy: policy)
         }
-        await store.ensureSubscription(apiClient: api, sessionKey: "a", deviceToken: "00ff")
+        await store.synchronize([session(api)], deviceToken: "00ff")
         let rebound = try #require(created)
         #expect(!rebound.0.mention && !rebound.0.reblog && rebound.0.status && rebound.0.favourite)
         #expect(rebound.1 == "follower")
+    }
+
+    private func session(_ api: MockMastodonAPI) -> PushSubscriptionCoordinator.Session {
+        .init(id: "a", instance: URL(string: "https://push-fixture.invalid")!, token: "fixture",
+              client: api, pushScopeGranted: true)
     }
 
     private func makeDefaults() -> (UserDefaults, String) {

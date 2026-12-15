@@ -496,16 +496,32 @@ final class AuthService: ObservableObject {
         return (token: payload.token, account: refreshed, instanceURL: payload.instanceURL)
     }
 
+    private func pushSession(id: String) -> PushSubscriptionCoordinator.Session? {
+        guard let payload = try? sessionStore.payload(forSessionID: id),
+              !payload.token.isEmpty, payload.instanceURL.host != nil else { return nil }
+        let client = MastodonClient(baseURL: payload.instanceURL, authInterceptor: .staticToken(payload.token))
+        return .init(id: id, instance: payload.instanceURL, token: payload.token, client: client,
+                     pushScopeGranted: payload.session.pushScopeGranted)
+    }
+
+    func pushSessions() -> [PushSubscriptionCoordinator.Session] {
+        storedSessions().compactMap { pushSession(id: $0.id) }
+    }
+
     func removeStoredSession(id: String) {
+        if let session = pushSession(id: id) {
+            PushSubscriptionCoordinator.shared.unregister(session)
+        }
         try? sessionStore.removeSession(id: id)
     }
 
     func clearAllStoredSessions() {
+        for session in pushSessions() { PushSubscriptionCoordinator.shared.unregister(session) }
         sessionStore.clearAllSessions()
     }
 
     func logout() throws {
-        sessionStore.clearAllSessions()
+        clearAllStoredSessions()
         state = .idle
         currentInstance = nil
         currentRegistrationInfo = nil
