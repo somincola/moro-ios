@@ -165,6 +165,7 @@ struct ProfileTabScrollPosition: ViewModifier {
     // A resize can clamp the UIKit offset before the new header measurement arrives.
     // Keep the last pinned reading depth until the reader actually unpins the bar.
     @State private var pinnedDepth: CGFloat?
+    @State private var trackingCollapse = false
     @State private var offset: CGFloat
     @State private var reachableOffset: CGFloat = 0
     let isActive: Bool
@@ -234,6 +235,7 @@ struct ProfileTabScrollPosition: ViewModifier {
                 if isActive, new == .idle, pendingScrollTarget == nil, userScrolling || old == .animating {
                     rememberReadingDepth(at: measuredOffset)
                 }
+                if new == .interacting { trackingCollapse = false }
                 userScrolling = new == .interacting || new == .decelerating
                 if isActive, new == .interacting, pendingScrollTarget != nil { settle(measuredOffset) }
                 phaseChanged(old, new)
@@ -247,6 +249,10 @@ struct ProfileTabScrollPosition: ViewModifier {
                 reachableOffset = geometry.reachableOffset
                 measuredOffset = geometry.offset
                 guard isActive else { return }
+                if old.viewport != geometry.viewport { trackingCollapse = false }
+                if trackingCollapse, pendingScrollTarget == nil {
+                    rememberReadingDepth(at: geometry.offset)
+                }
                 // A status-bar tap can move directly to the top without a SwiftUI
                 // animation phase. Ignore temporary clamps during viewport changes.
                 if pendingScrollTarget == nil, old.offset > 0, geometry.offset == 0,
@@ -255,8 +261,8 @@ struct ProfileTabScrollPosition: ViewModifier {
                 }
                 if !userScrolling, pendingScrollTarget == nil, old.viewport > 0,
                    old.viewport != geometry.viewport, pinThreshold > 0,
-                   old.offset >= pinThreshold - 0.5, geometry.offset < pinThreshold - 1 {
-                    restore(pinnedDepth.map { pinThreshold + $0 } ?? old.offset)
+                   let pinnedDepth, geometry.offset < pinThreshold - 1 {
+                    restore(pinThreshold + pinnedDepth)
                 }
                 if let goal = pendingScrollTarget, !userScrolling {
                     let target = ProfileStickyTabLogic.reachableTarget(goal, maximum: geometry.reachableOffset, pin: pinThreshold)
@@ -281,6 +287,7 @@ struct ProfileTabScrollPosition: ViewModifier {
                 if !Task.isCancelled, isActive, pendingScrollTarget == goal { settle(measuredOffset) }
             }
             .onChange(of: isActive, initial: true) { wasActive, active in
+                trackingCollapse = false
                 guard active else {
                     pendingScrollTarget = nil
                     pendingScrollAttempts = 0
@@ -306,28 +313,35 @@ struct ProfileTabScrollPosition: ViewModifier {
                 }
             }
             .onChange(of: pinThreshold) { old, new in
-                guard !userScrolling, old > 0, new > 0 else { return }
-                let saved = pinnedDepth.map { old + $0 } ?? offset
+                trackingCollapse = false
+                // A shorter landscape header can move past a stationary reader. Only
+                // restore depth if the reader pinned the tab before the resize.
+                guard !userScrolling, old > 0, new > 0, let pinnedDepth else { return }
+                let saved = old + pinnedDepth
                 let target = ProfileStickyTabLogic.adjustedOffset(saved, from: old, to: new)
                 guard abs(target - offset) > 1 || (isActive && abs(measuredOffset - target) > 1) else { return }
                 offset = target
                 if isActive { restore(target) }
             }
             .onChange(of: viewportHeight) { previous, current in
+                trackingCollapse = false
                 guard isActive, previous > 0, current > 0, pinThreshold > 0, !userScrolling else { return }
                 if let pinnedDepth { restore(pinThreshold + pinnedDepth) }
-                else if currentPlacement == .topPinned { restore(max(currentScrollOffset, pinThreshold)) }
             }
             .onChange(of: collapseScrollRequest) { _, _ in
                 // A collapse can set UIKit's offset directly, with no SwiftUI phase transition.
                 // From here on the measured offset owns the position, not the old expanded row.
-                if isActive, pendingScrollTarget == nil { pinnedDepth = nil }
+                if isActive, pendingScrollTarget == nil {
+                    trackingCollapse = true
+                    rememberReadingDepth(at: measuredOffset)
+                }
             }
             .onChange(of: scrollToTopRequest) { _, _ in
                 if isActive {
                     pendingScrollTarget = nil
                     pendingScrollAttempts = 0
                     pinnedDepth = nil
+                    trackingCollapse = false
                     withAnimation(.snappy) { position.scrollTo(edge: .top) }
                 }
             }

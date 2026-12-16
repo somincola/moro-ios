@@ -123,6 +123,68 @@ final class ReadingSurfaceUITests: XCTestCase {
         }
     }
 
+    func testRotationBeforePinningPreservesTheLastProfileField() {
+        checkCollapseAndRotation(post: 500, readDeeply: false)
+    }
+
+    func testRotationAfterCollapsingLaterPostPreservesTheReadingPosition() {
+        checkCollapseAndRotation(post: 496, readDeeply: true)
+    }
+
+    private func checkCollapseAndRotation(post: Int, readDeeply: Bool) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["UITEST_PROFILE_EXPERIENCE", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-postFontSize", "16"]
+        app.launchEnvironment = ["UITEST_USE_FULL_APP": "1", "UITEST_PROFILE_COMPACT_INFO": "1",
+                                 "UITEST_PROFILE_LONG_TABS": "1", "UITEST_COLLAPSIBLE_POST": String(post)]
+        app.launch(isolatedFor: self)
+        defer { XCUIDevice.shared.orientation = .portrait; app.terminate() }
+        // iOS 18 exposes the inline link as part of the text, iOS 26 as a separate link.
+        let expand: XCUIElement
+        if #available(iOS 26, *) {
+            expand = app.links["moro-post-collapse://expand/\(post)"].firstMatch
+        } else {
+            expand = app.staticTexts.matching(NSPredicate(
+                format: "identifier == %@ AND label ENDSWITH 'Show more'", "timeline.status.\(post)"
+            )).firstMatch
+        }
+        XCTAssertTrue(app.buttons["profile.editButton"].waitForExistence(timeout: 12))
+        for _ in 0..<12 where !expand.exists || !expand.isHittable ||
+            expand.frame.maxY > app.frame.maxY - 60 {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.73))
+            start.press(forDuration: 0.07, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -210)),
+                        withVelocity: .slow, thenHoldForDuration: 0.18)
+        }
+        XCTAssertTrue(expand.isHittable)
+        if #available(iOS 26, *) {
+            expand.tap()
+        } else {
+            expand.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.91)).tap()
+        }
+        if readDeeply {
+            for _ in 0..<2 { app.swipeUp(velocity: .slow) }
+            XCTAssertFalse(app.staticTexts["timeline.status.100"].firstMatch.isHittable)
+        }
+        let pill = app.buttons["post.textCollapse.floatingPill"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 5))
+        attach(app, "profile-expanded")
+        pill.tap()
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        XCTAssertTrue(expand.isHittable)
+        let y = expand.frame.midY
+        let lastField = app.staticTexts["somlar.com"].firstMatch
+        if !readDeeply { XCTAssertTrue(lastField.isHittable) }
+        attach(app, "profile-folded")
+        rotateAndReturn(app)
+        attach(app, "profile-refolded")
+        XCTAssertTrue(expand.waitForExistence(timeout: 4))
+        XCTAssertTrue(expand.isHittable)
+        print("PROFILE post=\(post) before=\(y) after=\(expand.frame.midY)")
+        XCTAssertEqual(expand.frame.midY, y, accuracy: 8)
+        if !readDeeply { XCTAssertTrue(lastField.isHittable) }
+    }
+
     func testStatusBarReturnToTopSurvivesRotationAfterReadingPinnedPosts() {
         let app = launch("UITEST_PROFILE_EXPERIENCE", size: 16, animations: true)
         addTeardownBlock { @MainActor in
@@ -143,6 +205,13 @@ final class ReadingSurfaceUITests: XCTestCase {
         XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertEqual(edit.frame.minY, y, accuracy: 2)
         attach(app, "profile-statusbar-top")
+        rotateAndReturn(app)
+        attach(app, "profile-statusbar-return")
+        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(edit.frame.minY, y, accuracy: 2)
+    }
+
+    private func rotateAndReturn(_ app: XCUIApplication) {
         // The rotation notification arrives before the final window frame on iOS 18.
         let portrait = app.frame.size
         func rotate(to orientation: UIDeviceOrientation, expected: CGSize) {
@@ -153,10 +222,8 @@ final class ReadingSurfaceUITests: XCTestCase {
             XCTAssertEqual(app.frame.size, expected)
         }
         rotate(to: .landscapeLeft, expected: CGSize(width: portrait.height, height: portrait.width))
+        attach(app, "profile-landscape")
         rotate(to: .portrait, expected: portrait)
-        attach(app, "profile-statusbar-return")
-        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        XCTAssertEqual(edit.frame.minY, y, accuracy: 2)
     }
 
     func testGermanAX5TabsFitWholeWordsAcrossRotationAndRetainedPages() {

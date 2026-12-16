@@ -506,6 +506,8 @@ final class ProfileFixtureProtocol: URLProtocol, @unchecked Sendable {
                     if let postEmoji {
                         status["content"] = "<p>\(label) :gif:</p>"
                         status["emojis"] = [postEmoji]
+                    } else if ProcessInfo.processInfo.environment["UITEST_COLLAPSIBLE_POST"] == String(id) {
+                        status["content"] = "<p>\(label)<br>" + String(repeating: "A long line to read<br>", count: 120) + "</p>"
                     } else {
                         status["content"] = "<p>\(label)</p>"
                     }
