@@ -28,6 +28,7 @@ nonisolated struct ComposeDraftAttachment: Codable, Equatable, Identifiable {
     let type: String
     let description: String?
     let focus: String?
+    var hasAnimatedGIFSource: Bool?
     var sharedImportItemID: String? = nil
     var sharedImportAttachmentID: String? = nil
 
@@ -56,6 +57,7 @@ nonisolated struct ComposeDraftAttachment: Codable, Equatable, Identifiable {
             description: attachment.description,
             focus: attachment.focus
         )
+        hasAnimatedGIFSource = attachment.hasAnimatedGIFSource ? true : nil
         sharedImportItemID = attachment.sharedImportItemID
         sharedImportAttachmentID = attachment.sharedImportAttachmentID
     }
@@ -70,6 +72,7 @@ nonisolated struct ComposeDraftAttachment: Codable, Equatable, Identifiable {
             focus: focus,
             uploadState: .uploaded
         )
+        attachment.hasAnimatedGIFSource = hasAnimatedGIFSource ?? false
         attachment.sharedImportItemID = sharedImportItemID
         attachment.sharedImportAttachmentID = sharedImportAttachmentID
         return attachment

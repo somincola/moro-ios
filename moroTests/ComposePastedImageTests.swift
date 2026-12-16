@@ -281,6 +281,46 @@ struct ComposePastedImageTests {
         }
     }
 
+    @Test func nativeGIFSurvivesDraftRelaunchWithoutGuessingFromTheExtension() async throws {
+        let suite = "native-gif-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let api = MockMastodonAPI()
+        api.uploadMediaHandler = { _, _, _ in
+            .init(id: "gif", type: "image", url: URL(string: "https://fixture.invalid/image.gif")!)
+        }
+        let model = ComposeViewModel(context: .newPost, apiClient: api, currentUserID: "author")
+        #expect(await model.importPhotoData(ProfileMediaFixture.gifData()) == .uploaded)
+        let draft = model.makeDraft(category: .manual)
+        #expect(ComposeDraftStore(userDefaults: defaults).save(draft))
+        model.cleanupMediaStaging()
+        let reopened = ComposeDraftStore(userDefaults: try #require(UserDefaults(suiteName: suite)))
+        let saved = try #require(reopened.draft(id: draft.id))
+        let restored = ComposeViewModel(context: .newPost, apiClient: api, currentUserID: "author")
+        await restored.restoreDraft(saved)
+        #expect(restored.mediaAttachments.first?.playbackKind == .gif)
+        #expect(restored.removeMedia(id: "gif"))
+        #expect(restored.mediaAttachments.isEmpty)
+
+        let still = NSMutableData()
+        let output = try #require(CGImageDestinationCreateWithData(still, UTType.gif.identifier as CFString, 1, nil))
+        let frame = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20)).image { _ in }
+        CGImageDestinationAddImage(output, try #require(frame.cgImage), nil)
+        try #require(CGImageDestinationFinalize(output))
+        restored.hasLoadedInstanceLimits = true
+        let single = try #require(ComposePastedImage(provider(still as Data)))
+        #expect(await restored.importPastedImages([single]) == .uploaded)
+        defer { restored.cleanupMediaStaging() }
+        let photo = try #require(restored.makeDraft(category: .auto).payload.mediaAttachments.first)
+        #expect(photo.mediaAttachment.playbackKind == nil)
+        #expect(photo.mediaAttachment.previewAttachment != nil)
+
+        let legacy = Data(#"{"id":"old","type":"image","url":"https://fixture.invalid/image.gif"}"#.utf8)
+        let item = try JSONDecoder().decode(ComposeDraftAttachment.self, from: legacy)
+        #expect(item.mediaAttachment.playbackKind == nil)
+        #expect(item.mediaAttachment.previewAttachment != nil)
+    }
+
     @Test func gifvWithPhotoSendsBothIDsAndSensitiveFlagAndFreezesPreviewOrder() async throws {
         let api = MockMastodonAPI()
         let model = ComposeViewModel(context: .newPost, apiClient: api, feedCoordinator: FeedCoordinator())

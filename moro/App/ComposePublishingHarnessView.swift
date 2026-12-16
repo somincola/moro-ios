@@ -1,5 +1,6 @@
 #if DEBUG
 import Combine
+import SDWebImage
 import SwiftUI
 
 /// Production composer and post card, backed by a server that can commit a post
@@ -81,7 +82,7 @@ struct ComposePublishingHarnessView: View {
 private final class ComposePublishingFixtureState: ObservableObject {
     let appState: AppState
     let client: MastodonClient
-    let draftStore = ComposeDraftStore(userDefaults: UserDefaults(suiteName: "ui-publishing-\(UUID().uuidString)")!)
+    let draftStore: ComposeDraftStore
     let draft: ComposeDraft
     let context: ComposeViewModel.ComposeContext
     let scenario = ProcessInfo.processInfo.environment["UITEST_PUBLISH_SCENARIO"] ?? "success"
@@ -91,6 +92,8 @@ private final class ComposePublishingFixtureState: ObservableObject {
     var needsMovie: Bool { scenario == "paste" || scenario == "paste-fail" }
 
     init() {
+        let suite = ProcessInfo.processInfo.environment["UITEST_PUBLISH_DRAFT"] ?? UUID().uuidString
+        draftStore = ComposeDraftStore(userDefaults: UserDefaults(suiteName: "ui-publishing-\(suite)")!)
         let appState = AppState()
         let client = ComposePublishingFixtureProtocol.makeClient()
         self.appState = appState
@@ -122,7 +125,7 @@ private final class ComposePublishingFixtureState: ObservableObject {
             UIPasteboard.general.setItems(items, options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(90)])
         }
         model.visibility = .public
-        draft = model.makeDraft(category: .manual)
+        draft = draftStore.allDrafts().first ?? model.makeDraft(category: .manual)
     }
 }
 
@@ -200,8 +203,12 @@ final class ComposePublishingFixtureProtocol: URLProtocol, @unchecked Sendable {
                 let body = requestBody()
                 let gif = body.range(of: Data("Content-Type: image/gif".utf8)) != nil
                 let native = gif && ProcessInfo.processInfo.environment["UITEST_PUBLISH_SCENARIO"] == "paste-native"
-                var mediaURL = native ? ProfileMediaFixture.avatarURL
-                    : gif ? ProfileMediaFixture.videoURL : ProfileMediaFixture.staticAvatarURL
+                var mediaURL = gif ? ProfileMediaFixture.videoURL : ProfileMediaFixture.staticAvatarURL
+                if native {
+                    // Exercise the real viewer decoder, including on a cold draft relaunch.
+                    mediaURL = URL(string: "https://publishing-fixture.invalid/\(UUID()).gif")!
+                    SDImageCache.shared.storeImageData(toDisk: ProfileMediaFixture.gifData(), forKey: mediaURL.absoluteString)
+                }
                 // Serve exactly the video selected in Photos, without any network access.
                 let video = body.range(of: Data("Content-Type: video/".utf8)) != nil
                 if video {

@@ -306,20 +306,22 @@ struct ComposeAccountSwitchingTests {
         #expect(model.publishBlocker == nil)
     }
 
-    @Test func switchingWithRemoteOnlyDraftMediaRequiresConfirmationBeforeRemoving() async {
+    @Test(arguments: [false, true])
+    func switchingWithRemoteOnlyDraftMediaRequiresConfirmationBeforeRemoving(animated: Bool) async {
         let accountA = makeAccount(id: "1", username: "alpha", host: "alpha.example")
         let accountB = makeAccount(id: "2", username: "beta", host: "beta.example")
         let apiA = makeClient(host: "alpha.example")
         let apiB = makeClient(host: "beta.example")
 
-        let remoteAttachment = ComposeDraftAttachment(
+        var remoteAttachment = ComposeDraftAttachment(
             id: "remote-a-1",
-            url: URL(string: "https://alpha.example/media/1.jpg")!,
+            url: URL(string: "https://alpha.example/media/1.gif")!,
             previewURL: nil,
             type: "image",
             description: "Old draft photo",
             focus: nil
         )
+        remoteAttachment.hasAnimatedGIFSource = animated ? true : nil
         let draft = makeDraft(
             id: "draft-a",
             accountID: accountA.id,
@@ -349,6 +351,7 @@ struct ComposeAccountSwitchingTests {
         #expect(firstAttempt == .requiresRemovingRemoteDraftMedia(targetSessionID: "sess-b", count: 1))
         #expect(model.postingSessionID == "sess-a")
         #expect(model.mediaAttachments.count == 1)
+        #expect(model.mediaAttachments.first?.playbackKind == (animated ? .gif : nil))
 
         let confirmed = await model.switchPostingAccount(to: "sess-b", removeRemoteDraftMedia: true)
         #expect(confirmed == .switched(model.availablePostingAccounts[1]))

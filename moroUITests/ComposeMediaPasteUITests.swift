@@ -79,11 +79,12 @@ final class ComposeMediaPasteUITests: XCTestCase {
         capture(app, "upload-recovered")
     }
 
-    private func openComposer(_ scenario: String, style: String) -> XCUIApplication {
+    private func openComposer(_ scenario: String, style: String, draftSuite: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["UITEST_PUBLISHING", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launchEnvironment = ["UITEST_USE_FULL_APP": "1", "UITEST_PUBLISH_SCENARIO": scenario,
                                  "UITEST_COLOR_SCHEME": style]
+        app.launchEnvironment["UITEST_PUBLISH_DRAFT"] = draftSuite
         app.launch(isolatedFor: self)
         let open = app.buttons["publishFixture.open"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
@@ -134,6 +135,32 @@ final class ComposeMediaPasteUITests: XCTestCase {
         XCTAssertEqual(label, "Play video 1")
     }
 
+    func testNativeGIFSavedDraftKeepsItsPlayActionAfterRelaunch() {
+        continueAfterFailure = false
+        let suite = UUID().uuidString
+        let first = openComposer("paste-native", style: "light", draftSuite: suite)
+        pasteFromEditor(first)
+        let id = "compose.media.preview.fixture-gif"
+        XCTAssertTrue(first.buttons[id].waitForExistence(timeout: 10))
+        XCTAssertEqual(first.buttons[id].label, "Play GIF 1")
+        first.navigationBars.buttons["Cancel"].tap()
+        let save = first.alerts.buttons["Save Draft"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        XCTAssertTrue(first.textViews["compose.textInput"].waitForNonExistence(timeout: 8))
+        first.terminate()
+
+        let app = openComposer("paste-native", style: "light", draftSuite: suite)
+        defer { app.terminate() }
+        let tile = app.buttons[id]
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        revealTile(tile, in: app)
+        capture(app, "reopened-gif")
+        XCTAssertEqual(tile.label, "Play GIF 1")
+        tile.tap()
+        verifyNativePlayback(app)
+    }
+
     func testNativeGIFChangesFramesAndReturnsToEditor() {
         continueAfterFailure = false
         let app = openComposer("paste-native", style: "dark")
@@ -145,6 +172,12 @@ final class ComposeMediaPasteUITests: XCTestCase {
         capture(app, "native-gif-grid")
         let label = tile.label
         tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        verifyNativePlayback(app)
+        XCTAssertEqual(label, "Play GIF 1")
+    }
+
+    private func verifyNativePlayback(_ app: XCUIApplication) {
+        let tile = app.buttons["compose.media.preview.fixture-gif"]
         let close = app.buttons["imagePreview.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         // The offline two-frame GIF alternates indigo and teal, outside its white center.
@@ -174,7 +207,6 @@ final class ComposeMediaPasteUITests: XCTestCase {
         XCTAssertTrue(tile.waitForExistence(timeout: 5))
         XCTAssertEqual(app.textViews["compose.textInput"].value as? String, "Hello 👋")
         capture(app, "native-gif-return")
-        XCTAssertEqual(label, "Play GIF 1")
     }
 
     private func assertVideoPlayback(_ app: XCUIApplication, name: String) {
