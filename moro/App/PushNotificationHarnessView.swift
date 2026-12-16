@@ -17,6 +17,7 @@ struct PushNotificationHarnessRoot: View {
 /// Runs notification opening through the production shell with an isolated transport.
 struct PushNotificationHarnessView: View {
     @StateObject private var appState = Self.makeAppState()
+    @State private var openedReport: URL?
     @State private var activeSessionID = "push-a"
     @State private var notificationScheduled = false
     @State private var cacheCleared = false
@@ -80,6 +81,19 @@ struct PushNotificationHarnessView: View {
         )
         .id(activeSessionID)
         .environmentObject(appState)
+        .transformEnvironment(\.openNotificationReport) { action in
+            if ProcessInfo.processInfo.environment["UITEST_INTERCEPT_REPORT"] == "1" {
+                action = OpenURLAction { url in
+                    openedReport = url
+                    return .handled
+                }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let openedReport {
+                Text(openedReport.absoluteString).accessibilityIdentifier("pushFixture.reportURL")
+            }
+        }
         .overlay(alignment: .topTrailing) {
             if ProcessInfo.processInfo.environment["UITEST_SNAPSHOT_CONTROLS"] == "1" {
                 Button(cacheCleared ? "Cache cleared" : "Clear media cache") {
@@ -422,6 +436,7 @@ private final class PushNotificationFixtureProtocol: URLProtocol, @unchecked Sen
                 let id = Int(item["id"] as? String ?? "") ?? 0
                 if type == "favourite", id >= 151 {
                     item["group_key"] = "grouped-favourites"
+                    item["account"] = DirectMessagesFixtureProtocol.account("actor-\(id % 6)")
                 }
                 return item
             }

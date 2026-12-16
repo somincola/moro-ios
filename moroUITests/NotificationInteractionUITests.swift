@@ -2,13 +2,17 @@ import XCTest
 
 @MainActor
 final class NotificationInteractionUITests: XCTestCase {
-    private func launch(large: Bool = false, swipes: String = "off") -> XCUIApplication {
+    private func launch(large: Bool = false, swipes: String = "off", reports: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["UITEST_PUSH_OPEN", "UITEST_DISABLE_ANIMATIONS", "-AppleLanguages", "(en)",
                                "-AppleLocale", "en_US", "-askBeforeBoostingAPost", "YES"]
         app.launchEnvironment = ["UITEST_USE_FULL_APP": "1", "UITEST_PUSH_SCENARIO": "inbox",
                                  "UITEST_NOTIFICATION_ACTIONS": "1", "UITEST_NOTIFICATION_SWIPES": swipes]
+        if reports {
+            app.launchEnvironment["UITEST_NOTIFICATIONS_REPORTS"] = "1"
+            app.launchEnvironment["UITEST_INTERCEPT_REPORT"] = "1"
+        }
         if large {
             app.launchArguments += ["-postFontSize", "24"]
             app.launchEnvironment["UITEST_DYNAMIC_TYPE_SIZE"] = "accessibilityXXXL"
@@ -18,6 +22,22 @@ final class NotificationInteractionUITests: XCTestCase {
         XCTAssertTrue(inbox.waitForExistence(timeout: 12))
         inbox.tap()
         return app
+    }
+
+    func testReportDragCancelsNavigationAndFlagTapOpensOnlyThatReport() {
+        let app = launch(reports: true)
+        defer { app.terminate() }
+        let row = app.descendants(matching: .any)["notifications.report.334"].firstMatch
+        let destination = app.staticTexts["pushFixture.reportURL"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        drag(app, left: true, across: row)
+        drag(app, left: false, across: row)
+        attach(app, "report-drag")
+        XCTAssertFalse(destination.exists)
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.4)).tap()
+        XCTAssertTrue(destination.waitForExistence(timeout: 5))
+        XCTAssertEqual(destination.label, "https://push-a.push-fixture.invalid/admin/reports/10")
+        attach(app, "report-tap")
     }
 
     func testButtonsToggleLikeRespectBoostConfirmationAndOpenReply() {

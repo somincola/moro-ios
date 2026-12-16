@@ -46,7 +46,13 @@ private struct NotificationNavigationStyle: PrimitiveButtonStyle {
     }
 }
 
+extension EnvironmentValues {
+    /// Reports always go to the system browser, independent of the in-app link handler.
+    @Entry var openNotificationReport = OpenURLAction { _ in .systemAction }
+}
+
 struct NotificationRow: View {
+    @Environment(\.openNotificationReport) private var openReport
     let notification: NotificationDisplayItem
     var reportURL: URL? = nil
     var onAvatarTap: (() -> Void)? = nil
@@ -115,8 +121,8 @@ struct NotificationRow: View {
             Link(destination: reportURL) {
                 rowContent.contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .environment(\.openURL, OpenURLAction { _ in .systemAction })
+            .buttonStyle(NotificationNavigationStyle())
+            .environment(\.openURL, openReport)
             .accessibilityIdentifier("notifications.report.\(notification.id)")
         } else {
             rowContent
@@ -319,7 +325,7 @@ struct NotificationRow: View {
                         .foregroundStyle(iconColor)
                         .frame(width: 18, height: 18)
                         .background(theme.colors.surfaceSubtle, in: Circle())
-                        .overlay(Circle().stroke(theme.colors.background, lineWidth: 2))
+                        .overlay(Circle().stroke(theme.colors.surfaceBase, lineWidth: 2))
                         .offset(x: 3, y: 3)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -370,7 +376,7 @@ struct NotificationRow: View {
                     )
                     .overlay(
                         Circle()
-                            .stroke(theme.colors.background, lineWidth: 2)
+                            .stroke(theme.colors.surfaceBase, lineWidth: 2)
                     )
                 }
 
@@ -381,7 +387,7 @@ struct NotificationRow: View {
                         .padding(.horizontal, 5)
                         .frame(minWidth: Metrics.actorAvatarSize, minHeight: Metrics.actorAvatarSize)
                         .background(Capsule().fill(theme.colors.surfaceSubtle))
-                        .overlay(Capsule().stroke(theme.colors.background, lineWidth: 2))
+                        .overlay(Capsule().stroke(theme.colors.surfaceBase, lineWidth: 2))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
