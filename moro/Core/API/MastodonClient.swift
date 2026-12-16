@@ -1745,11 +1745,36 @@ struct MastodonClient: MastodonAPI {
         return .http(statusCode: statusCode, data: data)
     }
 
-    /// Match the Bearer error parameter, never a substring of a quoted realm or description.
+    /// A proxy can advertise several challenges. Only treat a comma outside a quoted
+    /// value as a separator, and never carry a Bearer parameter into another scheme.
     private static func hasScopeChallenge(_ header: String) -> Bool {
-        let parameter = #"(?:[\w.-]+\s*=\s*(?:"(?:[^"\\]|\\.)*"|[^\s,"]+)\s*,\s*)"#
-        let pattern = #"^\s*(?i:Bearer)\s+"# + parameter + #"*(?i:error)\s*=\s*(?:"insufficient_scope"|insufficient_scope)\s*(?:,|$)"#
-        return header.range(of: pattern, options: .regularExpression) != nil
+        var quoted = false
+        var escaped = false
+        let parts = header.split { character in
+            if escaped { escaped = false }
+            else if quoted && character == "\\" { escaped = true }
+            else if character == "\"" { quoted.toggle() }
+            else if !quoted && character == "," { return true }
+            return false
+        }
+        guard !quoted else { return false }
+        var bearer = false
+        for part in parts {
+            var parameter = part.trimmingCharacters(in: .whitespaces)
+            if let prefix = parameter.range(of: #"^(?i:Bearer)[ \t]+"#, options: .regularExpression) {
+                bearer = true
+                parameter.removeSubrange(prefix)
+            }
+            guard bearer else { continue }
+            guard parameter.range(of: #"^[\w.-]+\s*=\s*(?:"(?:[^"\\]|\\.)*"|[^\s,"]+)$"#,
+                                  options: .regularExpression) != nil else {
+                bearer = false
+                continue
+            }
+            if parameter.range(of: #"^(?i:error)\s*=\s*(?:"insufficient_scope"|insufficient_scope)$"#,
+                               options: .regularExpression) != nil { return true }
+        }
+        return false
     }
 
     static func transportFailure(_ error: Error) -> APIError {

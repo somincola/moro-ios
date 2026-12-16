@@ -215,8 +215,7 @@ private struct NotificationSettingsContentView: View {
     }
 
     private var awaitingPreferences: Bool {
-        pushClient != nil && !finishedInitialPushRead && !pushSync.hasPreferences(for: accountKey)
-            && !pushSync.missingPushScope.contains(accountKey)
+        pushClient != nil && pushSync.awaitingInitialPreferences(for: accountKey, finishedRead: finishedInitialPushRead)
     }
 
     @ViewBuilder

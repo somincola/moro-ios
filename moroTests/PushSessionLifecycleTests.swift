@@ -226,6 +226,43 @@ struct PushSessionLifecycleTests {
         #expect(a.pushEndpoints.isEmpty && b.pushEndpoints.isEmpty)
     }
 
+    @Test func openingSettingsDuringFirstBindingWaitsForTheAccountWithoutIssuingAnotherRead() async {
+        for fail in [false, true] {
+            let store = coordinator()
+            let api = fixture()
+            let (started, signal) = AsyncStream<Void>.makeStream()
+            let (wait, release) = AsyncStream<Void>.makeStream()
+            var reads = 0
+            api.fetchPushSubscriptionHandler = {
+                reads += 1
+                if reads == 1 {
+                    signal.yield()
+                    for await _ in wait { break }
+                }
+                throw APIError.http(statusCode: 404, data: nil)
+            }
+            api.createPushSubscriptionHandler = { alerts, policy in
+                signal.yield()
+                for await _ in wait { break }
+                if fail { throw URLError(.notConnectedToInternet) }
+                return PushSubscription(alerts: alerts, policy: policy)
+            }
+            let first = Task { await store.synchronize([session("a", api)], deviceToken: "01") }
+            for await _ in started { break }
+            await store.refreshSettings(apiClient: api, accountKey: "a")
+            #expect(store.awaitingInitialPreferences(for: "a", finishedRead: true))
+            #expect(!store.awaitingInitialPreferences(for: "b", finishedRead: true))
+            release.yield()
+            for await _ in started { break }
+            #expect(store.awaitingInitialPreferences(for: "a", finishedRead: true))
+            release.finish()
+            await first.value
+            #expect(!store.awaitingInitialPreferences(for: "a", finishedRead: true))
+            #expect(store.hasPreferences(for: "a") == !fail)
+            #expect(reads == 1 && api.pushEndpoints.count == 1)
+        }
+    }
+
     @Test func rotationDuringCreationWritesLatestEndpointLast() async throws {
         let store = coordinator()
         let api = fixture()

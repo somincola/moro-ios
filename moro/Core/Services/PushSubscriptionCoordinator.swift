@@ -158,7 +158,7 @@ final class PushSubscriptionCoordinator: ObservableObject {
     private var authorizationTask: Task<Void, Never>?
     private var identities: [String: SHA256.Digest] = [:]
     private var ensuredTokens: [String: String] = [:]
-    private var bindings: [String: Binding] = [:]
+    @Published private var bindings: [String: Binding] = [:]
     private var workerIDs = [String: UUID]()
     private var workers: [String: Task<Void, Never>] = [:]
     private var delays: [String: Task<Void, Never>] = [:]
@@ -194,6 +194,10 @@ final class PushSubscriptionCoordinator: ObservableObject {
 
     func hasPreferences(for key: String) -> Bool {
         syncedSettings[key] != nil || pendingSettings[key] != nil
+    }
+
+    func awaitingInitialPreferences(for key: String, finishedRead: Bool) -> Bool {
+        (!finishedRead || bindings[key] != nil) && !hasPreferences(for: key) && !missingPushScope.contains(key)
     }
 
     func preferences(for key: String) -> Preferences {

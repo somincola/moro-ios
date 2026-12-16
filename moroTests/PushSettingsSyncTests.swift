@@ -96,7 +96,8 @@ struct PushSettingsSyncTests {
         let state = AppState()
         let client = MastodonClient(baseURL: url, session: session, authInterceptor: AuthInterceptor(tokenProvider: state))
         for (variant, denied) in [("challenge", true), ("bare", true), ("mastodon", true), ("code", true),
-                                  ("pending", false), ("basic", false), ("description", false), ("similar", false)] {
+                                  ("second", true), ("later", true), ("quoted", false), ("nextBasic", false),
+                                  ("ambiguous", false), ("pending", false), ("basic", false), ("description", false), ("similar", false)] {
             let (defaults, suite) = makeDefaults()
             defer { defaults.removePersistentDomain(forName: suite) }
             let store = PushSubscriptionCoordinator(userDefaults: defaults, retryDelays: [])
@@ -568,6 +569,16 @@ private final class PushSettingsURLProtocol: URLProtocol, @unchecked Sendable {
         case "Bearer challenge":
             denial = (#"Bearer realm="Doorkeeper", error="insufficient_scope", scope="push""#, #"{"error":"Forbidden"}"#)
         case "Bearer bare": denial = ("bearer error=insufficient_scope", "")
+        case "Bearer second":
+            denial = (#"Basic realm="private, not public", Bearer error=insufficient_scope"#, "")
+        case "Bearer later":
+            denial = (#"DPoP realm="test", bEARER realm="Moro", ERROR="insufficient_scope", Basic realm="other""#, "")
+        case "Bearer quoted":
+            denial = (#"Basic realm="one \", Bearer error=insufficient_scope, two""#, "")
+        case "Bearer nextBasic":
+            denial = (#"Bearer realm="user", Basic realm="admin", error=insufficient_scope"#, "")
+        case "Bearer ambiguous":
+            denial = (nil, #"{"error":"Insufficient permissions: push."}"#)
         case "Bearer mastodon": denial = (nil, #"{"error":"This action is outside the authorized scopes"}"#)
         case "Bearer code": denial = (nil, #"{"error":"insufficient_scope"}"#)
         case "Bearer pending": denial = (nil, #"{"error":"Your account is pending approval"}"#)
