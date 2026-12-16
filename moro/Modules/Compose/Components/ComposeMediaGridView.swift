@@ -15,7 +15,20 @@ struct ComposeMediaGridView: View {
     var showsEditingControls = true
     @State private var preview: ComposeMediaPreview?
     
-    @Environment(\.moroTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .footnote) private var failureTextHeight: CGFloat = 88
+    @ScaledMetric(relativeTo: .footnote) private var altBandHeight: CGFloat = 20
+
+    /// Reserve a separate band for removal, plus room for a wrapped message and retry.
+    private func rowHeight(_ row: ArraySlice<MediaAttachment>, minimum: CGFloat) -> CGFloat {
+        guard showsEditingControls else { return minimum }
+        let height = row.contains { $0.playbackKind != nil } ? max(minimum, 46 + 2 * (altBandHeight + 2)) : minimum
+        guard row.contains(where: {
+            if case .failed = $0.uploadState { return true }
+            return false
+        }) else { return height }
+        return max(height, 2 * MoroUtilityButtonMetrics.hitTargetSize + failureTextHeight)
+    }
 
     var body: some View {
         if attachments.isEmpty {
@@ -56,7 +69,7 @@ struct ComposeMediaGridView: View {
 
     @ViewBuilder
     private func manyItemLayout(_ items: [MediaAttachment]) -> some View {
-        let columns = 3
+        let columns = dynamicTypeSize.isAccessibilitySize ? 2 : 3
         let rows = stride(from: 0, to: items.count, by: columns).map {
             Array(items[$0..<min($0 + columns, items.count)])
         }
@@ -70,7 +83,7 @@ struct ComposeMediaGridView: View {
                         Color.clear
                     }
                 }
-                .frame(height: row.contains { $0.playbackKind != nil } ? 140 : 120)
+                .frame(height: rowHeight(row[...], minimum: row.contains { $0.playbackKind != nil } ? 140 : 120))
             }
         }
     }
@@ -80,7 +93,7 @@ struct ComposeMediaGridView: View {
     @ViewBuilder
     private func singleItemLayout(_ items: [MediaAttachment]) -> some View {
         mediaTile(items[0])
-            .frame(height: 280)
+            .frame(height: rowHeight(items[...], minimum: 280))
     }
     
     // MARK: - Two Item Layout
@@ -92,26 +105,29 @@ struct ComposeMediaGridView: View {
             
             mediaTile(items[1])
         }
-        .frame(height: 200)
+        .frame(height: rowHeight(items[...], minimum: 200))
     }
     
     // MARK: - Three Item Layout
     
     @ViewBuilder
     private func threeItemLayout(_ items: [MediaAttachment]) -> some View {
+        let minimum: CGFloat = items.dropFirst().contains { $0.playbackKind != nil } ? 140 : 99
+        let top = rowHeight(items[1...1], minimum: minimum)
+        let bottom = rowHeight(items[2...2], minimum: minimum)
+        let height = rowHeight(items.prefix(1), minimum: top + bottom + 2)
         HStack(spacing: 2) {
             // Left: first item takes half width
             mediaTile(items[0])
             
             // Right: two items stacked
             VStack(spacing: 2) {
-                mediaTile(items[1])
-                
-                mediaTile(items[2])
+                mediaTile(items[1]).frame(height: top)
+                mediaTile(items[2]).frame(height: height - top - 2)
             }
         }
         // Keep the center playable between the top remove control and bottom ALT target.
-        .frame(height: items.dropFirst().contains { $0.playbackKind != nil } ? 282 : 200)
+        .frame(height: height)
     }
     
     // MARK: - Four+ Item Layout
@@ -129,7 +145,8 @@ struct ComposeMediaGridView: View {
                 
                 mediaTile(displayedItems[1])
             }
-            
+            .frame(height: rowHeight(items.prefix(2), minimum: 139))
+
             // Second row: 2 items (with potential "more" overlay)
             HStack(spacing: 2) {
                 if displayedItems.count > 2 {
@@ -152,8 +169,8 @@ struct ComposeMediaGridView: View {
                     }
                 }
             }
+            .frame(height: rowHeight(items.suffix(2), minimum: 139))
         }
-        .frame(height: 280)
     }
 
     private func mediaTile(_ attachment: MediaAttachment) -> some View {
@@ -263,8 +280,9 @@ private struct ComposeMediaTileView: View {
                             .scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height)
                             .clipped()
+                    } else if case .failed = attachment.uploadState {
+                        Rectangle().fill(theme.colors.surfaceSubtle)
                     } else {
-                        // Show placeholder for uploading/failed states
                         placeholderView
                     }
                 }
@@ -364,10 +382,6 @@ private struct ComposeMediaTileView: View {
                     .fill(Color.black.opacity(0.6))
                 
                 VStack(spacing: theme.spacing.s) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .moroScaledFont(size: 24)
-                        .foregroundStyle(.white)
-                    
                     Text(MoroL10n.ComposeMedia.uploadFailed)
                         .font(theme.typography.caption)
                         .foregroundStyle(.white)
@@ -376,19 +390,24 @@ private struct ComposeMediaTileView: View {
                         Button(action: onRetry) {
                             Text(MoroL10n.ComposeMedia.retry)
                                 .font(theme.typography.caption)
-                                .foregroundStyle(theme.colors.surfaceBase)
-                                .padding(.horizontal, theme.spacing.m)
-                                .padding(.vertical, theme.spacing.s)
-                                .background(
-                                    Capsule()
-                                        .fill(theme.colors.primary500)
-                                )
+                                .foregroundStyle(theme.colors.primaryForeground)
+                                .padding(.horizontal, theme.spacing.s)
+                                .padding(.vertical, 4)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .background(theme.colors.primary500, in: RoundedRectangle(cornerRadius: 16))
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("compose.media.retry.\(attachment.id)")
                     }
                 }
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 4)
+                .padding(.top, showsEditingControls ? MoroUtilityButtonMetrics.hitTargetSize + 2 : 0)
             }
-            
+
         case .pendingUpload:
             Rectangle()
                 .fill(Color.black.opacity(0.28))
@@ -404,7 +423,7 @@ private struct ComposeMediaTileView: View {
                 Spacer()
                 Button(action: onRemove) {
                     Image(systemName: "xmark.circle.fill")
-                        .moroScaledFont(size: 24)
+                        .font(.system(size: 24))
                         .foregroundStyle(.white)
                         .background(Circle().fill(.black.opacity(0.5)))
                         .frame(width: MoroUtilityButtonMetrics.hitTargetSize, height: MoroUtilityButtonMetrics.hitTargetSize)
@@ -421,28 +440,35 @@ private struct ComposeMediaTileView: View {
         .zIndex(2)
     }
 
+    private var altLabel: String {
+        attachment.description?.isEmpty == false ? MoroL10n.ImagePreview.altBadge : MoroL10n.ComposeMedia.addAlt
+    }
+
     private var altTextButtonOverlay: some View {
         VStack {
             Spacer()
 
             HStack {
                 Button(action: onEditAlt) {
-                    HStack(spacing: 4) {
-                        Image(systemName: attachment.description?.isEmpty == false ? "text.bubble.fill" : "text.bubble")
-                            .moroScaledFont(size: 12)
-                        Text(attachment.description?.isEmpty == false ? MoroL10n.ImagePreview.altBadge : MoroL10n.ComposeMedia.addAlt)
-                            .font(theme.typography.caption)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 4) {
+                            Image(systemName: attachment.description?.isEmpty == false ? "text.bubble.fill" : "text.bubble")
+                                .font(.system(size: 12))
+                            Text(altLabel)
+                        }
+                        .fixedSize()
+                        Text(MoroL10n.ImagePreview.altBadge)
                     }
+                    .lineLimit(1)
+                    .font(theme.typography.caption)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(
-                        Capsule()
-                            .fill(.black.opacity(0.6))
-                    )
+                    .padding(.vertical, 2)
+                    .background(.black.opacity(0.6), in: Capsule())
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }
+                .accessibilityLabel(altLabel)
                 .buttonStyle(.plain)
                 .padding(.horizontal, 6)
                 .accessibilityIdentifier("compose.media.alt.\(attachment.id)")

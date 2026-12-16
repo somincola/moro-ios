@@ -43,6 +43,74 @@ final class ComposeMediaPasteUITests: XCTestCase {
         XCTAssertTrue((editor.value as? String ?? "").contains("Mixed text\n另一个文本"))
     }
 
+    func testThreeTilesKeepFailureAndRetryVisibleInLightMode() {
+        exerciseFailedTile(count: 3, style: "light", large: false)
+    }
+
+    func testFiveTilesKeepRetryAndPlaybackSeparateInDarkModeAtAX5() {
+        exerciseFailedTile(count: 5, style: "dark", large: true)
+    }
+
+    func testRetryDoesNotCoverControlsInTwoAndFourTileGrids() {
+        exerciseFailedTile(count: 2, style: "dark", large: false)
+        exerciseFailedTile(count: 4, style: "light", large: false)
+    }
+
+    func testSixTilesKeepLongRetryAndPlaybackInSeparateColumns() {
+        exerciseFailedTile(count: 6, style: "light", large: false)
+    }
+
+    private func exerciseFailedTile(count: Int, style: String, large: Bool) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["UITEST_COMPOSE_MEDIA", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launchEnvironment = ["UITEST_USE_FULL_APP": "1", "UITEST_COMPOSE_MEDIA": "1", "UITEST_GRID_FAILURE": "1",
+                                 "UITEST_COMPOSE_MEDIA_COUNT": String(count), "UITEST_COLOR_SCHEME": style]
+        if large { app.launchEnvironment["UITEST_DYNAMIC_TYPE_SIZE"] = "accessibilityXXXL" }
+        app.launch(isolatedFor: self)
+        defer { app.terminate() }
+        let retry = app.buttons["compose.media.retry.media-2"]
+        let remove = app.buttons["compose.media.remove.media-2"]
+        let message = app.staticTexts["Upload fehlgeschlagen"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        let neighbor = count == 2 ? "media-1" : "media-3"
+        let alt = app.buttons["compose.media.alt.\(neighbor)"]
+        let play = app.buttons["compose.media.preview.\(neighbor)"]
+        let icon = CGRect(x: play.frame.midX - 23, y: play.frame.midY - 23, width: 46, height: 46)
+        capture(app, "grid-\(count)-failure")
+        print("GRID \(count) retry=\(retry.frame) remove=\(remove.frame) error=\(message.frame) alt=\(alt.frame) icon=\(icon)")
+        // Compare physical pixels. XCUI reports some 44 pt edges as 43.999999999999986.
+        let scale = app.screenshot().image.scale
+        for control in [retry, remove, alt] {
+            XCTAssertTrue(control.isHittable)
+            XCTAssertGreaterThanOrEqual((control.frame.width * scale).rounded(), 44 * scale)
+            XCTAssertGreaterThanOrEqual((control.frame.height * scale).rounded(), 44 * scale)
+        }
+        XCTAssertEqual(retry.label, "Erneut versuchen")
+        XCTAssertTrue(message.exists)
+        XCTAssertFalse(retry.frame.intersects(remove.frame))
+        XCTAssertFalse(message.frame.intersects(remove.frame))
+        XCTAssertFalse(message.frame.intersects(retry.frame))
+        XCTAssertLessThanOrEqual(retry.frame.maxY, app.frame.maxY)
+        if count > 3 {
+            XCTAssertFalse(alt.frame.intersects(icon))
+            XCTAssertFalse(app.buttons["compose.media.remove.media-3"].frame.intersects(icon))
+        }
+        XCTAssertFalse(app.buttons["compose.media.preview.media-2"].exists)
+        retry.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap()
+        XCTAssertTrue(app.buttons["compose.media.alt.media-2"].waitForExistence(timeout: 4))
+        XCTAssertFalse(retry.exists)
+        capture(app, "grid-\(count)-recovered")
+        alt.tap()
+        XCTAssertTrue(alt.wait(for: \.label, toEqual: "ALT", timeout: 3))
+        play.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let close = app.buttons["imagePreview.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 4))
+        close.tap()
+        remove.tap()
+        XCTAssertTrue(remove.waitForNonExistence(timeout: 3))
+    }
+
     func testDarkUploadFailureShowsRetryInsteadOfAPreviewUntilSuccess() {
         continueAfterFailure = false
         let app = openComposer("paste-fail", style: "dark")
@@ -60,6 +128,8 @@ final class ComposeMediaPasteUITests: XCTestCase {
         XCTAssertTrue(retry.isHittable)
         XCTAssertFalse(tile.exists)
         capture(app, "upload-failure")
+        XCTAssertGreaterThanOrEqual(retry.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
         // Sample only the inside of the capsule so the dark overlay cannot pass this check.
         if let image = retry.screenshot().image.cgImage {
             let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
@@ -113,7 +183,7 @@ final class ComposeMediaPasteUITests: XCTestCase {
         app.buttons["Photo Library"].tap()
         let video = app.images.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@",
                                                    "Video,", "视频,")).firstMatch
-        XCTAssertTrue(video.waitForExistence(timeout: 15), "Seed a short movie in the simulator Photos library")
+        XCTAssertTrue(video.waitForExistence(timeout: 15), "Seed a local clip with bash scripts/seed-compose-video.sh <simulator-UDID>")
         // On iOS 26 the image describes the asset, while its enclosing cell handles taps.
         let center = CGVector(dx: video.frame.midX, dy: video.frame.midY)
         app.coordinate(withNormalizedOffset: .zero).withOffset(center).tap()
