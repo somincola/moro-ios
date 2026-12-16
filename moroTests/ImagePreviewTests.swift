@@ -6,6 +6,45 @@ import UIKit
 
 @MainActor
 struct ImagePreviewTests {
+    @Test func coldGIFRemainsControllableAcrossPausesAndMemoryHits() async throws {
+        let url = URL(string: "https://fixture.invalid/\(UUID()).gif")!
+        let context: [SDWebImageContextOption: Any] = [
+            .imageThumbnailPixelSize: NSValue(cgSize: CGSize(width: 8192, height: 8192))
+        ]
+        let key = try #require(SDWebImageManager.shared.cacheKey(for: url, context: context))
+        let cache = SDImageCache.shared
+        cache.storeImageData(toDisk: ProfileMediaFixture.gifData(), forKey: key)
+        defer { cache.removeImage(forKey: key, withCompletion: nil) }
+        #expect(cache.imageFromMemoryCache(forKey: key) == nil)
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let view = ImagePreviewScrollView(frame: window.bounds)
+        window.addSubview(view)
+        view.isAnimationPlaybackActive = false
+        view.configure(url: url, altText: nil)
+        for _ in 0..<100 where view.imageView.image == nil {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let image = try #require(view.imageView.image)
+        #expect(image.images == nil)
+        #expect((image as? SDAnimatedImage)?.animatedImageFrameCount == 2)
+        #expect(!view.imageView.isAnimating)
+        view.isAnimationPlaybackActive = true
+        #expect(view.imageView.isAnimating)
+        view.isAnimationPlaybackActive = false
+        #expect(!view.imageView.isAnimating)
+        let reopened = ImagePreviewScrollView(frame: window.bounds)
+        window.addSubview(reopened)
+        reopened.configure(url: url, altText: nil)
+        #expect(reopened.imageView.image === image)
+        #expect(reopened.imageView.isAnimating)
+        reopened.isAnimationPlaybackActive = false
+        #expect(!reopened.imageView.isAnimating)
+    }
+
     @Test func emptyDescriptionsDoNotProduceAnAltEntry() {
         for value in [nil, "", " \n\t "] as [String?] {
             #expect(ImagePreviewView.descriptionText(value) == nil)

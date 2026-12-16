@@ -299,7 +299,8 @@ final class ImagePreviewScrollView: UIScrollView, UIScrollViewDelegate, UIGestur
             ?? cachedMemoryImage(for: previewURL, context: nil)
         {
             spinner.stopAnimating()
-            display(cached)
+            // A shared thumbnail may be an auto-playing UIKit animation. Never mutate its cache entry.
+            display(cached.images?.first ?? cached)
             return
         }
         SDWebImageManager.shared.loadImage(

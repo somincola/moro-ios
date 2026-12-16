@@ -34,6 +34,12 @@ final class ImagePreviewImageCoder: NSObject, SDImageCoder, @unchecked Sendable 
         boundedOptions[.decodeThumbnailPixelSize] = NSValue(cgSize: CGSize(width: floor(longestEdge), height: floor(longestEdge)))
         boundedOptions[.decodePreserveAspectRatio] = true
         boundedOptions[.decodeUseLazyDecoding] = false
+        // UIImage.animatedImage plays outside SDAnimatedImageView's pause and buffer controls.
+        // Cache the same controllable rendition regardless of accessibility or scene state.
+        if data.starts(with: "GIF8".utf8), boundedOptions[.decodeFirstFrameOnly] as? Bool != true {
+            let scale = (boundedOptions[.decodeScaleFactor] as? NSNumber)?.doubleValue ?? 1
+            return SDAnimatedImage(data: data, scale: scale, options: boundedOptions)
+        }
         return SDImageCodersManager.shared.decodedImage(with: data, options: boundedOptions)
     }
 
