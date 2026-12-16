@@ -133,6 +133,14 @@ struct ComposePastedImageTests {
         CGImageDestinationAddImage(output, try #require(bitmap.cgImage), nil)
         try #require(CGImageDestinationFinalize(output))
         let png = try #require(bitmap.pngData())
+        let unknown = try await ComposeMediaProcessor.shared.preparePaste(raw as Data)
+        #expect(unknown.media.uploadMimeType == "image/png")
+        let supportsTIFF = InstanceConfiguration.MediaAttachments(supportedMimeTypes: ["IMAGE/TIFF"])
+        let original = try await ComposeMediaProcessor.shared.preparePaste(raw as Data, limits: supportsTIFF)
+        #expect(original.media.uploadData == raw as Data)
+        let testModel = ComposeViewModel(context: .newPost, apiClient: MockMastodonAPI())
+        testModel.imageLimits = supportsTIFF
+        #expect(testModel.acceptsPastedImage(raw as Data, mimeType: "Image/TIFF"))
         for (type, bytes, limit) in [(UTType.tiff, raw as Data, 2_000_000), (.png, png, png.count / 2)] {
             let api = MockMastodonAPI()
             let model = ComposeViewModel(context: .newPost, apiClient: api)

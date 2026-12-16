@@ -103,9 +103,12 @@ extension ComposeMediaProcessor {
             guard let mime = type.preferredMIMEType, mime.hasPrefix("image/") else {
                 throw ProcessingError.invalidImage
             }
-            if !animated, let limits, !limits.accepts(data.count, mimeType: mime),
-               limits.accepts(0, mimeType: "image/png"),
-               let png = try constrainedPNG(data, maximumBytes: limits.imageSizeLimit) {
+            // Older instances may advertise no media MIME list. Prefer lossless PNG for
+            // single-frame TIFF in that case, but keep originals when explicitly supported.
+            let unknownTIFF = type == .tiff && (limits?.supportedMimeTypes?.isEmpty ?? true)
+            if !animated, unknownTIFF || limits?.accepts(data.count, mimeType: mime) == false,
+               limits?.accepts(0, mimeType: "image/png") != false,
+               let png = try constrainedPNG(data, maximumBytes: limits?.imageSizeLimit) {
                 return (png, digest)
             }
             let media = try prepareImportedData(data, mimeType: mime, mediaType: "image")
@@ -120,7 +123,8 @@ private extension InstanceConfiguration.MediaAttachments {
     nonisolated func accepts(_ bytes: Int, mimeType: String) -> Bool {
         if let limit = imageSizeLimit, limit > 0, bytes > limit { return false }
         guard let types = supportedMimeTypes, !types.isEmpty else { return true }
-        return types.contains { $0.lowercased() == mimeType || $0.lowercased() == "image/*" }
+        let requested = mimeType.lowercased()
+        return types.contains { $0.lowercased() == requested || $0.lowercased() == "image/*" }
     }
 }
 
