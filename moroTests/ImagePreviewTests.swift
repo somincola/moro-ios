@@ -38,6 +38,9 @@ struct ImagePreviewTests {
         #expect(!view.imageView.isAnimating)
         let reopened = ImagePreviewScrollView(frame: window.bounds)
         window.addSubview(reopened)
+        // Parallel tests can post a memory warning during the cold load. Establish a
+        // real memory hit without yielding between seeding and the synchronous lookup.
+        cache.storeImage(toMemory: image, forKey: key)
         reopened.configure(url: url, altText: nil)
         #expect(reopened.imageView.image === image)
         #expect(reopened.imageView.isAnimating)

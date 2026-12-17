@@ -5260,8 +5260,12 @@ struct moroTests {
 
     @Test @MainActor func composeRemovingInFlightMediaDoesNotResurrectAttachment() async throws {
         let api = MockMastodonAPI()
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let (release, resume) = AsyncStream<Void>.makeStream()
+        defer { resume.finish() }
         api.uploadMediaHandler = { _, _, _ in
-            try await Task.sleep(nanoseconds: 120_000_000)
+            signal.yield(())
+            for await _ in release { break }
             return Status.Attachment(
                 id: "server-media",
                 type: "image",
@@ -5278,12 +5282,14 @@ struct moroTests {
         )
 
         let uploadTask = Task { @MainActor in
-            await viewModel.importPreparedMedia(prepared)
+            defer { signal.finish() }
+            return await viewModel.importPreparedMedia(prepared)
         }
-        await waitUntil(timeout: 1) { !viewModel.mediaAttachments.isEmpty }
+        for await _ in started { break }
         let temporaryID = try #require(viewModel.mediaAttachments.first?.id)
 
         #expect(viewModel.removeMedia(id: temporaryID))
+        resume.yield(())
         let outcome = await uploadTask.value
 
         #expect(outcome == .cancelled)
