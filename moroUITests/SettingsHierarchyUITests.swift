@@ -51,12 +51,19 @@ final class SettingsHierarchyUITests: XCTestCase {
         attach(app, "settings-posting-english-dark-pink-theme")
     }
 
+    private func pushMentionsSwitch(in app: XCUIApplication) -> XCUIElement {
+        let mentions = app.switches["notificationSettings.push.mentions"]
+        // The fixture delays the first subscription read. Its placeholder is already visible.
+        XCTAssertTrue(mentions.waitForExistence(timeout: 5))
+        XCTAssertTrue(mentions.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        return mentions
+    }
+
     func testPushChangeSyncsAfterImmediatelyReturning() {
         let app = launch(pushSync: true)
         defer { app.terminate() }
         tap("settings.notifications", in: app)
-        let mentions = app.switches["notificationSettings.push.mentions"]
-        XCTAssertTrue(mentions.waitForExistence(timeout: 5))
+        let mentions = pushMentionsSwitch(in: app)
         let original = mentions.value as? String
         let expected = ["1", "On"].contains(original ?? "") ? "off" : "on"
         mentions.tap()
@@ -194,8 +201,7 @@ final class SettingsHierarchyUITests: XCTestCase {
         let app = launch(pushSync: true, pushFailure: true)
         defer { app.terminate() }
         tap("settings.notifications", in: app)
-        let mentions = app.switches["notificationSettings.push.mentions"]
-        XCTAssertTrue(mentions.waitForExistence(timeout: 5))
+        let mentions = pushMentionsSwitch(in: app)
         let original = mentions.value as? String
         mentions.tap()
         let changed = mentions.value as? String
@@ -228,8 +234,7 @@ final class SettingsHierarchyUITests: XCTestCase {
         let app = launch(pushSync: true, pushFailure: true)
         defer { app.terminate() }
         tap("settings.notifications", in: app)
-        let mentions = app.switches["notificationSettings.push.mentions"]
-        XCTAssertTrue(mentions.waitForExistence(timeout: 5))
+        let mentions = pushMentionsSwitch(in: app)
         mentions.tap()
         back(app)
         XCTAssertTrue(app.navigationBars["Settings"].exists)

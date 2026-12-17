@@ -432,9 +432,10 @@ final class ProfileExperienceUITests: XCTestCase {
         XCTAssertFalse(app.buttons["profile.edit.save"].isEnabled)
         let name = input(app, "profile.field.3.name")
         XCTAssertTrue(name.waitForExistence(timeout: 3))
-        name.typeText("Docs")
+        // Use Next to move past the keyboard toolbar while the new row scrolls into view.
+        name.typeText("Docs\n")
         let value = input(app, "profile.field.3.value")
-        value.tap()
+        focus(value)
         value.typeText("https://example.com/docs")
         XCTAssertTrue(app.buttons["profile.edit.save"].isEnabled)
         XCTAssertFalse(add.exists, "The fixture server allows four fields")
@@ -699,7 +700,7 @@ final class ProfileExperienceUITests: XCTestCase {
         XCTAssertEqual(contentWarning.label, "Content warning")
         XCTAssertEqual(app.buttons["profile.media.tile.317"].label, "GIF, Gallery media 317")
         XCTAssertEqual(app.buttons["profile.media.tile.316"].label, "Video, Gallery media 316")
-        XCTAssertEqual(app.buttons["profile.media.tile.315"].label, "Filtered")
+        XCTAssertEqual(app.buttons["profile.media.tile.315"].label, "Matched filter “Gallery filter warning”")
         attach(app, "profile-media-gallery")
 
         photo.tap()
