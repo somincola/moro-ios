@@ -303,6 +303,8 @@ final class ProfileExperienceUITests: XCTestCase {
         let navigationBar = app.navigationBars.firstMatch
         // The shared section tab exposes the entire touch target, including its padding.
         XCTAssertGreaterThanOrEqual(posts.frame.height, 44, file: file, line: line)
+        XCTAssertLessThanOrEqual(posts.frame.height, 46,
+            "Pinned tabs should keep compact top spacing at standard size.", file: file, line: line)
         XCTAssertEqual(posts.frame.minY, navigationBar.frame.maxY, accuracy: 1,
             "Pinned tabs must meet the native navigation bar without overlap or a gap.", file: file, line: line)
         XCTAssertTrue(app.buttons["profile.moreButton"].isReachable(in: app), file: file, line: line)

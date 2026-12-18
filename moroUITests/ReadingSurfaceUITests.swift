@@ -150,10 +150,13 @@ final class ReadingSurfaceUITests: XCTestCase {
             )).firstMatch
         }
         XCTAssertTrue(app.buttons["profile.editButton"].waitForExistence(timeout: 12))
+        // Keep the collapsed link well clear of the bottom tab bar so expanding it reveals
+        // enough body height above the bar for the floating collapse pill.
+        let maxExpandBottom = app.frame.maxY - 140
         for _ in 0..<12 where !expand.exists || !expand.isHittable ||
-            expand.frame.maxY > app.frame.maxY - 60 {
+            expand.frame.maxY > maxExpandBottom {
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.73))
-            start.press(forDuration: 0.07, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -210)),
+            start.press(forDuration: 0.07, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -160)),
                         withVelocity: .slow, thenHoldForDuration: 0.18)
         }
         XCTAssertTrue(expand.isHittable)

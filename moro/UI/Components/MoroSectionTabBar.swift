@@ -10,12 +10,31 @@ struct MoroSectionTabBar<Tab: Hashable>: View {
     let tabs: [Tab]
     let selection: Tab
     var usesReadingSize = false
+    var compactTopSpacing = false
     let title: (Tab) -> String
     let accessibilityIdentifier: (Tab) -> String
     let onSelect: (Tab) -> Void
 
     private var transitionAnimation: Animation? {
         reduceMotion ? nil : AnimationTokens.easing.springFirm
+    }
+
+    private var outerTopPadding: CGFloat {
+        if compactTopSpacing {
+            return 0
+        }
+        return usesReadingSize && theme.dynamicTypeSize.isAccessibilitySize ? theme.spacing.xs : theme.spacing.m
+    }
+
+    private var textTopPadding: CGFloat {
+        if compactTopSpacing {
+            return max(6, theme.postReadingMetrics.previewHeaderSpacing - 4)
+        }
+        return usesReadingSize ? theme.postReadingMetrics.previewHeaderSpacing : theme.spacing.sm
+    }
+
+    private var textBottomPadding: CGFloat {
+        usesReadingSize ? theme.postReadingMetrics.previewHeaderSpacing : theme.spacing.sm
     }
 
     var body: some View {
@@ -67,7 +86,8 @@ struct MoroSectionTabBar<Tab: Hashable>: View {
                             .lineLimit(usesReadingSize ? 1 : nil)
                             .padding(.horizontal, usesReadingSize ? 4 : 0)
                             .fixedSize(horizontal: false, vertical: true)
-                            .padding(.vertical, usesReadingSize ? theme.postReadingMetrics.previewHeaderSpacing : theme.spacing.sm)
+                            .padding(.top, textTopPadding)
+                            .padding(.bottom, textBottomPadding)
 
                         ZStack {
                             Color.clear.frame(width: 36, height: 2.5)
@@ -83,7 +103,7 @@ struct MoroSectionTabBar<Tab: Hashable>: View {
                     .frame(minWidth: minimumTitleWidth(tab, size: size), idealWidth: minimumTitleWidth(tab, size: size),
                            maxWidth: .infinity, minHeight: 44, maxHeight: usesReadingSize ? .infinity : nil,
                            alignment: .bottom)
-                    .padding(.top, usesReadingSize && theme.dynamicTypeSize.isAccessibilitySize ? theme.spacing.xs : theme.spacing.m)
+                    .padding(.top, outerTopPadding)
                     .contentShape(Rectangle())
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(verbatim: title(tab)))

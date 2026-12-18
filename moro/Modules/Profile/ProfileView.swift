@@ -1440,6 +1440,7 @@ struct ProfileView: View {
             tabs: viewModel.availableTabs,
             selection: tab,
             usesReadingSize: true,
+            compactTopSpacing: true,
             title: { $0.localizedTitle },
             accessibilityIdentifier: { "profile.tab.\($0.rawValue.lowercased())" },
             onSelect: selectProfileTab
