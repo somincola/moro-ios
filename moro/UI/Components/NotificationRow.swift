@@ -64,7 +64,7 @@ struct NotificationRow: View {
     var isAcceptingFollowRequest: Bool = false
     var isRejectingFollowRequest: Bool = false
     var statusTapAccessibilityIdentifier: String? = nil
-    var onPostAction: ((NotificationPostAction) -> Void)? = nil
+    var postActions: PostActions? = nil
 
     @Environment(\.moroTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -129,17 +129,49 @@ struct NotificationRow: View {
         }
     }
 
+    private var showsPostToolbar: Bool {
+        descriptor.layoutFamily == .personEvent
+            && postActions != nil
+            && notification.interactiveStatus != nil
+    }
+
     private var rowContent: some View {
         Group {
             switch descriptor.layoutFamily {
             case .postAction:
                 postActionRow
             case .personEvent:
-                VStack(alignment: .leading, spacing: reading.contextBottomSpacing) {
+                VStack(alignment: .leading, spacing: showsPostToolbar ? 2 : reading.contextBottomSpacing) {
                     personEventRow
-                    if let onPostAction, let status = notification.interactiveStatus {
-                        NotificationPostButtons(item: notification, status: status, perform: onPostAction)
-                            .padding(.leading, Metrics.leadingSize + 12)
+                    if let postActions, let status = notification.interactiveStatus {
+                        PostToolbar(
+                            status: status,
+                            isOwnPost: postActions.isOwnPost,
+                            isMutingUser: postActions.menu?.isMutingUser,
+                            isBlockingUser: postActions.menu?.isBlockingUser,
+                            allowsBoostOverride: NotificationPostAction.boost.isAvailable(for: status),
+                            onReply: postActions.onReply,
+                            onBoost: postActions.onBoost,
+                            onQuote: postActions.onQuote,
+                            onLike: postActions.onLike,
+                            onBookmark: postActions.onBookmark,
+                            onShare: postActions.menu?.onShare,
+                            onCopyLink: postActions.menu?.onCopyLink,
+                            onCopyText: postActions.menu?.onCopyText,
+                            onOpenInBrowser: postActions.menu?.onOpenInBrowser,
+                            onEdit: postActions.onEdit,
+                            onMuteUser: postActions.menu?.onMuteUser,
+                            onBlockUser: postActions.menu?.onBlockUser,
+                            onBlockAndReport: postActions.menu?.onBlockAndReport,
+                            onReport: postActions.menu?.onReport,
+                            onPin: postActions.onPin,
+                            onDeleteAndRedraft: postActions.onDeleteAndRedraft,
+                            onDelete: postActions.onDelete,
+                            showCounts: true,
+                            accessibilityIDPrefix: "notifications",
+                            accessibilityIDSuffix: notification.id
+                        )
+                        .padding(.leading, Metrics.leadingSize + 12)
                     }
                 }
             case .contentEvent:
@@ -149,7 +181,8 @@ struct NotificationRow: View {
             }
         }
         .padding(.horizontal, theme.spacing.contentHorizontalInset)
-        .padding(.vertical, reading.detailSectionSpacing + 4)
+        .padding(.top, reading.detailSectionSpacing + 4)
+        .padding(.bottom, showsPostToolbar ? 2 : reading.detailSectionSpacing + 4)
     }
 
     // MARK: - Layout families

@@ -73,7 +73,7 @@ final class FeedCoordinator: ObservableObject {
         guard !transient, session == currentSession else { return }
         switch update {
         case .post:
-            // A vote, edit or bookmark snapshot is not confirmation of either button.
+            // Only confirmed interaction deltas update notification rows and snapshots.
             guard let interaction else { return }
             if !session.isEmpty, let notificationSnapshots {
                 notificationSnapshots.applyInteraction(interaction, for: notificationSnapshots.session(for: session))

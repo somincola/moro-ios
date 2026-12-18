@@ -2,13 +2,14 @@ import Foundation
 import SwiftUI
 
 enum NotificationPostAction: String, CaseIterable {
-    case reply, boost, favourite
+    case reply, boost, favourite, bookmark
 
     func title(for status: Status) -> String {
         switch self {
         case .reply: MoroL10n.StatusAction.reply
         case .boost: status.reblogged ? MoroL10n.StatusAction.unboost : MoroL10n.StatusAction.boost
         case .favourite: status.favourited ? MoroL10n.StatusAction.unfavourite : MoroL10n.StatusAction.favourite
+        case .bookmark: status.bookmarked ? MoroL10n.StatusAction.unbookmark : MoroL10n.StatusAction.bookmark
         }
     }
 
@@ -17,6 +18,7 @@ enum NotificationPostAction: String, CaseIterable {
         case .reply: "arrowshape.turn.up.left"
         case .boost: "arrow.2.squarepath"
         case .favourite: status.favourited ? "heart.fill" : "heart"
+        case .bookmark: status.bookmarked ? "bookmark.fill" : "bookmark"
         }
     }
 
@@ -65,8 +67,20 @@ struct NotificationInteractionUpdate {
         let status = status.displayStatus
         id = status.id
         self.action = action
-        value = action == .boost ? status.reblogged : status.favourited
-        count = action == .boost ? status.reblogsCount : status.favouritesCount
+        switch action {
+        case .boost:
+            value = status.reblogged
+            count = status.reblogsCount
+        case .favourite:
+            value = status.favourited
+            count = status.favouritesCount
+        case .bookmark:
+            value = status.bookmarked
+            count = 0
+        case .reply:
+            value = false
+            count = status.repliesCount
+        }
     }
 
     func applying(to status: Status) -> Status {
@@ -74,6 +88,7 @@ struct NotificationInteractionUpdate {
         switch action {
         case .favourite: return status.updating(favouritesCount: count, favourited: value)
         case .boost: return status.updating(reblogsCount: count, reblogged: value)
+        case .bookmark: return status.updating(bookmarked: value)
         case .reply: return status
         }
     }
@@ -82,53 +97,6 @@ struct NotificationInteractionUpdate {
         for index in items.indices {
             guard let status = items[index].status, status.displayStatus.id == id else { continue }
             items[index].status = applying(to: status)
-        }
-    }
-}
-
-struct NotificationPostButtons: View {
-    @Environment(\.moroTheme) private var theme
-    let item: NotificationDisplayItem
-    let status: Status
-    let perform: (NotificationPostAction) -> Void
-
-    var body: some View {
-        let iconSize = min(28, theme.postReadingMetrics.secondaryActionUIFont.pointSize + 3)
-        let layout = theme.dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-            : AnyLayout(HStackLayout(spacing: 8))
-        layout {
-            ForEach(NotificationPostAction.allCases, id: \.self) { action in
-                let title = action.title(for: status)
-                Button { perform(action) } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: action.icon(for: status))
-                            .font(.system(size: iconSize, weight: .medium))
-                            .frame(width: theme.dynamicTypeSize.isAccessibilitySize ? iconSize * 1.3 : nil)
-                        if theme.dynamicTypeSize.isAccessibilitySize {
-                            Text(title).font(theme.postReadingMetrics.secondaryActionFont)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(action.isAvailable(for: status) ? color(action) : theme.colors.textTertiary)
-                .opacity(action.isAvailable(for: status) ? 1 : 0.65)
-                .disabled(!action.isAvailable(for: status))
-                .accessibilityLabel(title)
-                .accessibilityIdentifier("notifications.\(action.rawValue).\(item.id)")
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func color(_ action: NotificationPostAction) -> Color {
-        switch action {
-        case .favourite where status.favourited: return Color(hex: 0xFF3B5C)
-        case .boost where status.reblogged: return theme.colors.success
-        default: return theme.colors.textSecondary
         }
     }
 }

@@ -18,6 +18,7 @@ struct PostToolbar: View {
     var isOwnPost: Bool = false
     var isMutingUser: Bool? = nil
     var isBlockingUser: Bool? = nil
+    var allowsBoostOverride: Bool? = nil
     var onReply: (() -> Void)? = nil
     var onBoost: (() -> Void)? = nil
     var onQuote: (() -> Void)? = nil
@@ -37,6 +38,8 @@ struct PostToolbar: View {
     var onDelete: (() -> Void)? = nil
     var showCounts: Bool = true
     var showsMoreButton: Bool = true
+    var accessibilityIDPrefix: String? = nil
+    var accessibilityIDSuffix: String? = nil
 
     @Environment(\.moroTheme) private var theme
 
@@ -74,6 +77,11 @@ struct PostToolbar: View {
 
     // MARK: - Actions
 
+    private func accessibilityIdentifier(for action: String) -> String? {
+        guard let prefix = accessibilityIDPrefix, let suffix = accessibilityIDSuffix else { return nil }
+        return "\(prefix).\(action).\(suffix)"
+    }
+
     private var replyButton: some View {
         AnimatedActionButton(
             role: .reply,
@@ -89,10 +97,11 @@ struct PostToolbar: View {
             iconSize: PostToolbarMetrics.iconSize,
             minHitHeight: PostToolbarMetrics.minBarHeight
         )
+        .modifier(PostToolbarAccessibilityIdentifier(id: accessibilityIdentifier(for: "reply")))
     }
 
     private var boostButton: some View {
-        let canBoost = status.allowsReblogAction
+        let canBoost = allowsBoostOverride ?? status.allowsReblogAction
         return AnimatedActionButton(
             role: .boost,
             activeIcon: theme.icons.systemName(for: .postBoost, active: true),
@@ -107,6 +116,7 @@ struct PostToolbar: View {
             iconSize: PostToolbarMetrics.iconSize,
             minHitHeight: PostToolbarMetrics.minBarHeight
         )
+        .modifier(PostToolbarAccessibilityIdentifier(id: accessibilityIdentifier(for: "boost")))
     }
 
     private var likeButton: some View {
@@ -124,6 +134,7 @@ struct PostToolbar: View {
             iconSize: PostToolbarMetrics.iconSize,
             minHitHeight: PostToolbarMetrics.minBarHeight
         )
+        .modifier(PostToolbarAccessibilityIdentifier(id: accessibilityIdentifier(for: "favourite")))
     }
 
     private var bookmarkButton: some View {
@@ -141,6 +152,7 @@ struct PostToolbar: View {
             iconSize: PostToolbarMetrics.iconSize,
             minHitHeight: PostToolbarMetrics.minBarHeight
         )
+        .modifier(PostToolbarAccessibilityIdentifier(id: accessibilityIdentifier(for: "bookmark")))
     }
 
     private var moreButton: some View {
@@ -162,8 +174,22 @@ struct PostToolbar: View {
             onPin: onPin,
             onDeleteAndRedraft: onDeleteAndRedraft,
             onDelete: onDelete,
-            iconSize: PostToolbarMetrics.iconSize
+            iconSize: PostToolbarMetrics.iconSize,
+            accessibilityIdentifier: accessibilityIdentifier(for: "more")
         )
         .accessibilityLabel(Text(MoroL10n.StatusAction.more))
+    }
+}
+
+private struct PostToolbarAccessibilityIdentifier: ViewModifier {
+    let id: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let id {
+            content.accessibilityIdentifier(id)
+        } else {
+            content
+        }
     }
 }

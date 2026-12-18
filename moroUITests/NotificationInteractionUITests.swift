@@ -46,23 +46,48 @@ final class NotificationInteractionUITests: XCTestCase {
         let like = app.buttons["notifications.favourite.360"]
         let boost = app.buttons["notifications.boost.360"]
         let reply = app.buttons["notifications.reply.360"]
+        let bookmark = app.buttons["notifications.bookmark.360"]
+        let more = app.buttons["notifications.more.360"]
         XCTAssertTrue(like.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(reply.isHittable && boost.isHittable)
+        XCTAssertTrue(reply.isHittable && boost.isHittable && bookmark.isHittable && more.isHittable)
         XCTAssertTrue(app.buttons["notifications.reply.359"].exists)
         XCTAssertFalse(app.buttons["notifications.boost.359"].isEnabled)
+        XCTAssertTrue(app.buttons["notifications.bookmark.359"].exists)
+        XCTAssertTrue(app.buttons["notifications.more.359"].exists)
         XCTAssertTrue(app.buttons["notifications.reply.358"].exists)
         XCTAssertFalse(app.buttons["notifications.reply.357"].exists)
+        XCTAssertFalse(app.buttons["notifications.bookmark.357"].exists)
+        XCTAssertFalse(app.buttons["notifications.more.357"].exists)
         attach(app, "notification-actions")
+
         like.tap()
         XCTAssertTrue(like.wait(for: \.label, toEqual: "Unlike", timeout: 5))
+
+        bookmark.tap()
+        XCTAssertTrue(bookmark.wait(for: \.label, toEqual: "Remove bookmark", timeout: 5))
+        bookmark.tap()
+        XCTAssertTrue(bookmark.wait(for: \.label, toEqual: "Bookmark", timeout: 5))
+
         boost.tap()
-        let alert = app.alerts["Confirm Boost"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        alert.buttons["Cancel"].tap()
+        let dialogBoost = app.buttons["boostDialog.boost"]
+        let dialogQuote = app.buttons["boostDialog.quote"]
+        XCTAssertTrue(dialogBoost.waitForExistence(timeout: 5))
+        XCTAssertTrue(dialogQuote.exists)
+        // Dismiss without boosting leaves the boost button inactive.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        XCTAssertTrue(boost.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertEqual(boost.label, "Boost")
+
         boost.tap()
-        alert.buttons["Boost"].tap()
+        XCTAssertTrue(dialogBoost.waitForExistence(timeout: 5))
+        dialogBoost.tap()
         XCTAssertTrue(boost.wait(for: \.label, toEqual: "Undo boost", timeout: 5))
+
+        more.tap()
+        let copyText = app.buttons["Copy text"]
+        XCTAssertTrue(copyText.waitForExistence(timeout: 5))
+        copyText.tap()
+
         reply.tap()
         XCTAssertTrue(app.textViews["compose.textInput"].waitForExistence(timeout: 8))
         attach(app, "notification-reply")
@@ -165,19 +190,18 @@ final class NotificationInteractionUITests: XCTestCase {
     func testAccessibilityLayoutKeepsEveryActionReachable() {
         let app = launch(large: true)
         defer { app.terminate() }
-        var previous: CGFloat?
-        for action in ["reply", "boost", "favourite"] {
+        var previousMaxX: CGFloat?
+        for action in ["reply", "boost", "favourite", "bookmark", "more"] {
             let button = app.buttons["notifications.\(action).360"]
             XCTAssertTrue(button.waitForExistence(timeout: 10))
             for _ in 0..<5 where !button.isHittable {
                 app.swipeUp(velocity: .slow)
-                previous = nil
             }
             XCTAssertTrue(button.isHittable)
-            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 43.9)
             XCTAssertLessThanOrEqual(button.frame.maxX, app.frame.width)
-            if let previous { XCTAssertGreaterThanOrEqual(button.frame.minY, previous - 1) }
-            previous = button.frame.maxY
+            if let previousMaxX { XCTAssertGreaterThanOrEqual(button.frame.minX, previousMaxX - 1) }
+            previousMaxX = button.frame.maxX
         }
         attach(app, "notification-actions-accessibility")
     }

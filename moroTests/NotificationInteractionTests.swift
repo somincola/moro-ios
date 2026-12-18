@@ -34,6 +34,7 @@ struct NotificationInteractionTests {
             #expect(!NotificationPostAction.boost.isAvailable(for: status))
             #expect(NotificationPostAction.boost.isAvailable(for: status.updating(reblogged: true)))
             #expect(NotificationPostAction.favourite.isAvailable(for: status))
+            #expect(NotificationPostAction.bookmark.isAvailable(for: status))
         }
         #expect(NotificationPostAction.boost.isAvailable(for: post(visibility: "unlisted")))
     }
@@ -337,5 +338,82 @@ struct NotificationInteractionTests {
         let unopened = await disk.load(for: session, scope: .mentions)
         #expect(unopened?.notifications.first?.status?.reblogged == true)
         #expect(unopened?.olderCursor == "cursor")
+    }
+
+    @Test func bookmarkSyncsAcrossNotificationScopesTimelineBookmarksAndDiskWithoutClobberingOtherFlags() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = NotificationSnapshotStore(directory: directory)
+        let api = MockMastodonAPI(), bus = FeedCoordinator(sessionID: "a")
+        let status = post().updating(favouritesCount: 5, reblogsCount: 3, favourited: true, reblogged: true)
+        api.fetchNotificationsHandler = { _, _, _, _ in [item(status: status)] }
+        api.bookmarkStatusHandler = { id in
+            #expect(id == "target")
+            // Even if server echoes stale favourited/reblogged bits, bookmark delta must not clobber them.
+            return self.post().updating(bookmarked: true)
+        }
+        api.unbookmarkStatusHandler = { id in
+            #expect(id == "target")
+            return self.post().updating(bookmarked: false)
+        }
+
+        let home = TimelineViewModel(apiClient: api, feedCoordinator: bus, cacheClientID: "a")
+        home.statuses = [status]
+        let detail = StatusDetailViewModel(status: status, apiClient: api, feedCoordinator: bus)
+        let store = NotificationFeedStore(apiClient: api, sessionID: "a", snapshotStore: disk, feedCoordinator: bus)
+        let all = store.model(for: .everything), mentions = store.model(for: .mentions)
+        for model in [all, mentions] { _ = await model.loadInitial() }
+
+        let row = try #require(all.notifications.first)
+        #expect(await store.perform(.bookmark, on: row, scope: .everything))
+        for model in [all, mentions] {
+            let value = try #require(model.notifications.first?.status)
+            #expect(value.bookmarked && value.favourited && value.reblogged)
+            let saved = await disk.load(for: disk.session(for: "a"), scope: model.scope)
+            #expect(saved?.notifications.first?.status?.bookmarked == true)
+            #expect(saved?.notifications.first?.status?.reblogged == true)
+        }
+        #expect(home.statuses.first?.bookmarked == true && home.statuses.first?.reblogged == true)
+        #expect(detail.focusedStatus.bookmarked == true && detail.focusedStatus.favourited == true)
+
+        // Reverse direction: unbookmarking via PostInteractionService updates notifications & snapshot.
+        let interactions = PostInteractionService(apiClient: api, feedCoordinator: bus)
+        await interactions.toggleBookmark(detail.focusedStatus)
+        for model in [all, mentions] {
+            let value = try #require(model.notifications.first?.status)
+            #expect(!value.bookmarked && value.favourited && value.reblogged)
+            let saved = await disk.load(for: disk.session(for: "a"), scope: model.scope)
+            #expect(saved?.notifications.first?.status?.bookmarked == false)
+            #expect(saved?.notifications.first?.status?.favourited == true)
+        }
+        await disk.flushPendingWrites()
+    }
+
+    @Test func boostDialogRequestRespectsSettingsAndClearsWhenStatusIsDeleted() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = NotificationSnapshotStore(directory: directory)
+        let api = MockMastodonAPI(), bus = FeedCoordinator(sessionID: "a")
+        let status = post()
+        api.fetchNotificationsHandler = { _, _, _, _ in [item(status: status)] }
+        api.deleteStatusHandler = { id in #expect(id == "target") }
+
+        let previousAsk = AppSettings.shared.askBeforeBoostingAPost
+        defer { AppSettings.shared.askBeforeBoostingAPost = previousAsk }
+        AppSettings.shared.askBeforeBoostingAPost = true
+
+        let store = NotificationFeedStore(apiClient: api, sessionID: "a", snapshotStore: disk, feedCoordinator: bus)
+        let all = store.model(for: .everything)
+        _ = await all.loadInitial()
+        let row = try #require(all.notifications.first)
+
+        #expect(await store.requestBoost(on: row, scope: .everything, currentUserID: "me"))
+        #expect(store.boostDialogTarget?.status.id == "target")
+        #expect(store.pendingBoost == nil)
+
+        #expect(await store.deleteStatus(status))
+        #expect(store.boostDialogTarget == nil)
+        #expect(all.notifications.first?.status == nil)
+        await disk.flushPendingWrites()
     }
 }

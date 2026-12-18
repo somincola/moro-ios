@@ -127,6 +127,9 @@ final class PostInteractionService: ObservableObject {
         case .boost:
             guard let claim = claimToggleBoost(status) else { return nil }
             return await executeToggleBoost(claim)
+        case .bookmark:
+            guard let claim = claimToggleBookmark(status) else { return nil }
+            return await executeToggleBookmark(claim)
         case .reply: return nil
         }
     }
@@ -367,24 +370,32 @@ final class PostInteractionService: ObservableObject {
         )
     }
 
-    private func executeToggleBookmark(_ claim: BookmarkClaim) async {
+    @discardableResult
+    private func executeToggleBookmark(_ claim: BookmarkClaim) async -> Status? {
         defer { releaseInFlight(statusID: claim.targetStatusID, token: claim.token) }
 
-        guard claim.session == feedCoordinator.currentSession else { return }
+        guard claim.session == feedCoordinator.currentSession else { return nil }
         do {
             let result = try await (claim.isCurrentlyBookmarked
                 ? apiClient.unbookmarkStatus(id: claim.targetStatusID)
                 : apiClient.bookmarkStatus(id: claim.targetStatusID))
 
-            guard claim.session == feedCoordinator.currentSession else { return }
+            try Task.checkCancellation()
+            guard result.displayStatus.id == claim.targetStatusID else { throw URLError(.cannotParseResponse) }
+            guard claim.session == feedCoordinator.currentSession else { return nil }
+            let value = result.displayStatus.updating(bookmarked: !claim.isCurrentlyBookmarked)
             feedCoordinator.publishUpdate(
-                .post(result.displayStatus.updating(bookmarked: !claim.isCurrentlyBookmarked)), transient: true
+                .post(value),
+                interaction: .init(value, action: .bookmark)
             )
+            return value
         } catch {
-            guard claim.session == feedCoordinator.currentSession else { return }
+            guard claim.session == feedCoordinator.currentSession else { return nil }
             feedCoordinator.publishUpdate(.post(claim.originalStatus), transient: true)
+            guard !Task.isCancelled, !(error is CancellationError) else { return nil }
             AppFeedbackCenter.shared.showError(MoroL10n.StatusAction.failureToastBookmark)
             AppLogger.error("Failed to toggle bookmark: \(error)")
+            return nil
         }
     }
 

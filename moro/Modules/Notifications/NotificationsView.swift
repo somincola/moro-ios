@@ -49,7 +49,9 @@ struct NotificationsView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.settingsContext) private var settingsContext
     @StateObject private var models: NotificationFeedStore
+    @StateObject private var actionSurface = PostActionSurfaceCenter()
     @State private var localSelectedFilter: NotificationFilter = .all
+    @State private var pendingQuoteAfterBoostSheet: Status?
     private let presentation: NotificationsPresentation
     private let isActive: Bool
     private let selectedFilterOverride: Binding<NotificationFilter>?
@@ -67,16 +69,33 @@ struct NotificationsView: View {
         _models = StateObject(wrappedValue: NotificationFeedStore(apiClient: apiClient, sessionID: sessionID))
     }
 
+    private var hasLocalModal: Bool {
+        models.reply != nil
+            || models.pendingBoost != nil
+            || models.boostDialogTarget != nil
+            || actionSurface.composeContext != nil
+            || actionSurface.reportStatus != nil
+            || actionSurface.deleteRequest != nil
+    }
+
     var body: some View {
         NotificationFeedView(
             feed: models,
+            menuActionCenter: models.menuActionCenter,
+            actionSurface: actionSurface,
             viewModel: models.model(for: selectedFilterBinding.wrappedValue.serverScope),
             selectedFilter: selectedFilterBinding,
             presentation: presentation,
-            isActive: isActive
+            isActive: isActive,
+            hasParentModal: hasLocalModal,
+            onDeleteStatus: performDelete
         )
         .id(selectedFilterBinding.wrappedValue.serverScope)
         .environment(\.moroFilterContext, .notifications)
+        .onChange(of: models.reply, initial: true) { _, target in
+            guard let target, actionSurface.composeContext == nil else { return }
+            actionSurface.startReply(to: target)
+        }
         .alert(item: $models.pendingBoost) { item in
             Alert(
                 title: Text(MoroL10n.Timeline.confirmBoostTitle),
@@ -89,18 +108,118 @@ struct NotificationsView: View {
                 secondaryButton: .cancel(Text(MoroL10n.Common.cancel))
             )
         }
-        .fullScreenCover(item: $models.reply) { target in
+        .sheet(item: $models.boostDialogTarget, onDismiss: {
+            guard let quoted = pendingQuoteAfterBoostSheet else { return }
+            pendingQuoteAfterBoostSheet = nil
+            guard isActive, models.isCurrent else { return }
+            actionSurface.startQuote(from: quoted)
+        }) { target in
+            let quoteInfo = QuoteButtonInfo.forStatus(
+                target.status,
+                currentUserID: appState.currentAccount?.id
+            )
+            BoostOrQuoteDialog(
+                status: target.status,
+                isBoosted: target.status.reblogged,
+                canQuote: quoteInfo.isEnabled,
+                quoteButtonTitle: quoteInfo.title,
+                quoteButtonSubtitle: quoteInfo.subtitle,
+                onBoost: {
+                    guard isActive else { return }
+                    Task { await models.perform(.boost, on: target.item, scope: target.scope, confirmed: true) }
+                },
+                onUnboost: {
+                    guard isActive else { return }
+                    Task { await models.perform(.boost, on: target.item, scope: target.scope, confirmed: true) }
+                },
+                onQuote: {
+                    guard isActive, models.isCurrent else { return }
+                    pendingQuoteAfterBoostSheet = target.status
+                },
+                onDismiss: {
+                    models.boostDialogTarget = nil
+                }
+            )
+        }
+        .background {
+            Color.clear
+                .sheet(item: $actionSurface.reportStatus) { status in
+                    ReportView(
+                        status: status,
+                        apiClient: models.interactionClient,
+                        onDismiss: { actionSurface.dismissReport() }
+                    )
+                }
+                .alert(
+                    MoroL10n.ComposeDrafts.deleteConfirmTitle,
+                    isPresented: Binding(
+                        get: { actionSurface.deleteRequest != nil },
+                        set: { if !$0 { actionSurface.clearDeleteRequest() } }
+                    )
+                ) {
+                    Button(
+                        actionSurface.deleteRequest?.shouldRedraft == true
+                            ? MoroL10n.ComposeDrafts.deleteAndRedraftAction
+                            : MoroL10n.ComposeDrafts.deleteAction,
+                        role: .destructive
+                    ) {
+                        if let request = actionSurface.deleteRequest {
+                            performDelete(request.status, redraft: request.shouldRedraft)
+                        }
+                        actionSurface.clearDeleteRequest()
+                    }
+                    Button(MoroL10n.Common.cancel, role: .cancel) {
+                        actionSurface.clearDeleteRequest()
+                    }
+                } message: {
+                    Text(MoroL10n.ComposeDrafts.deleteConfirmMessage)
+                }
+        }
+        .fullScreenCover(item: $actionSurface.composeContext, onDismiss: {
+            models.reply = nil
+        }) { wrapper in
+            let shouldRefreshScope: Bool = {
+                switch wrapper.context {
+                case .reply, .edit: return true
+                case .newPost, .quote: return false
+                }
+            }()
             ComposeView(
-                context: .reply(to: target),
+                context: wrapper.context,
                 apiClient: models.interactionClient,
                 currentUserID: appState.currentAccount?.id,
                 accountSwitching: ComposeAccountSwitching.live(
-                    sessions: settingsContext.accountSessions, activeSessionID: settingsContext.activeSessionID),
-                onDismiss: { models.reply = nil }
-            ) { _ in
-                Task { _ = await models.model(for: selectedFilterBinding.wrappedValue.serverScope).refresh() }
+                    sessions: settingsContext.accountSessions,
+                    activeSessionID: settingsContext.activeSessionID
+                ),
+                initialDraft: wrapper.draft,
+                onDismiss: {
+                    models.reply = nil
+                    actionSurface.composeContext = nil
+                }
+            ) { status in
+                FeedCoordinator.shared.publishUpdate(.post(status))
+                if shouldRefreshScope {
+                    Task { _ = await models.model(for: selectedFilterBinding.wrappedValue.serverScope).refresh() }
+                }
             }
             .environmentObject(appState)
+        }
+    }
+
+    private func performDelete(_ status: Status, redraft: Bool) {
+        guard isActive, models.isCurrent else { return }
+        let accountID = appState.currentAccount?.id
+        Task {
+            guard await models.deleteStatus(status) else { return }
+            if redraft {
+                actionSurface.startRedraft(from: status, accountID: accountID)
+                if !status.displayStatus.mediaAttachments.isEmpty {
+                    AppFeedbackCenter.shared.showInfo(MoroL10n.ComposeDrafts.redraftMediaOmitted)
+                }
+            } else {
+                AppFeedbackCenter.shared.showSuccess(MoroL10n.PostInteraction.deleted)
+            }
         }
     }
 
@@ -112,10 +231,14 @@ struct NotificationsView: View {
 private struct NotificationFeedView: View {
     @EnvironmentObject private var appState: AppState
     @ObservedObject var feed: NotificationFeedStore
+    @ObservedObject var menuActionCenter: PostMenuActionCenter
+    @ObservedObject var actionSurface: PostActionSurfaceCenter
     @ObservedObject var viewModel: NotificationsViewModel
     @Binding var selectedFilter: NotificationFilter
     let presentation: NotificationsPresentation
     let isActive: Bool
+    let hasParentModal: Bool
+    let onDeleteStatus: (Status, Bool) -> Void
 
     @Environment(\.moroTheme) private var theme
     @Environment(\.appRouter) private var router
@@ -175,6 +298,7 @@ private struct NotificationFeedView: View {
         }
         .onChange(of: isActive) { _, _ in updatePlaybackActivity() }
         .onChange(of: actorsSheet?.id) { _, _ in updatePlaybackActivity() }
+        .onChange(of: hasParentModal) { _, _ in updatePlaybackActivity() }
         .task(id: isActive) {
             guard isActive else { return }
             await openFeed()
@@ -223,6 +347,69 @@ private struct NotificationFeedView: View {
         Task { await feed.perform(action, on: item, scope: viewModel.scope, confirmed: confirmed) }
     }
 
+    private func requestBoost(on item: NotificationDisplayItem) {
+        guard isActive else { return }
+        let currentUserID = appState.currentAccount?.id
+        Task { await feed.requestBoost(on: item, scope: viewModel.scope, currentUserID: currentUserID) }
+    }
+
+    private func postActions(for notification: NotificationDisplayItem) -> PostActions? {
+        guard feed.isCurrent, let status = notification.interactiveStatus else { return nil }
+        let currentUserID = appState.currentAccount?.id
+        let rawMenu = menuActionCenter.handlers(for: status, prefetchRelationship: false) { reportStatus in
+            guard isActive, feed.isCurrent else { return }
+            actionSurface.presentReport(for: reportStatus)
+        }
+        let menu = PostMenuActionCenter.Handlers(
+            onShare: { guard isActive, feed.isCurrent else { return }; rawMenu.onShare() },
+            onCopyLink: { guard isActive, feed.isCurrent else { return }; rawMenu.onCopyLink() },
+            onCopyText: { guard isActive, feed.isCurrent else { return }; rawMenu.onCopyText() },
+            onOpenInBrowser: { guard isActive, feed.isCurrent else { return }; rawMenu.onOpenInBrowser() },
+            onMuteUser: { guard isActive, feed.isCurrent else { return }; rawMenu.onMuteUser() },
+            onBlockUser: { guard isActive, feed.isCurrent else { return }; rawMenu.onBlockUser() },
+            onBlockAndReport: { guard isActive, feed.isCurrent else { return }; rawMenu.onBlockAndReport() },
+            onReport: { guard isActive, feed.isCurrent else { return }; rawMenu.onReport() },
+            isMutingUser: rawMenu.isMutingUser,
+            isBlockingUser: rawMenu.isBlockingUser
+        )
+        return PostActions(
+            menu: menu,
+            onLike: { perform(.favourite, on: notification) },
+            onBoost: { requestBoost(on: notification) },
+            onQuote: QuoteButtonInfo.forStatus(status, currentUserID: currentUserID).isEnabled
+                ? {
+                    guard isActive, feed.isCurrent else { return }
+                    actionSurface.startQuote(from: status)
+                }
+                : nil,
+            onBookmark: { perform(.bookmark, on: notification) },
+            onReply: { perform(.reply, on: notification) },
+            onEdit: PostMoreMenuPolicy.canEditPost(status, currentUserID: currentUserID)
+                ? {
+                    guard isActive, feed.isCurrent else { return }
+                    actionSurface.startEdit(status)
+                }
+                : nil,
+            onPin: {
+                guard isActive, feed.isCurrent else { return }
+                Task { await feed.togglePin(status) }
+            },
+            onDeleteAndRedraft: {
+                guard isActive, feed.isCurrent else { return }
+                actionSurface.requestDeleteAndRedraft(status)
+            },
+            onDelete: {
+                guard isActive, feed.isCurrent else { return }
+                if AppSettings.shared.askBeforeDeletingAPost {
+                    actionSurface.requestDelete(status)
+                } else {
+                    onDeleteStatus(status, false)
+                }
+            },
+            isOwnPost: PostMoreMenuPolicy.isOwnPost(status, currentUserID: currentUserID)
+        )
+    }
+
     private func open(_ status: Status, from notification: NotificationDisplayItem) {
         let target = status.displayStatus
         Task {
@@ -266,7 +453,7 @@ private struct NotificationFeedView: View {
     }
 
     private func updatePlaybackActivity() {
-        playbackScope.isActive = isPresented && isActive && actorsSheet == nil
+        playbackScope.isActive = isPresented && isActive && actorsSheet == nil && !hasParentModal
         if !playbackScope.isActive { playbackScope.isScrolling = false }
     }
 
@@ -422,7 +609,7 @@ private struct NotificationFeedView: View {
                                     },
                                     isAcceptingFollowRequest: viewModel.isAcceptingFollowRequest(id: notification.id),
                                     isRejectingFollowRequest: viewModel.isRejectingFollowRequest(id: notification.id),
-                                    onPostAction: feed.isCurrent ? { perform($0, on: notification) } : nil
+                                    postActions: postActions(for: notification)
                                 )
                                 .background {
                                     if highlightedRowIDs.contains(notification.id) {

@@ -7,6 +7,15 @@
 
 import Foundation
 import Combine
+import UIKit
+
+struct NotificationBoostDialogTarget: Identifiable {
+    let item: NotificationDisplayItem
+    let status: Status
+    let scope: MastodonNotificationScope
+
+    var id: String { "\(item.id):\(status.id)" }
+}
 
 @MainActor
 final class NotificationFeedStore: ObservableObject {
@@ -26,8 +35,10 @@ final class NotificationFeedStore: ObservableObject {
     // A session-local interaction service publishes to its own coordinator. Only the
     // current snapshot lease can commit results or forward them to other post surfaces.
     let interactionClient: MastodonAPI
+    let menuActionCenter: PostMenuActionCenter
     @Published var reply: Status?
     @Published var pendingBoost: NotificationDisplayItem?
+    @Published var boostDialogTarget: NotificationBoostDialogTarget?
     private var inFlight: [String: NotificationPostAction] = [:]
     private var pendingUpdates: [String: NotificationInteractionUpdate] = [:]
     fileprivate private(set) var revision = 0
@@ -51,14 +62,21 @@ final class NotificationFeedStore: ObservableObject {
             return true
         }
         guard inFlight[target.id] == nil else { return false }
-        if action == .boost {
+        switch action {
+        case .boost:
             guard original.reblogged == target.reblogged else { return false }
             if !target.reblogged, !confirmed, AppSettings.shared.askBeforeBoostingAPost {
                 guard pendingBoost == nil else { return false }
                 pendingBoost = current
                 return true
             }
-        } else if original.favourited != target.favourited { return false }
+        case .favourite:
+            guard original.favourited == target.favourited else { return false }
+        case .bookmark:
+            guard original.bookmarked == target.bookmarked else { return false }
+        case .reply:
+            break
+        }
 
         inFlight[target.id] = action
         // Isolate the response channel for this request. A mismatched server response
@@ -95,6 +113,75 @@ final class NotificationFeedStore: ObservableObject {
         return true
     }
 
+    @discardableResult
+    func requestBoost(
+        on item: NotificationDisplayItem,
+        scope: MastodonNotificationScope,
+        currentUserID: String?
+    ) async -> Bool {
+        guard isCurrent, let original = item.interactiveStatus,
+              let current = models[scope]?.notifications.first(where: { $0.id == item.id }),
+              let target = current.interactiveStatus, target.id == original.id,
+              NotificationPostAction.boost.isAvailable(for: target),
+              inFlight[target.id] == nil,
+              original.reblogged == target.reblogged else { return false }
+
+        if AppSettings.shared.askBeforeBoostingAPost,
+           QuoteButtonInfo.forStatus(target, currentUserID: currentUserID).isEnabled {
+            guard boostDialogTarget == nil else { return false }
+            boostDialogTarget = NotificationBoostDialogTarget(item: current, status: target, scope: scope)
+            return true
+        }
+        return await perform(.boost, on: item, scope: scope)
+    }
+
+    func togglePin(_ status: Status) async {
+        guard isCurrent else { return }
+        let target = status.displayStatus
+        let isPinned = target.pinned == true
+        do {
+            let updatedStatus = try await (
+                isPinned
+                    ? interactionClient.unpinStatus(id: target.id)
+                    : interactionClient.pinStatus(id: target.id)
+            )
+            guard isCurrent else { return }
+            if coordinator.currentSession == snapshotSession?.id {
+                coordinator.publishUpdate(.post(updatedStatus))
+            }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            AppFeedbackCenter.shared.showSuccess(
+                isPinned ? MoroL10n.PostInteraction.unpinned : MoroL10n.PostInteraction.pinned
+            )
+        } catch {
+            guard isCurrent else { return }
+            AppFeedbackCenter.shared.showError(MoroL10n.PostInteraction.pinFailed)
+            AppLogger.error("Failed to pin/unpin status from notifications: \(error)")
+        }
+    }
+
+    @discardableResult
+    func deleteStatus(_ status: Status) async -> Bool {
+        guard isCurrent else { return false }
+        let target = status.displayStatus
+        do {
+            try await interactionClient.deleteStatus(id: target.id)
+            guard isCurrent else { return false }
+            if coordinator.currentSession == snapshotSession?.id {
+                coordinator.publishUpdate(.deletedPost(target.id))
+            } else {
+                incorporate(.deletedPost(target.id))
+            }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            return true
+        } catch {
+            guard isCurrent else { return false }
+            AppFeedbackCenter.shared.showError(MoroL10n.PostInteraction.deleteFailed)
+            AppLogger.error("Failed to delete status from notifications: \(error)")
+            return false
+        }
+    }
+
     private func commit(_ update: NotificationInteractionUpdate, persist: Bool = true) {
         guard !deleted.contains(update.id) else { return }
         revision += 1
@@ -114,6 +201,7 @@ final class NotificationFeedStore: ObservableObject {
             settled[id] = nil
             pendingUpdates[id] = nil
             if pendingBoost?.effectiveStatusTarget?.id == id { pendingBoost = nil }
+            if boostDialogTarget?.status.id == id { boostDialogTarget = nil }
             for model in models.values { model.restoreConfirmedDisplay() }
             if persist, let snapshotSession { snapshotStore.erasePost(id, for: snapshotSession) }
         default: break
@@ -147,8 +235,11 @@ final class NotificationFeedStore: ObservableObject {
         feedCoordinator: FeedCoordinator? = nil,
         isOffline: @escaping @MainActor () -> Bool = { NetworkMonitor.shared.isOffline }) {
         self.apiClient = apiClient
-        self.coordinator = feedCoordinator ?? .shared
-        interactionClient = (apiClient as? MastodonClient)?.sessionSnapshot() ?? apiClient
+        let resolvedCoordinator = feedCoordinator ?? .shared
+        self.coordinator = resolvedCoordinator
+        let client = (apiClient as? MastodonClient)?.sessionSnapshot() ?? apiClient
+        interactionClient = client
+        menuActionCenter = PostMenuActionCenter(apiClient: client, feedCoordinator: resolvedCoordinator)
         let snapshotStore = snapshotStore ?? .shared
         self.snapshotStore = snapshotStore
         self.snapshotSession = sessionID.map { snapshotStore.session(for: $0) }

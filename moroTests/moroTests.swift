@@ -9541,7 +9541,14 @@ final class MockMastodonAPI: MastodonAPI {
         guard let reportHandler else { throw MockError.unimplemented }
         return try await reportHandler(report)
     }
-    func deleteStatus(id: String) async throws { throw MockError.unimplemented }
+    var deleteStatusHandler: ((String) async throws -> Void)?
+    func deleteStatus(id: String) async throws {
+        if let deleteStatusHandler {
+            try await deleteStatusHandler(id)
+            return
+        }
+        throw MockError.unimplemented
+    }
     func pinStatus(id: String) async throws -> Status { throw MockError.unimplemented }
     func unpinStatus(id: String) async throws -> Status { throw MockError.unimplemented }
     func fetchMarkers(timelines: [MarkerTimeline]) async throws -> Marker {

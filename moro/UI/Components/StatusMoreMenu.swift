@@ -227,6 +227,7 @@ struct StatusMoreButton: View {
     let onDeleteAndRedraft: (() -> Void)?
     let onDelete: (() -> Void)?
     let iconSize: CGFloat
+    let accessibilityIdentifier: String?
 
     init(
         status: Status,
@@ -246,7 +247,8 @@ struct StatusMoreButton: View {
         onPin: (() -> Void)? = nil,
         onDeleteAndRedraft: (() -> Void)? = nil,
         onDelete: (() -> Void)? = nil,
-        iconSize: CGFloat = 21
+        iconSize: CGFloat = 21,
+        accessibilityIdentifier: String? = nil
     ) {
         self.status = status
         self.isOwnPost = isOwnPost
@@ -266,6 +268,7 @@ struct StatusMoreButton: View {
         self.onDeleteAndRedraft = onDeleteAndRedraft
         self.onDelete = onDelete
         self.iconSize = iconSize
+        self.accessibilityIdentifier = accessibilityIdentifier
     }
 
     var body: some View {
@@ -424,7 +427,7 @@ struct StatusMoreButton: View {
         } label: {
             MoroMoreMenuTriggerLabel(iconSize: iconSize)
         }
-        .accessibilityIdentifier("post.more.\(status.id)")
+        .accessibilityIdentifier(accessibilityIdentifier ?? "post.more.\(status.id)")
         .buttonStyle(.plain)
         .transaction { transaction in
             transaction.disablesAnimations = true

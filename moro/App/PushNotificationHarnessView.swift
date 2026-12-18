@@ -311,12 +311,14 @@ private final class PushNotificationFixtureProtocol: URLProtocol, @unchecked Sen
                 payload = ["id": url.lastPathComponent, "type": "mention", "created_at": "2026-09-10T01:00:00Z", "account": account, "status": status]
             }
         } else if url.path.hasPrefix("/api/v1/statuses/"), request.httpMethod == "POST",
-                  ["favourite", "unfavourite", "reblog", "unreblog"].contains(url.lastPathComponent) {
+                  ["favourite", "unfavourite", "reblog", "unreblog", "bookmark", "unbookmark"].contains(url.lastPathComponent) {
             let id = url.deletingLastPathComponent().lastPathComponent
             var target = DirectMessagesFixtureProtocol.status(id, author: "push-author", content: "<p>Reply to you</p>")
             target["visibility"] = "public"
+            target["url"] = "https://\(url.host ?? "push-a.push-fixture.invalid")/@push-author/\(id)"
             target["favourited"] = url.lastPathComponent == "favourite"
             target["reblogged"] = url.lastPathComponent == "reblog"
+            target["bookmarked"] = url.lastPathComponent == "bookmark"
             payload = target
         } else if url.path.hasSuffix("/context") {
             payload = ["ancestors": [], "descendants": []]
@@ -369,6 +371,7 @@ private final class PushNotificationFixtureProtocol: URLProtocol, @unchecked Sen
             var status = DirectMessagesFixtureProtocol.status("inbox-post-\(id)", author: "push-author",
                 content: "<p>\(text)</p>", replyTo: replyTo)
             status["visibility"] = isDirect ? "direct" : "public"
+            status["url"] = "https://\(url.host ?? "push-a.push-fixture.invalid")/@push-author/inbox-post-\(id)"
             return ["id": String(id), "type": type, "created_at": "2026-09-10T01:00:00Z",
                 "account": DirectMessagesFixtureProtocol.account("push-author"), "status": status]
         }
