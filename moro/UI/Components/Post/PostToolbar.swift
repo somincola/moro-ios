@@ -21,8 +21,10 @@ struct PostToolbar: View {
     var allowsBoostOverride: Bool? = nil
     var onReply: (() -> Void)? = nil
     var onBoost: (() -> Void)? = nil
+    var onLongPressBoost: (() -> Void)? = nil
     var onQuote: (() -> Void)? = nil
     var onLike: (() -> Void)? = nil
+    var onLongPressLike: (() -> Void)? = nil
     var onBookmark: (() -> Void)? = nil
     var onShare: (() -> Void)? = nil
     var onCopyLink: (() -> Void)? = nil
@@ -42,6 +44,15 @@ struct PostToolbar: View {
     var accessibilityIDSuffix: String? = nil
 
     @Environment(\.moroTheme) private var theme
+    @Environment(\.settingsContext) private var settingsContext
+    @ObservedObject private var settings = AppSettings.shared
+
+    private var enablesMultiAccountLongPress: Bool {
+        PostToolbarLongPressBehavior.resolved(
+            isEnabled: settings.postToolbarLongPressEnabled,
+            accountCount: settingsContext.accountSessions.count
+        ) == .accountPicker
+    }
 
     var body: some View {
         // Equal-width lanes: each primary action button occupies a 1/4 share of
@@ -112,6 +123,8 @@ struct PostToolbar: View {
             count: showCounts ? status.reblogsCount : 0,
             isDisabled: !canBoost,
             action: { onBoost?() },
+            onLongPress: enablesMultiAccountLongPress ? onLongPressBoost : nil,
+            longPressAccessibilityLabel: MultiAccountPostAction.boost.accessibilityActionTitle,
             accessibilityLabel: status.reblogged ? MoroL10n.StatusAction.unboost : MoroL10n.StatusAction.boost,
             iconSize: PostToolbarMetrics.iconSize,
             minHitHeight: PostToolbarMetrics.minBarHeight
@@ -130,6 +143,8 @@ struct PostToolbar: View {
             count: showCounts ? status.favouritesCount : 0,
             isDisabled: false,
             action: { onLike?() },
+            onLongPress: enablesMultiAccountLongPress ? onLongPressLike : nil,
+            longPressAccessibilityLabel: MultiAccountPostAction.favourite.accessibilityActionTitle,
             accessibilityLabel: status.favourited ? MoroL10n.StatusAction.unfavourite : MoroL10n.StatusAction.favourite,
             iconSize: PostToolbarMetrics.iconSize,
             minHitHeight: PostToolbarMetrics.minBarHeight

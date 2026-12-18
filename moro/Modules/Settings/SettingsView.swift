@@ -94,6 +94,13 @@ struct SettingsView: View {
                 settingsRow(MoroL10n.Settings.postingInteractions, icon: "square.and.pencil")
             }
             .accessibilityIdentifier("settings.posting")
+
+            NavigationLink {
+                InteractionsCustomizationSettingsView()
+            } label: {
+                settingsRow(MoroL10n.Settings.interactionsCustomization, icon: "hand.tap")
+            }
+            .accessibilityIdentifier("settings.interactions")
         }
         .listSectionSeparator(.visible, edges: .bottom)
         .listSectionSeparatorTint(theme.colors.divider)

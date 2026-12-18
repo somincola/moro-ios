@@ -38,6 +38,7 @@ struct PostContent: View {
     @Environment(\.moroTheme) private var theme
     @Environment(\.openURL) private var openURL
     @Environment(\.mediaPreviewHandlers) private var mediaPreviewHandlers
+    @Environment(\.settingsContext) private var settingsContext
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(\.moroFilterContext) private var filterContext
 
@@ -147,7 +148,13 @@ struct PostContent: View {
                         },
                         previewPost: {
                             let actions = mediaPreviewHandlers?.buildPostActions(for: status, prefetchRelationship: false) ?? mediaActions
-                            return MediaPreviewPost(status: status, actions: actions, theme: theme, isFocused: isFocused)
+                            return MediaPreviewPost(
+                                status: status,
+                                actions: actions,
+                                theme: theme,
+                                settingsContext: settingsContext,
+                                isFocused: isFocused
+                            )
                         }
                     )
                 case .poll:

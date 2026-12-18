@@ -27,6 +27,7 @@ final class PostActionSurfaceCenter: ObservableObject {
     nonisolated deinit {}
 
     @Published var boostDialogStatus: Status?
+    @Published var multiAccountActionRequest: MultiAccountActionRequest?
     @Published var composeContext: ComposeContextWrapper?
     @Published var reportStatus: Status?
     @Published private(set) var deleteRequest: PostDeleteRequest?
@@ -55,6 +56,14 @@ final class PostActionSurfaceCenter: ObservableObject {
         boostDialogStatus = nil
     }
 
+    func presentMultiAccountAction(_ request: MultiAccountActionRequest) {
+        multiAccountActionRequest = request
+    }
+
+    func dismissMultiAccountAction() {
+        multiAccountActionRequest = nil
+    }
+
     func startReply(to status: Status) {
         composeContext = ComposeContextWrapper(context: .reply(to: status))
     }
@@ -68,8 +77,12 @@ final class PostActionSurfaceCenter: ObservableObject {
         composeContext = ComposeContextWrapper(context: .edit(status: status.displayStatus))
     }
 
-    func startRedraft(from status: Status, accountID: String?) {
-        let draft = ComposeDraft.redraft(from: status, accountID: accountID)
+    func startRedraft(from status: Status, accountID: String?, sessionID: String? = nil) {
+        let resolvedSessionID = sessionID ?? {
+            let scope = RelationshipStore.shared.activeScope
+            return scope.isEmpty ? nil : scope
+        }()
+        let draft = ComposeDraft.redraft(from: status, accountID: accountID, sessionID: resolvedSessionID)
         composeContext = ComposeContextWrapper(
             context: draft.target.composeContext,
             draft: draft

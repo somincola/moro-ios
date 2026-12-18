@@ -110,7 +110,7 @@ final class NavigationCustomizationUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Navigation list post fixture"].waitForExistence(timeout: 5))
 
         tap(tab("settings", in: app))
-        tap(app.buttons["settings.display"])
+        tap(app.buttons["settings.interactions"])
         openCustomization(in: app)
         tap(choice("settings", in: app))
         XCTAssertTrue(app.navigationBars["Customize Navigation"].exists)
@@ -214,7 +214,7 @@ final class NavigationCustomizationUITests: XCTestCase {
         minimalDrawerShot.lifetime = .keepAlways
         add(minimalDrawerShot)
         tap(app.buttons["drawer.settings"])
-        tap(app.buttons["settings.display"])
+        tap(app.buttons["settings.interactions"])
         openCustomization(in: app)
         tap(app.buttons["navigationCustomization.restore"])
         closeEditorAndSettings(app)
@@ -239,26 +239,22 @@ final class NavigationCustomizationUITests: XCTestCase {
         tap(tab("me", in: app))
         tap(app.buttons["profile.moreButton"])
         tap(app.buttons["profile.settings"])
-        tap(app.buttons["settings.display"])
+        tap(app.buttons["settings.interactions"])
         openCustomization(in: app, checkAppearanceLayout: checkAppearanceLayout)
         XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
     }
 
     private func openCustomization(in app: XCUIApplication, checkAppearanceLayout: Bool = false) {
         let link = app.buttons["settings.navigationCustomization"]
-        let icon = app.buttons["settings.appIcon"]
         let list = app.collectionViews.firstMatch
-        for _ in 0..<5 where !icon.isHittable || icon.frame.maxY > app.windows.firstMatch.frame.maxY - 65 {
+        for _ in 0..<5 where !link.isHittable || link.frame.maxY > app.windows.firstMatch.frame.maxY - 65 {
             list.swipeUp()
         }
         if checkAppearanceLayout {
-            let navigationRow = list.cells.containing(.button, identifier: "settings.navigationCustomization").firstMatch
-            let appIconRow = list.cells.containing(.button, identifier: "settings.appIcon").firstMatch
-            XCTAssertTrue(link.isHittable && icon.isHittable)
-            XCTAssertEqual(navigationRow.frame.maxY, appIconRow.frame.minY, accuracy: 2)
-            XCTAssertTrue(app.staticTexts["导航布局按账号保存。其他外观设置在此设备上共享。"].exists)
+            XCTAssertTrue(link.isHittable)
+            XCTAssertTrue(app.staticTexts["导航布局按账号保存。"].exists)
             let screenshot = XCTAttachment(screenshot: app.screenshot())
-            screenshot.name = "appearance-navigation-and-app-icon-zh"
+            screenshot.name = "interactions-customization-navigation-zh"
             screenshot.lifetime = .keepAlways
             add(screenshot)
         }

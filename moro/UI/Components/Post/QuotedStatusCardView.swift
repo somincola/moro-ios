@@ -22,6 +22,7 @@ struct QuotedStatusCardView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.moroMediaPrefs) private var mediaPrefs
     @Environment(\.mediaPreviewHandlers) private var mediaPreviewHandlers
+    @Environment(\.settingsContext) private var settingsContext
     @Environment(\.moroFilterContext) private var filterContext
 
     @State private var fallbackSelectedAttachment: Status.Attachment? = nil
@@ -381,6 +382,7 @@ struct QuotedStatusCardView: View {
                 status: quotedDisplayStatus,
                 actions: actions,
                 theme: theme,
+                settingsContext: settingsContext,
                 isFocused: false
             )
         }()

@@ -94,7 +94,83 @@ final class ComposeAccountSwitchingUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["accountSwitchFixture.feedUpdates"].label, "Global feed updates: 0")
     }
 
-    private func launch() -> XCUIApplication {
+    func testReplyAccountSwitchResolvesRemotePostRewritesMentionsAndPublishesToAlt() {
+        let app = launch(openCompose: false)
+        defer { app.terminate() }
+
+        let openReply = app.buttons["accountSwitchFixture.openReply"]
+        XCTAssertTrue(openReply.waitForExistence(timeout: 10))
+        openReply.tap()
+
+        let editor = app.textViews.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        XCTAssertEqual(editor.value as? String, "@charlie ")
+
+        let avatarButton = app.buttons["compose.accountAvatarButton"]
+        XCTAssertTrue(avatarButton.waitForExistence(timeout: 5))
+        avatarButton.tap()
+
+        let betaRow = app.buttons["compose.accountPicker.row.sess-beta"]
+        XCTAssertTrue(betaRow.waitForExistence(timeout: 5))
+        betaRow.tap()
+        XCTAssertTrue(betaRow.waitForNonExistence(timeout: 5))
+
+        // Local @charlie must qualify with Alpha host once switched to Beta.
+        let editorText = (editor.value as? String) ?? ""
+        XCTAssertTrue(editorText.contains("@charlie@alpha-"), "Unexpected reply mention text: \(editorText)")
+        attach(app, "compose-reply-switched-to-alt")
+
+        editor.tap()
+        editor.typeText("Checking in from Beta")
+
+        let post = app.composePostButton
+        XCTAssertTrue(post.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: post)
+        waitForExpectations(timeout: 6)
+        post.tap()
+
+        XCTAssertTrue(post.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["accountSwitchFixture.postCounts"].label, "Alpha posts: 0; Beta posts: 1")
+        XCTAssertEqual(app.staticTexts["accountSwitchFixture.betaReplyTarget"].label, "Beta reply target: beta-resolved-101")
+    }
+
+    func testLongPressLikeOpensMultiAccountSheetAndRespectsSettingsToggle() {
+        let app = launch(openCompose: false)
+        defer { app.terminate() }
+
+        let likeButton = app.buttons["accountSwitchFixture.favourite.post"]
+        XCTAssertTrue(likeButton.waitForExistence(timeout: 10))
+
+        // Long press Like with setting enabled -> opens MultiAccountActionSheet.
+        likeButton.press(forDuration: 0.6)
+        let betaRow = app.buttons["multiAccountAction.row.sess-beta"]
+        XCTAssertTrue(betaRow.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["multiAccountAction.row.sess-alpha"].exists)
+        attach(app, "multi-account-like-sheet-before")
+
+        betaRow.tap()
+        expectation(
+            for: NSPredicate(format: "value CONTAINS 'Favourited'"),
+            evaluatedWith: betaRow
+        )
+        waitForExpectations(timeout: 6)
+        attach(app, "multi-account-like-sheet-after")
+
+        // Dismiss Tier 1 floating sheet by tapping backdrop above it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        XCTAssertTrue(betaRow.waitForNonExistence(timeout: 5))
+
+        // Disable toolbar long-press via toggle and confirm long-press no longer opens the sheet.
+        let toggle = app.buttons["accountSwitchFixture.toggleLongPress"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
+        XCTAssertEqual(toggle.label, "Long-Press: Off")
+
+        likeButton.press(forDuration: 0.6)
+        XCTAssertFalse(betaRow.waitForExistence(timeout: 1.5))
+    }
+
+    private func launch(openCompose: Bool = true) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = [
@@ -105,9 +181,11 @@ final class ComposeAccountSwitchingUITests: XCTestCase {
         app.launchEnvironment = ["UITEST_USE_FULL_APP": "1"]
         app.launch(isolatedFor: self)
 
-        let open = app.buttons["accountSwitchFixture.open"]
-        XCTAssertTrue(open.waitForExistence(timeout: 10))
-        open.tap()
+        if openCompose {
+            let open = app.buttons["accountSwitchFixture.open"]
+            XCTAssertTrue(open.waitForExistence(timeout: 10))
+            open.tap()
+        }
         return app
     }
 

@@ -254,7 +254,12 @@ nonisolated struct ComposeDraft: Identifiable, Codable, Equatable {
         }
     }
 
-    static func redraft(from status: Status, accountID: String?) -> ComposeDraft {
+    static func redraft(
+        from status: Status,
+        accountID: String?,
+        sessionID: String? = nil,
+        replyTargetStatus: Status? = nil
+    ) -> ComposeDraft {
         let displayStatus = status.displayStatus
         let quoteStatus = displayStatus.quote?.displayableStatus?.displayStatus
 
@@ -268,7 +273,7 @@ nonisolated struct ComposeDraft: Identifiable, Codable, Equatable {
         } else if let inReplyToID = displayStatus.inReplyToID {
             target = ComposeDraftTarget(
                 kind: .reply,
-                referenceStatus: nil,
+                referenceStatus: replyTargetStatus?.displayStatus,
                 inReplyToID: inReplyToID
             )
         } else {
@@ -297,6 +302,7 @@ nonisolated struct ComposeDraft: Identifiable, Codable, Equatable {
         return ComposeDraft(
             id: UUID().uuidString,
             accountID: accountID,
+            sessionID: sessionID,
             category: .manual,
             target: target,
             payload: payload,
@@ -335,11 +341,32 @@ nonisolated struct SharedComposeDraftAttachmentReference: Codable, Equatable, Id
 nonisolated struct SharedComposeDraftStagingItem: Codable, Equatable, Identifiable {
     let id: String
     let accountID: String?
+    let sessionID: String?
     let sourceApplication: String?
     let target: ComposeDraftTarget
     let payload: ComposeDraftPayload
     let attachments: [SharedComposeDraftAttachmentReference]
     let createdAt: Date
+
+    init(
+        id: String,
+        accountID: String?,
+        sessionID: String? = nil,
+        sourceApplication: String?,
+        target: ComposeDraftTarget,
+        payload: ComposeDraftPayload,
+        attachments: [SharedComposeDraftAttachmentReference],
+        createdAt: Date
+    ) {
+        self.id = id
+        self.accountID = accountID
+        self.sessionID = sessionID
+        self.sourceApplication = sourceApplication
+        self.target = target
+        self.payload = payload
+        self.attachments = attachments
+        self.createdAt = createdAt
+    }
 
     var hasAttachments: Bool {
         !attachments.isEmpty
@@ -349,6 +376,7 @@ nonisolated struct SharedComposeDraftStagingItem: Codable, Equatable, Identifiab
         ComposeDraft(
             id: ComposeDraftStore.sharedDraftIDPrefix + id,
             accountID: accountID,
+            sessionID: sessionID,
             category: .manual,
             target: target,
             payload: payload,
@@ -357,9 +385,9 @@ nonisolated struct SharedComposeDraftStagingItem: Codable, Equatable, Identifiab
         )
     }
 
-    func asImportRecoveryDraft(accountID activeAccountID: String? = nil, now: Date = Date()) -> ComposeDraft {
+    func asImportRecoveryDraft(accountID activeAccountID: String? = nil, sessionID activeSessionID: String? = nil, now: Date = Date()) -> ComposeDraft {
         var draft = ComposeDraft(id: ComposeDraftStore.sharedDraftIDPrefix + id,
-            accountID: accountID ?? activeAccountID, category: .auto, target: target, payload: payload,
+            accountID: accountID ?? activeAccountID, sessionID: sessionID ?? activeSessionID, category: .auto, target: target, payload: payload,
             createdAt: createdAt, updatedAt: now)
         draft.sharedImportItemIDs = [id]
         return draft

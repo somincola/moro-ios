@@ -121,6 +121,36 @@ nonisolated struct Status: Identifiable, Codable, Hashable {
         }
     }
 
+    /// Mastodon 4.4+ quote approval metadata indicating whether the current account may quote this status.
+    nonisolated struct QuoteApproval: Codable, Equatable, Hashable {
+        let automatic: [String]
+        let manual: [String]
+        let currentUser: String
+
+        nonisolated enum CodingKeys: String, CodingKey {
+            case automatic
+            case manual
+            case currentUser = "current_user"
+        }
+
+        init(automatic: [String] = [], manual: [String] = [], currentUser: String = "unknown") {
+            self.automatic = automatic
+            self.manual = manual
+            self.currentUser = currentUser
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            automatic = try container.decodeIfPresent([String].self, forKey: .automatic) ?? []
+            manual = try container.decodeIfPresent([String].self, forKey: .manual) ?? []
+            currentUser = try container.decodeIfPresent(String.self, forKey: .currentUser) ?? "unknown"
+        }
+
+        var isExplicitlyDenied: Bool {
+            currentUser.lowercased() == "denied"
+        }
+    }
+
     // MARK: - Hashable conformance (based on unique ID)
     static func == (lhs: Status, rhs: Status) -> Bool {
         return lhs.id == rhs.id
@@ -540,6 +570,7 @@ nonisolated struct Status: Identifiable, Codable, Hashable {
     
     // Consent-aware quote support.
     let quote: Quote?
+    let quoteApproval: QuoteApproval?
     
     // Reply support
     let inReplyToID: String?
@@ -643,6 +674,7 @@ nonisolated struct Status: Identifiable, Codable, Hashable {
         case reblogged
         case reblog
         case quote
+        case quoteApproval = "quote_approval"
         case inReplyToID = "in_reply_to_id"
         case inReplyToAccountID = "in_reply_to_account_id"
         case spoilerText = "spoiler_text"
@@ -681,6 +713,7 @@ nonisolated struct Status: Identifiable, Codable, Hashable {
         // Keep try? fallback behavior so malformed nested payload does not fail whole status decode.
         reblog = (try? container.decodeIfPresent(Indirect<Status>.self, forKey: .reblog)) ?? nil
         quote = (try? container.decodeIfPresent(Quote.self, forKey: .quote)) ?? nil
+        quoteApproval = (try? container.decodeIfPresent(QuoteApproval.self, forKey: .quoteApproval)) ?? nil
         
         inReplyToID = try container.decodeIfPresent(String.self, forKey: .inReplyToID)
         inReplyToAccountID = try container.decodeIfPresent(String.self, forKey: .inReplyToAccountID)
@@ -719,6 +752,7 @@ nonisolated struct Status: Identifiable, Codable, Hashable {
             try container.encode(reblogValue.value, forKey: .reblog)
         }
         try container.encodeIfPresent(quote, forKey: .quote)
+        try container.encodeIfPresent(quoteApproval, forKey: .quoteApproval)
         try container.encodeIfPresent(inReplyToID, forKey: .inReplyToID)
         try container.encodeIfPresent(inReplyToAccountID, forKey: .inReplyToAccountID)
         try container.encodeIfPresent(spoilerText, forKey: .spoilerText)
@@ -775,6 +809,7 @@ nonisolated struct Status: Identifiable, Codable, Hashable {
         reblogged: Bool,
         reblog: Indirect<Status>? = nil,
         quote: Quote? = nil,
+        quoteApproval: QuoteApproval? = nil,
         inReplyToID: String? = nil,
         inReplyToAccountID: String? = nil,
         spoilerText: String? = nil,
@@ -805,6 +840,7 @@ nonisolated struct Status: Identifiable, Codable, Hashable {
         self.reblogged = reblogged
         self.reblog = reblog
         self.quote = quote
+        self.quoteApproval = quoteApproval
         self.inReplyToID = inReplyToID
         self.inReplyToAccountID = inReplyToAccountID
         self.spoilerText = spoilerText
@@ -838,6 +874,7 @@ nonisolated struct Status: Identifiable, Codable, Hashable {
         reblogged: Bool,
         reblog: Indirect<Status>? = nil,
         quote: Quote? = nil,
+        quoteApproval: QuoteApproval? = nil,
         inReplyToID: String? = nil,
         inReplyToAccountID: String? = nil,
         spoilerText: String? = nil,
@@ -868,6 +905,7 @@ nonisolated struct Status: Identifiable, Codable, Hashable {
             reblogged: reblogged,
             reblog: reblog,
             quote: quote,
+            quoteApproval: quoteApproval,
             inReplyToID: inReplyToID,
             inReplyToAccountID: inReplyToAccountID,
             spoilerText: spoilerText,
@@ -992,6 +1030,7 @@ nonisolated extension Status {
             reblogged: reblogged,
             reblog: reblog,
             quote: quote,
+            quoteApproval: quoteApproval,
             inReplyToID: inReplyToID,
             inReplyToAccountID: inReplyToAccountID,
             spoilerText: spoilerText,
@@ -1047,6 +1086,7 @@ nonisolated extension Status {
                 reblogged: reblogged ?? self.reblogged,
                 reblog: Indirect(updatedReblog),
                 quote: self.quote,
+                quoteApproval: self.quoteApproval,
                 inReplyToID: self.inReplyToID,
                 inReplyToAccountID: self.inReplyToAccountID,
                 spoilerText: self.spoilerText,
@@ -1081,6 +1121,7 @@ nonisolated extension Status {
             reblogged: reblogged ?? self.reblogged,
             reblog: self.reblog,
             quote: self.quote,
+            quoteApproval: self.quoteApproval,
             inReplyToID: self.inReplyToID,
             inReplyToAccountID: self.inReplyToAccountID,
             spoilerText: self.spoilerText,

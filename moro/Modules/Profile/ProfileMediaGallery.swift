@@ -66,6 +66,7 @@ private struct ProfileMediaGalleryTile: View {
     @Environment(\.moroTheme) private var theme
     @Environment(\.moroMediaPrefs) private var mediaPreferences
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.settingsContext) private var settingsContext
     @State private var previewPhase = PreviewPhase.loading
     @State private var previewAttempt = 0
 
@@ -240,7 +241,7 @@ private struct ProfileMediaGalleryTile: View {
 
     private func openMedia() {
         guard cover.url.scheme != "about" else { onOpenPost(); return }
-        let post = MediaPreviewPost(status: status, actions: actions(), theme: theme)
+        let post = MediaPreviewPost(status: status, actions: actions(), theme: theme, settingsContext: settingsContext)
         if isVideo {
             NativeVideoPlayer.present(attachment: cover, post: post)
         } else if cover.type == "image" {

@@ -166,6 +166,7 @@ struct HashtagView: View {
         .task {
             await viewModel.loadInitial()
         }
+        .multiAccountActionSheet(actionSurface: actionSurface)
         .sheet(item: $actionSurface.boostDialogStatus) { status in
             let quoteInfo = QuoteButtonInfo.forStatus(
                 status,

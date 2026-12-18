@@ -54,6 +54,8 @@ private struct NotificationSettingsContentView: View {
     var body: some View {
         MoroSettingsList {
             pushPreferencesSection
+            // Keep a direct shortcut here so users entering from the Notifications tab gear
+            // can still reach swipe gestures without navigating back to root Settings.
             Section {
                 NavigationLink(MoroL10n.NotificationSwipe.title) {
                     NotificationSwipeSettingsView()

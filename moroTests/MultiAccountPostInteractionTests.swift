@@ -1,0 +1,332 @@
+import Combine
+import Foundation
+import Testing
+@testable import moro
+
+@MainActor
+struct MultiAccountPostInteractionTests {
+    @Test func toolbarLongPressBehaviorRequiresBothSettingAndMultipleAccounts() {
+        #expect(PostToolbarLongPressBehavior.resolved(isEnabled: true, accountCount: 0) == .disabled)
+        #expect(PostToolbarLongPressBehavior.resolved(isEnabled: true, accountCount: 1) == .disabled)
+        #expect(PostToolbarLongPressBehavior.resolved(isEnabled: false, accountCount: 2) == .disabled)
+        #expect(PostToolbarLongPressBehavior.resolved(isEnabled: true, accountCount: 2) == .accountPicker)
+        #expect(PostToolbarLongPressBehavior.resolved(isEnabled: true, accountCount: 4) == .accountPicker)
+    }
+
+    @Test func appSettingsPersistsAndSyncsToolbarLongPressToggle() {
+        let suiteName = "toolbar-longpress-settings-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = AppSettings(userDefaults: defaults)
+        #expect(settings.postToolbarLongPressEnabled == true)
+
+        settings.postToolbarLongPressEnabled = false
+        let reloaded = AppSettings(userDefaults: defaults)
+        #expect(reloaded.postToolbarLongPressEnabled == false)
+
+        // Verify iCloud sync snapshot carries the toggle forward and restores it cleanly.
+        let syncSuiteName = "toolbar-longpress-sync-\(UUID().uuidString)"
+        let syncDefaults = UserDefaults(suiteName: syncSuiteName)!
+        defer { syncDefaults.removePersistentDomain(forName: syncSuiteName) }
+
+        let backend = InMemoryKeyValueSyncBackend()
+        let senderSync = CloudSettingsSync(settings: reloaded, userDefaults: syncDefaults, backend: backend)
+        let snapshot = senderSync.makeLocalSnapshot(updatedAt: Date())
+        #expect(snapshot.postToolbarLongPressEnabled == false)
+        #expect(senderSync.pushLocalState(force: true))
+
+        let receiverDefaults = UserDefaults(suiteName: "toolbar-longpress-recv-\(UUID().uuidString)")!
+        let receiverSettings = AppSettings(userDefaults: receiverDefaults)
+        #expect(receiverSettings.postToolbarLongPressEnabled == true)
+        let receiverSync = CloudSettingsSync(settings: receiverSettings, userDefaults: receiverDefaults, backend: backend)
+        #expect(receiverSync.pullAndMergeIfNeeded())
+        #expect(receiverSettings.postToolbarLongPressEnabled == false)
+    }
+
+    @Test func activeAccountToggleDelegatesAndTracksConsecutiveFlips() async {
+        let alphaSession = makeSession(id: "sess-a", userID: "1", username: "alice", host: "alpha.example")
+        let status = makeStatus(id: "s-100", host: "alpha.example", favourited: false, reblogged: false)
+
+        var seenInputs: [Bool] = []
+        let service = CrossAccountPostInteractionService(
+            makeClient: { _ in nil },
+            notificationSnapshots: nil
+        )
+
+        let first = await service.toggle(
+            .favourite,
+            for: status,
+            targetSession: alphaSession,
+            activeSession: alphaSession,
+            onActAsActiveAccount: { currentlyActed in
+                seenInputs.append(currentlyActed)
+                return !currentlyActed
+            }
+        )
+        guard case .success(let state1) = first else {
+            Issue.record("Expected first active toggle to succeed")
+            return
+        }
+        #expect(state1.favourited == true)
+        #expect(seenInputs == [false])
+
+        let second = await service.toggle(
+            .favourite,
+            for: status,
+            targetSession: alphaSession,
+            activeSession: alphaSession,
+            onActAsActiveAccount: { currentlyActed in
+                seenInputs.append(currentlyActed)
+                return !currentlyActed
+            }
+        )
+        guard case .success(let state2) = second else {
+            Issue.record("Expected second active toggle to succeed")
+            return
+        }
+        #expect(state2.favourited == false)
+        #expect(seenInputs == [false, true])
+    }
+
+    @Test func crossInstanceAltAccountResolvesTogglesAndDoesNotPolluteActiveFeedCoordinator() async {
+        let alphaSession = makeSession(id: "sess-a", userID: "1", username: "alice", host: "alpha.example")
+        let betaSession = makeSession(id: "sess-b", userID: "2", username: "bob", host: "beta.example")
+        let original = makeStatus(
+            id: "alpha-100",
+            host: "alpha.example",
+            url: URL(string: "https://alpha.example/@charlie/100"),
+            favourited: false,
+            reblogged: false
+        )
+        let resolvedOnBeta = makeStatus(
+            id: "beta-999",
+            host: "alpha.example",
+            url: URL(string: "https://alpha.example/@charlie/100"),
+            favourited: false,
+            reblogged: false
+        )
+        let favouritedOnBeta = resolvedOnBeta.updating(favouritesCount: 1, favourited: true)
+
+        let betaClient = MockMastodonAPI()
+        var searchedQueries: [String] = []
+        var favouritedIDs: [String] = []
+        betaClient.searchHandler = { query, type, resolve, _, _ in
+            #expect(type == .statuses)
+            #expect(resolve == true)
+            searchedQueries.append(query)
+            return SearchResults(accounts: [], statuses: [resolvedOnBeta], hashtags: [])
+        }
+        betaClient.favouriteStatusHandler = { id in
+            favouritedIDs.append(id)
+            return favouritedOnBeta
+        }
+
+        var feedUpdates = 0
+        let cancellable = FeedCoordinator.shared.updates.sink { _ in
+            feedUpdates += 1
+        }
+        defer { cancellable.cancel() }
+
+        let service = CrossAccountPostInteractionService(
+            makeClient: { session in session.id == "sess-b" ? betaClient : nil },
+            notificationSnapshots: nil
+        )
+
+        let result = await service.toggle(
+            .favourite,
+            for: original,
+            targetSession: betaSession,
+            activeSession: alphaSession
+        )
+        guard case .success(let updated) = result else {
+            Issue.record("Expected cross-instance favourite to succeed")
+            return
+        }
+        #expect(searchedQueries == ["https://alpha.example/@charlie/100"])
+        #expect(favouritedIDs == ["beta-999"])
+        #expect(updated.localStatusID == "beta-999")
+        #expect(updated.favourited == true)
+        #expect(feedUpdates == 0)
+    }
+
+    @Test func sameInstanceAltAccountFetchesDirectlyAndRespectsPrivateBoostGuard() async {
+        let alphaSession = makeSession(id: "sess-a", userID: "1", username: "alice", host: "alpha.example")
+        let altSameHost = makeSession(id: "sess-a2", userID: "2", username: "alice_alt", host: "alpha.example")
+        let privateStatus = makeStatus(
+            id: "local-55",
+            host: "alpha.example",
+            visibility: "private",
+            favourited: false,
+            reblogged: false
+        )
+
+        let altClient = MockMastodonAPI()
+        var detailLookupIDs: [String] = []
+        var searchCount = 0
+        altClient.fetchStatusDetailHandler = { id in
+            detailLookupIDs.append(id)
+            return privateStatus
+        }
+        altClient.searchHandler = { _, _, _, _, _ in
+            searchCount += 1
+            return SearchResults(accounts: [], statuses: [], hashtags: [])
+        }
+
+        let service = CrossAccountPostInteractionService(
+            makeClient: { session in session.id == "sess-a2" ? altClient : nil },
+            notificationSnapshots: nil
+        )
+
+        let resolved = await service.resolveState(
+            for: privateStatus,
+            targetSession: altSameHost,
+            activeSession: alphaSession
+        )
+        guard case .success(let state) = resolved else {
+            Issue.record("Expected direct same-host detail fetch to succeed")
+            return
+        }
+        #expect(detailLookupIDs == ["local-55"])
+        #expect(searchCount == 0)
+        #expect(state.allowsReblogAction == false)
+
+        let boostResult = await service.toggle(
+            .boost,
+            for: privateStatus,
+            targetSession: altSameHost,
+            activeSession: alphaSession
+        )
+        #expect(boostResult == .failure(.cannotBoost))
+    }
+
+    @Test func sheetModelResolvesInParallelAndRetriesFailedLookupOnTap() async {
+        let alphaSession = makeSession(id: "sess-a", userID: "1", username: "alice", host: "alpha.example")
+        let betaSession = makeSession(id: "sess-b", userID: "2", username: "bob", host: "beta.example")
+        let original = makeStatus(
+            id: "alpha-77",
+            host: "alpha.example",
+            url: URL(string: "https://alpha.example/@charlie/77"),
+            favourited: false,
+            reblogged: false
+        )
+        let betaStatus = makeStatus(
+            id: "beta-77",
+            host: "alpha.example",
+            url: URL(string: "https://alpha.example/@charlie/77"),
+            favourited: false,
+            reblogged: false
+        )
+
+        let betaClient = MockMastodonAPI()
+        var searchAttempts = 0
+        betaClient.searchHandler = { _, _, _, _, _ in
+            searchAttempts += 1
+            if searchAttempts == 1 {
+                return SearchResults(accounts: [], statuses: [], hashtags: [])
+            }
+            return SearchResults(accounts: [], statuses: [betaStatus], hashtags: [])
+        }
+        betaClient.favouriteStatusHandler = { _ in
+            betaStatus.updating(favouritesCount: 1, favourited: true)
+        }
+
+        let service = CrossAccountPostInteractionService(
+            makeClient: { session in session.id == "sess-b" ? betaClient : nil },
+            notificationSnapshots: nil
+        )
+        let model = MultiAccountActionSheetModel(
+            request: MultiAccountActionRequest(status: original, action: .favourite),
+            sessions: [alphaSession, betaSession],
+            activeSessionID: "sess-a",
+            service: service
+        )
+
+        await model.resolveAllAccounts()
+        #expect(model.rowStates["sess-b"] == .unavailable(.unavailableOnServer))
+
+        // Tapping the failed row retries resolution and immediately performs favourite.
+        await model.tapAccount(betaSession)
+        guard case .ready(let updated) = model.rowStates["sess-b"] else {
+            Issue.record("Expected retry tap on beta row to resolve and favourite")
+            return
+        }
+        #expect(searchAttempts == 2)
+        #expect(updated.favourited == true)
+    }
+
+    // MARK: - Fixtures
+
+    private final class InMemoryKeyValueSyncBackend: KeyValueSyncBackend {
+        private var store: [String: Data] = [:]
+        func data(forKey key: String) -> Data? { store[key] }
+        func set(_ value: Data?, forKey key: String) { store[key] = value }
+        func synchronize() -> Bool { true }
+    }
+
+    private func makeSession(id: String, userID: String, username: String, host: String) -> StoredAccountSession {
+        let account = Account(
+            id: userID,
+            username: username,
+            acct: "\(username)@\(host)",
+            displayName: username.capitalized,
+            note: "",
+            avatar: "",
+            avatarStatic: "",
+            header: "",
+            headerStatic: "",
+            followersCount: 1,
+            followingCount: 1,
+            statusesCount: 1,
+            url: "https://\(host)/@\(username)"
+        )
+        return StoredAccountSession(
+            id: id,
+            account: account,
+            instanceURLString: "https://\(host)",
+            tokenStorageKey: "token-\(id)",
+            lastUsedAt: Date()
+        )
+    }
+
+    private func makeStatus(
+        id: String,
+        host: String,
+        url: URL? = nil,
+        visibility: String = "public",
+        favourited: Bool,
+        reblogged: Bool
+    ) -> Status {
+        let author = Account(
+            id: "900",
+            username: "charlie",
+            acct: "charlie",
+            displayName: "Charlie",
+            note: "",
+            avatar: "",
+            avatarStatic: "",
+            header: "",
+            headerStatic: "",
+            followersCount: 1,
+            followingCount: 1,
+            statusesCount: 1,
+            url: "https://\(host)/@charlie"
+        )
+        return Status(
+            id: id,
+            content: "<p>Hello world</p>",
+            createdAt: Date(),
+            account: author,
+            mediaAttachments: [],
+            favouritesCount: favourited ? 1 : 0,
+            reblogsCount: reblogged ? 1 : 0,
+            repliesCount: 0,
+            bookmarked: false,
+            favourited: favourited,
+            reblogged: reblogged,
+            visibility: visibility,
+            uri: url?.absoluteString ?? "https://\(host)/statuses/\(id)",
+            url: url ?? URL(string: "https://\(host)/@charlie/\(id)")
+        )
+    }
+}

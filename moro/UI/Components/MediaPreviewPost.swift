@@ -9,16 +9,24 @@ final class MediaPreviewPost: ObservableObject {
     let actions: PostActions
     let interactions: PostInteractionHandlers?
     let theme: MoroTheme
+    let settingsContext: SettingsContext
     let isFocused: Bool
     /// Navigation and reporting belong to the screen that opened this preview.
     var closeBeforeAction: ((@escaping () -> Void) -> Void)?
     private var subscription: AnyCancellable?
 
-    init?(status: Status, actions: PostActions, theme: MoroTheme, isFocused: Bool = false) {
+    init?(
+        status: Status,
+        actions: PostActions,
+        theme: MoroTheme,
+        settingsContext: SettingsContext = SettingsContext(),
+        isFocused: Bool = false
+    ) {
         guard actions.navigation != nil || actions.onTap != nil || actions.onReply != nil else { return nil }
         self.status = status.displayStatus
         self.actions = actions
         self.theme = theme
+        self.settingsContext = settingsContext
         interactions = actions.mediaHandlers?.forMediaPreview()
         self.isFocused = isFocused
         subscription = FeedCoordinator.shared.sessionUpdates().sink { [weak self] update in
@@ -49,6 +57,7 @@ struct MediaPreviewPostSheets: ViewModifier {
                     interactionService: handlers.interactionService, apiClient: handlers.apiClient,
                     composeAsSheet: true, onComposeDismiss: { video?.resumeAfterComposer() }))
                 .environmentObject(handlers.appState)
+                .environment(\.settingsContext, post.settingsContext)
                 .moroTheme(post.theme)
                 .onReceive(handlers.actionSurface.$composeContext) { context in
                     if context != nil { video?.pauseForComposer() }
@@ -121,6 +130,16 @@ struct MediaPreviewPostBar: View {
     @ObservedObject var post: MediaPreviewPost
     let shareMedia: () -> Void
     @Environment(\.moroTheme) private var theme
+    @Environment(\.settingsContext) private var settingsContext
+    @ObservedObject private var settings = AppSettings.shared
+
+    private var enablesMultiAccountLongPress: Bool {
+        let count = max(settingsContext.accountSessions.count, post.settingsContext.accountSessions.count)
+        return PostToolbarLongPressBehavior.resolved(
+            isEnabled: settings.postToolbarLongPressEnabled,
+            accountCount: count
+        ) == .accountPicker
+    }
 
     var body: some View {
         let status = post.status
@@ -135,7 +154,12 @@ struct MediaPreviewPostBar: View {
             if let boost = actions.onBoost {
                 button(.boost, "arrow.2.squarepath", title: status.reblogged ? MoroL10n.StatusAction.unboost : MoroL10n.StatusAction.boost,
                        active: status.reblogged, color: theme.colors.boostActive, count: status.reblogsCount,
-                       disabled: !status.allowsReblogAction) {
+                       disabled: !status.allowsReblogAction,
+                       onLongPress: enablesMultiAccountLongPress ? {
+                           if let handlers = post.interactions { handlers.handleLongPressBoost(status) }
+                           else { actions.onLongPressBoost?() }
+                       } : nil,
+                       longPressAccessibilityLabel: MultiAccountPostAction.boost.accessibilityActionTitle) {
                     if let handlers = post.interactions { handlers.handleBoost(status) }
                     else { boost() }
                 }
@@ -143,7 +167,12 @@ struct MediaPreviewPostBar: View {
             if let like = actions.onLike {
                 button(.like, "heart", selectedIcon: "heart.fill",
                        title: status.favourited ? MoroL10n.StatusAction.unfavourite : MoroL10n.StatusAction.favourite,
-                       active: status.favourited, color: theme.colors.error, count: status.favouritesCount) {
+                       active: status.favourited, color: theme.colors.error, count: status.favouritesCount,
+                       onLongPress: enablesMultiAccountLongPress ? {
+                           if let handlers = post.interactions { handlers.handleLongPressLike(status) }
+                           else { actions.onLongPressLike?() }
+                       } : nil,
+                       longPressAccessibilityLabel: MultiAccountPostAction.favourite.accessibilityActionTitle) {
                     if let handlers = post.interactions { handlers.handleLike(status) }
                     else { like() }
                 }
@@ -183,9 +212,12 @@ struct MediaPreviewPostBar: View {
 
     private func button(_ role: PostActionRole, _ icon: String, selectedIcon: String? = nil, title: String,
                         active: Bool = false, color: Color = .white, count: Int = 0, disabled: Bool = false,
+                        onLongPress: (() -> Void)? = nil, longPressAccessibilityLabel: String? = nil,
                         action: @escaping () -> Void) -> some View {
         AnimatedActionButton(role: role, activeIcon: selectedIcon ?? icon, inactiveIcon: icon, isActive: active,
                              activeColor: color, inactiveColor: .white, count: count, isDisabled: disabled,
-                             action: action, accessibilityLabel: title, iconSize: 18, minHitHeight: 44, fillsLane: true)
+                             action: action, onLongPress: onLongPress,
+                             longPressAccessibilityLabel: longPressAccessibilityLabel,
+                             accessibilityLabel: title, iconSize: 18, minHitHeight: 44, fillsLane: true)
     }
 }

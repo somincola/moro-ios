@@ -143,6 +143,7 @@ struct NotificationsView: View {
         }
         .background {
             Color.clear
+                .multiAccountActionSheet(actionSurface: actionSurface)
                 .sheet(item: $actionSurface.reportStatus) { status in
                     ReportView(
                         status: status,
@@ -375,7 +376,13 @@ private struct NotificationFeedView: View {
         return PostActions(
             menu: menu,
             onLike: { perform(.favourite, on: notification) },
+            onLongPressLike: {
+                presentMultiAccountAction(.favourite, on: notification, status: status)
+            },
             onBoost: { requestBoost(on: notification) },
+            onLongPressBoost: {
+                presentMultiAccountAction(.boost, on: notification, status: status)
+            },
             onQuote: QuoteButtonInfo.forStatus(status, currentUserID: currentUserID).isEnabled
                 ? {
                     guard isActive, feed.isCurrent else { return }
@@ -407,6 +414,38 @@ private struct NotificationFeedView: View {
                 }
             },
             isOwnPost: PostMoreMenuPolicy.isOwnPost(status, currentUserID: currentUserID)
+        )
+    }
+
+    private func presentMultiAccountAction(
+        _ action: MultiAccountPostAction,
+        on notification: NotificationDisplayItem,
+        status: Status
+    ) {
+        guard isActive, feed.isCurrent else { return }
+        let scope = selectedFilter.serverScope
+        let feed = self.feed
+        let notificationID = notification.id
+        actionSurface.presentMultiAccountAction(
+            MultiAccountActionRequest(
+                status: status.displayStatus,
+                action: action
+            ) { currentlyActed in
+                let notificationAction: NotificationPostAction = action == .favourite ? .favourite : .boost
+                let succeeded = await feed.perform(
+                    notificationAction,
+                    on: notification,
+                    scope: scope,
+                    confirmed: true
+                )
+                guard succeeded else { return nil }
+                if let updated = feed.model(for: scope).notifications
+                    .first(where: { $0.id == notificationID })?.interactiveStatus
+                {
+                    return action == .favourite ? updated.favourited : updated.reblogged
+                }
+                return !currentlyActed
+            }
         )
     }
 

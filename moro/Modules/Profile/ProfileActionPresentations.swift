@@ -33,6 +33,7 @@ private struct ProfileActionPresentationsModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .multiAccountActionSheet(actionSurface: actionSurface)
             .sheet(item: $actionSurface.boostDialogStatus) { status in
                 boostDialog(for: status)
             }

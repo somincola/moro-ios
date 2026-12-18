@@ -289,6 +289,7 @@ public enum MoroL10n {
         public static var appearanceDisplay: String { text("settings.row.appearanceDisplay") }
         public static var readingMedia: String { text("settings.row.readingMedia") }
         public static var postingInteractions: String { text("settings.row.postingInteractions") }
+        public static var interactionsCustomization: String { text("settings.row.interactionsCustomization") }
         public static var storageData: String { text("settings.row.storageData") }
         public static var profile: String { text("settings.row.profile") }
         public static var privacyVisibility: String { text("settings.row.privacyVisibility") }
@@ -457,6 +458,12 @@ public enum MoroL10n {
         public static func validationMediaLimitKeepFirst(_ limit: Int) -> String {
             format("compose.validation.mediaLimitKeepFirst", limit)
         }
+        public static func validationPollTooManyOptions(_ limit: Int) -> String {
+            format("compose.validation.pollTooManyOptions", Int64(limit))
+        }
+        public static func validationPollOptionTooLong(_ limit: Int) -> String {
+            format("compose.validation.pollOptionTooLong", Int64(limit))
+        }
         public static var validationPollNeedsMoreOptions: String {
             text("compose.validation.pollNeedsMoreOptions")
         }
@@ -507,6 +514,14 @@ public enum MoroL10n {
         public static var accountSwitchRemoteMediaMessage: String { text("compose.accountSwitch.remoteMediaMessage") }
         public static var accountSwitchRemoveAndSwitch: String { text("compose.accountSwitch.removeAndSwitch") }
         public static var accountSwitchRemovedAccountDraft: String { text("compose.accountSwitch.removedAccountDraft") }
+        public static func accountSwitchResolvingTarget(_ host: String) -> String {
+            format("compose.accountSwitch.resolvingTarget", host)
+        }
+        public static func accountSwitchTargetUnavailable(_ host: String) -> String {
+            format("compose.accountSwitch.targetUnavailable", host)
+        }
+        public static var accountSwitchQuoteDisallowed: String { text("compose.accountSwitch.quoteDisallowed") }
+        public static var accountSwitchSwitchBack: String { text("compose.accountSwitch.switchBack") }
 
         // Placeholder
         public static var placeholderNewPost: String { text("compose.placeholder.newPost") }
@@ -620,6 +635,33 @@ public enum MoroL10n {
         public static var toolbarDrafts: String { text("compose.toolbar.drafts") }
         public static var toolbarSchedule: String { text("compose.toolbar.schedule") }
         public static var toolbarLanguage: String { text("compose.toolbar.language") }
+    }
+
+    public enum InteractionsCustomization {
+        public static var gesturesActionsSection: String { text("interactions.section.gesturesActions") }
+        public static var navigationInterfaceSection: String { text("interactions.section.navigationInterface") }
+        public static var navigationFooter: String { text("interactions.navigation.footer") }
+        public static var systemNotificationsSection: String { text("interactions.section.systemNotifications") }
+        public static var toolbarLongPressTitle: String { text("interactions.toolbarLongPress.title") }
+        public static var toolbarLongPressFooter: String { text("interactions.toolbarLongPress.footer") }
+    }
+
+    public enum MultiAccountAction {
+        public static var titleFavourite: String { text("multiAccountAction.title.favourite") }
+        public static var titleBoost: String { text("multiAccountAction.title.boost") }
+        public static var currentBadge: String { text("multiAccountAction.badge.current") }
+        public static var accessibilityFavouriteWithAccount: String {
+            text("multiAccountAction.a11y.favouriteWithAccount")
+        }
+        public static var accessibilityBoostWithAccount: String {
+            text("multiAccountAction.a11y.boostWithAccount")
+        }
+        public static var stateFavourited: String { text("multiAccountAction.state.favourited") }
+        public static var stateBoosted: String { text("multiAccountAction.state.boosted") }
+        public static var errorCannotBoost: String { text("multiAccountAction.error.cannotBoost") }
+        public static var errorUnavailableOnServer: String { text("multiAccountAction.error.unavailableOnServer") }
+        public static var errorActionFailed: String { text("multiAccountAction.error.actionFailed") }
+        public static var errorCredentialsMissing: String { text("multiAccountAction.error.credentialsMissing") }
     }
 
     public enum ComposeDrafts {

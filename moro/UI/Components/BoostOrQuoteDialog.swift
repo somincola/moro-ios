@@ -131,10 +131,12 @@ struct QuoteButtonInfo {
         // 3. Whether user follows the author (for followers-only quotes)
         
         // For now, we'll assume quotes are enabled if the status is public/unlisted
-        let visibility = status.displayStatus.visibility
+        let target = status.displayStatus
+        let visibility = target.visibility
         let isPublicOrUnlisted = visibility == "public" || visibility == "unlisted"
-        
-        if isPublicOrUnlisted {
+        let isDeniedByApproval = target.quoteApproval?.isExplicitlyDenied == true
+
+        if isPublicOrUnlisted && !isDeniedByApproval {
             return QuoteButtonInfo(
                 title: MoroL10n.BoostDialog.quote,
                 subtitle: nil,

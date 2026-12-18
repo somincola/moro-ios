@@ -569,6 +569,7 @@ struct TimelineHomeView: View {
         // body root rather than inside the scroll view's modifier chain — that
         // nested attachment was racing with navigation transitions and made
         // sheet/alert bindings flicker when the user pushed/popped status detail.
+        .multiAccountActionSheet(actionSurface: actionSurface)
         .sheet(item: $actionSurface.boostDialogStatus) { status in
             let quoteInfo = QuoteButtonInfo.forStatus(
                 status,
@@ -669,6 +670,7 @@ struct TimelineHomeView: View {
 
     private var hasLocalModal: Bool {
         actionSurface.composeContext != nil || actionSurface.boostDialogStatus != nil
+            || actionSurface.multiAccountActionRequest != nil
             || actionSurface.reportStatus != nil || actionSurface.deleteRequest != nil
             || interactionService.activeAlert != nil
     }

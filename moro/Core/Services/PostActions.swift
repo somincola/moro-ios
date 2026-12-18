@@ -11,7 +11,9 @@ struct PostActions {
     var navigation: PostNavigationActionCenter.Handlers?
     var menu: PostMenuActionCenter.Handlers?
     var onLike: (() -> Void)?
+    var onLongPressLike: (() -> Void)? = nil
     var onBoost: (() -> Void)?
+    var onLongPressBoost: (() -> Void)? = nil
     /// Direct boost/unboost callback used by swipe gestures to bypass pre-boost confirmation dialogs.
     var onDirectBoost: (() -> Void)?
     var onQuote: (() -> Void)?

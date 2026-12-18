@@ -13,6 +13,7 @@ struct PostInteractionSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         withComposer(content)
+            .multiAccountActionSheet(actionSurface: actionSurface)
             .sheet(item: $actionSurface.boostDialogStatus) { status in
                 let quoteInfo = QuoteButtonInfo.forStatus(
                     status,
@@ -118,6 +119,32 @@ struct PostInteractionSheets: ViewModifier {
             FeedCoordinator.shared.publishUpdate(.post(status))
         }
         .environmentObject(appState)
+    }
+}
+
+extension View {
+    func multiAccountActionSheet(
+        actionSurface: PostActionSurfaceCenter,
+        service: CrossAccountPostInteractionService = .shared
+    ) -> some View {
+        modifier(MultiAccountActionSheetHost(actionSurface: actionSurface, service: service))
+    }
+}
+
+private struct MultiAccountActionSheetHost: ViewModifier {
+    @ObservedObject var actionSurface: PostActionSurfaceCenter
+    let service: CrossAccountPostInteractionService
+    @Environment(\.settingsContext) private var settingsContext
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $actionSurface.multiAccountActionRequest) { request in
+            MultiAccountActionSheet(
+                request: request,
+                sessions: settingsContext.accountSessions,
+                activeSessionID: settingsContext.activeSessionID,
+                service: service
+            )
+        }
     }
 }
 

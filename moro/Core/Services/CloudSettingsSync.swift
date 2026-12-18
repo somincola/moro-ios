@@ -71,6 +71,7 @@ struct SyncedPreferencesSnapshot: Codable, Equatable {
     var syncReadingPositionWithServer: Bool
     var postSwipeLeftActionRawValue: String?
     var postSwipeRightActionRawValue: String?
+    var postToolbarLongPressEnabled: Bool? = nil
 
     // Confirm-before-action
     var askBeforePostingWithoutAltText: Bool
@@ -249,6 +250,7 @@ final class CloudSettingsSync: ObservableObject {
             syncReadingPositionWithServer: settings.syncReadingPositionWithServer,
             postSwipeLeftActionRawValue: settings.postSwipeLeftAction.rawValue,
             postSwipeRightActionRawValue: settings.postSwipeRightAction.rawValue,
+            postToolbarLongPressEnabled: settings.postToolbarLongPressEnabled,
             askBeforePostingWithoutAltText: settings.askBeforePostingWithoutAltText,
             askBeforeUnfollowingAUser: settings.askBeforeUnfollowingAUser,
             askBeforeMutingAUser: settings.askBeforeMutingAUser,
@@ -304,6 +306,9 @@ final class CloudSettingsSync: ObservableObject {
             let rightAction = PostSwipeAction(rawValue: rightRaw)
         {
             settings.postSwipeRightAction = rightAction
+        }
+        if let longPressEnabled = remote.postToolbarLongPressEnabled {
+            settings.postToolbarLongPressEnabled = longPressEnabled
         }
 
         settings.askBeforePostingWithoutAltText = remote.askBeforePostingWithoutAltText

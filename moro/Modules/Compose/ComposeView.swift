@@ -383,6 +383,19 @@ struct ComposeView: View {
                         }
                     )
                 )
+                .onChange(of: viewModel.replyPrefixRewriteRevision) { _, _ in
+                    let delta = viewModel.lastReplyPrefixRewriteDelta
+                    guard delta != 0 else { return }
+                    let utf16Count = (viewModel.content as NSString).length
+                    let adjustedLocation = min(max(textSelection.location + delta, 0), utf16Count)
+                    let adjustedLength = min(textSelection.length, max(utf16Count - adjustedLocation, 0))
+                    let nextSelection = NSRange(location: adjustedLocation, length: adjustedLength)
+                    textSelection = nextSelection
+                    textSelectionCommand = ComposeTextSelectionCommand(
+                        range: nextSelection,
+                        scrollsToSelection: false
+                    )
+                }
         }
     }
 
@@ -391,13 +404,24 @@ struct ComposeView: View {
         VStack(spacing: 0) {
             if isExpandedEditor && viewModel.isEditingSourceReady {
                 VStack(spacing: theme.spacing.s) {
-                    if viewModel.isContentWarningActive { contentWarningSection }
-                    if !viewModel.mediaAttachments.isEmpty {
-                        Label(MoroL10n.Compose.chipMediaCount(viewModel.mediaAttachments.count), systemImage: "paperclip")
-                            .font(theme.typography.caption)
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("compose.expanded.mediaCount")
+                    if viewModel.hasAccountSwitcherControl || !viewModel.mediaAttachments.isEmpty {
+                        HStack(spacing: theme.spacing.s) {
+                            if viewModel.hasAccountSwitcherControl {
+                                expandedAccountSwitchButton
+                            }
+                            Spacer(minLength: 0)
+                            if !viewModel.mediaAttachments.isEmpty {
+                                Label(
+                                    MoroL10n.Compose.chipMediaCount(viewModel.mediaAttachments.count),
+                                    systemImage: "paperclip"
+                                )
+                                .font(theme.typography.caption)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("compose.expanded.mediaCount")
+                            }
+                        }
                     }
+                    if viewModel.isContentWarningActive { contentWarningSection }
                     textInputSection
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -635,12 +659,18 @@ struct ComposeView: View {
         let switchTitle = viewModel.selectedPostingAccount?.displayTitle
             ?? currentPostingAccount?.displayNameFormatted
             ?? ""
+        let fullHandle = viewModel.selectedPostingAccount?.fullHandle
+            ?? currentPostingAccount.map { "@\($0.acct)" }
+            ?? ""
         return ComposeIdentityHeaderView(
             avatarURL: avatar.url,
             avatarStaticURL: avatar.staticURL,
             avatarInitials: avatar.initials,
             avatarSeed: avatar.seed,
             avatarSize: usesCompactReplyComposerLayout ? 36 : 40,
+            accountDisplayTitle: switchTitle,
+            accountFullHandle: fullHandle,
+            isUsingAlternatePostingAccount: viewModel.isUsingAlternatePostingAccount,
             hasAccountSwitcherControl: viewModel.hasAccountSwitcherControl,
             canSwitchPostingAccount: viewModel.canSwitchPostingAccount,
             switchAccountAccessibilityLabel: MoroL10n.Compose.switchAccountAccessibility(switchTitle),
@@ -752,6 +782,47 @@ struct ComposeView: View {
         viewModel.startPaste(providers: providers, completion: showMediaImportFeedback)
     }
 
+    private var expandedAccountSwitchButton: some View {
+        let avatar = currentUserAvatar
+        let switchTitle = viewModel.selectedPostingAccount?.displayTitle
+            ?? currentPostingAccount?.displayNameFormatted
+            ?? ""
+        let handle = viewModel.selectedPostingAccount?.fullHandle
+            ?? currentPostingAccount.map { "@\($0.acct)" }
+            ?? ""
+        return Button {
+            inputMode = .idle
+            destination = .accountPicker
+        } label: {
+            HStack(spacing: 6) {
+                MoroAvatar(
+                    imageURL: avatar.url,
+                    staticImageURL: avatar.staticURL,
+                    initials: avatar.initials,
+                    seed: avatar.seed,
+                    size: 24
+                )
+                Text(handle)
+                    .font(theme.typography.caption.weight(.medium))
+                    .foregroundStyle(theme.colors.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.down")
+                    .moroScaledFont(size: 10, weight: .semibold)
+                    .foregroundStyle(theme.colors.textSecondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(minHeight: 36)
+            .background(theme.colors.surfaceSubtle, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!viewModel.canSwitchPostingAccount)
+        .accessibilityLabel(Text(MoroL10n.Compose.switchAccountAccessibility(switchTitle)))
+        .accessibilityIdentifier("compose.accountAvatarButton")
+    }
+
     // MARK: - Media Attachments Section
     
     @ViewBuilder
@@ -818,6 +889,7 @@ struct ComposeView: View {
             usesCompactReplyComposerLayout: usesCompactReplyComposerLayout,
             validationReason: nonMediaPublishDisabledReason,
             isMediaLimitExceeded: viewModel.publishBlocker == .mediaLimitExceeded,
+            remoteTargetResolutionState: viewModel.remoteTargetResolutionState,
             maxMediaAttachments: viewModel.maxMediaAttachments,
             isMediaDisabled: viewModel.isPollActive || !viewModel.canAddMedia,
             showsEmojiPicker: inputMode.showsEmojiPicker,
@@ -839,6 +911,10 @@ struct ComposeView: View {
             characterCount: viewModel.characterCount,
             maxCharacters: viewModel.maxCharacters,
             onTrimMediaToLimit: { viewModel.trimMediaToInstanceLimit() },
+            onRetryRemoteTarget: { viewModel.retryRemoteTargetResolution() },
+            onSwitchBackToGlobalAccount: {
+                Task { await viewModel.switchBackToGlobalAccount() }
+            },
             onOpenPhotoLibrary: { destination = .photoLibrary },
             onOpenCamera: {
                 // iPad and the Simulator can be camera-less; presenting
@@ -1552,6 +1628,9 @@ struct ComposeView: View {
                 if viewModel.isUsingAlternatePostingAccount,
                    let handle = viewModel.selectedPostingAccount?.shortHandle {
                     AppFeedbackCenter.shared.showSuccess(MoroL10n.Compose.successPostedAs(handle))
+                    if viewModel.isAlternateAccountOnSameInstanceAsGlobal && viewModel.isReplyOrQuoteTargetActive {
+                        onPublish?(status)
+                    }
                 } else {
                     AppFeedbackCenter.shared.showSuccess(MoroL10n.Compose.successPosted)
                     onPublish?(status)
@@ -2742,6 +2821,7 @@ private struct ComposeBottomSectionView: View {
     let usesCompactReplyComposerLayout: Bool
     let validationReason: String?
     let isMediaLimitExceeded: Bool
+    let remoteTargetResolutionState: ComposeViewModel.RemoteTargetResolutionState
     let maxMediaAttachments: Int
     let isMediaDisabled: Bool
     let showsEmojiPicker: Bool
@@ -2763,6 +2843,8 @@ private struct ComposeBottomSectionView: View {
     let characterCount: Int
     let maxCharacters: Int
     let onTrimMediaToLimit: () -> Void
+    let onRetryRemoteTarget: () -> Void
+    let onSwitchBackToGlobalAccount: () -> Void
     let onOpenPhotoLibrary: () -> Void
     let onOpenCamera: () -> Void
     let onOpenFileImporter: () -> Void
@@ -2781,8 +2863,11 @@ private struct ComposeBottomSectionView: View {
                 ComposeValidationBannerView(
                     reason: reason,
                     isMediaLimitExceeded: isMediaLimitExceeded,
+                    remoteTargetResolutionState: remoteTargetResolutionState,
                     maxMediaAttachments: maxMediaAttachments,
-                    onTrimMediaToLimit: onTrimMediaToLimit
+                    onTrimMediaToLimit: onTrimMediaToLimit,
+                    onRetryRemoteTarget: onRetryRemoteTarget,
+                    onSwitchBackToGlobalAccount: onSwitchBackToGlobalAccount
                 )
             }
             composeToolbar
@@ -3080,14 +3165,36 @@ private struct ComposeValidationBannerView: View {
 
     let reason: String
     let isMediaLimitExceeded: Bool
+    let remoteTargetResolutionState: ComposeViewModel.RemoteTargetResolutionState
     let maxMediaAttachments: Int
     let onTrimMediaToLimit: () -> Void
+    let onRetryRemoteTarget: () -> Void
+    let onSwitchBackToGlobalAccount: () -> Void
+
+    private var isResolvingRemoteTarget: Bool {
+        if case .resolving = remoteTargetResolutionState { return true }
+        return false
+    }
+
+    private var isRemoteTargetFailed: Bool {
+        if case .failed = remoteTargetResolutionState { return true }
+        return false
+    }
+
+    private var isRemoteQuoteDisallowed: Bool {
+        remoteTargetResolutionState == .quoteDisallowed
+    }
 
     var body: some View {
         HStack(spacing: theme.spacing.s) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .moroScaledFont(size: 12, weight: .semibold)
-                .foregroundStyle(theme.colors.warning)
+            if isResolvingRemoteTarget {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .moroScaledFont(size: 12, weight: .semibold)
+                    .foregroundStyle(theme.colors.warning)
+            }
 
             Text(reason)
                 .font(theme.typography.caption)
@@ -3098,23 +3205,30 @@ private struct ComposeValidationBannerView: View {
             Spacer(minLength: 4)
 
             if isMediaLimitExceeded {
-                Button(action: onTrimMediaToLimit) {
-                    Text(MoroL10n.Compose.validationMediaLimitKeepFirst(maxMediaAttachments))
-                        .font(theme.typography.caption.weight(.semibold))
-                        .foregroundStyle(theme.colors.textPrimary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(theme.colors.background)
-                        )
-                        .overlay(
-                            Capsule(style: .continuous)
-                                .stroke(theme.colors.borderSubtle, lineWidth: 1)
-                        )
+                bannerActionButton(
+                    title: MoroL10n.Compose.validationMediaLimitKeepFirst(maxMediaAttachments),
+                    identifier: "compose.mediaLimitTrimButton",
+                    action: onTrimMediaToLimit
+                )
+            } else if isRemoteTargetFailed {
+                HStack(spacing: 6) {
+                    bannerActionButton(
+                        title: MoroL10n.Compose.retry,
+                        identifier: "compose.remoteTargetRetryButton",
+                        action: onRetryRemoteTarget
+                    )
+                    bannerActionButton(
+                        title: MoroL10n.Compose.accountSwitchSwitchBack,
+                        identifier: "compose.remoteTargetSwitchBackButton",
+                        action: onSwitchBackToGlobalAccount
+                    )
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("compose.mediaLimitTrimButton")
+            } else if isRemoteQuoteDisallowed {
+                bannerActionButton(
+                    title: MoroL10n.Compose.accountSwitchSwitchBack,
+                    identifier: "compose.remoteTargetSwitchBackButton",
+                    action: onSwitchBackToGlobalAccount
+                )
             }
         }
         .padding(.horizontal, 12)
@@ -3123,7 +3237,12 @@ private struct ComposeValidationBannerView: View {
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(theme.colors.warning.opacity(0.25), lineWidth: 1)
+                .stroke(
+                    isResolvingRemoteTarget
+                        ? theme.colors.borderSubtle
+                        : theme.colors.warning.opacity(0.25),
+                    lineWidth: 1
+                )
         )
         .padding(.horizontal, theme.spacing.m)
         .padding(.bottom, theme.spacing.s)
@@ -3133,16 +3252,40 @@ private struct ComposeValidationBannerView: View {
                 : "compose.validationBanner"
         )
     }
+
+    private func bannerActionButton(title: String, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(theme.typography.caption.weight(.semibold))
+                .foregroundStyle(theme.colors.textPrimary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(theme.colors.background)
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .stroke(theme.colors.borderSubtle, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+    }
 }
 
 private struct ComposeIdentityHeaderView: View {
     @Environment(\.moroTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let avatarURL: URL?
     let avatarStaticURL: URL?
     let avatarInitials: String
     let avatarSeed: String?
     let avatarSize: CGFloat
+    let accountDisplayTitle: String
+    let accountFullHandle: String
+    let isUsingAlternatePostingAccount: Bool
     let hasAccountSwitcherControl: Bool
     let canSwitchPostingAccount: Bool
     let switchAccountAccessibilityLabel: String
@@ -3158,8 +3301,16 @@ private struct ComposeIdentityHeaderView: View {
     let onSelectQuotePolicy: (ComposeViewModel.QuotePolicy) -> Void
 
     var body: some View {
-        HStack(spacing: theme.spacing.s) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: theme.spacing.s))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: theme.spacing.s))
+
+        layout {
             avatarControl
+
+            if hasAccountSwitcherControl && !dynamicTypeSize.isAccessibilitySize {
+                Spacer(minLength: 4)
+            }
 
             if supportsAudienceConfiguration {
                 Menu {
@@ -3168,12 +3319,15 @@ private struct ComposeIdentityHeaderView: View {
                     audienceHeaderControl
                 }
                 .menuStyle(.borderlessButton)
+                .fixedSize(horizontal: true, vertical: false)
                 .accessibilityIdentifier("compose.audienceMenu")
             }
 
-            Spacer(minLength: 0)
+            if !hasAccountSwitcherControl && !dynamicTypeSize.isAccessibilitySize {
+                Spacer(minLength: 0)
+            }
         }
-        .frame(minHeight: MoroUtilityButtonMetrics.hitTargetSize)
+        .frame(maxWidth: .infinity, minHeight: MoroUtilityButtonMetrics.hitTargetSize, alignment: .leading)
     }
 
     @ViewBuilder
@@ -3188,17 +3342,46 @@ private struct ComposeIdentityHeaderView: View {
 
         if hasAccountSwitcherControl {
             Button(action: onTapAccountAvatar) {
-                avatarView
-                    .frame(
-                        minWidth: MoroUtilityButtonMetrics.hitTargetSize,
-                        minHeight: MoroUtilityButtonMetrics.hitTargetSize,
-                        alignment: .leading
-                    )
-                    .contentShape(Circle())
+                HStack(spacing: theme.spacing.s) {
+                    avatarView
+                        .overlay {
+                            if isUsingAlternatePostingAccount {
+                                Circle()
+                                    .strokeBorder(theme.colors.themeTint, lineWidth: 1.5)
+                            }
+                        }
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 4) {
+                            Text(accountDisplayTitle)
+                                .font(theme.typography.caption.weight(.semibold))
+                                .foregroundStyle(theme.colors.textPrimary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+
+                            Image(systemName: "chevron.down")
+                                .moroScaledFont(size: 10, weight: .semibold)
+                                .foregroundStyle(theme.colors.textSecondary)
+                                .accessibilityHidden(true)
+                        }
+
+                        if !accountFullHandle.isEmpty {
+                            Text(accountFullHandle)
+                                .font(.caption2)
+                                .foregroundStyle(theme.colors.textSecondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    .layoutPriority(-1)
+                }
+                .frame(minHeight: MoroUtilityButtonMetrics.hitTargetSize, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(!canSwitchPostingAccount)
             .accessibilityLabel(Text(switchAccountAccessibilityLabel))
+            .accessibilityValue(Text(accountFullHandle))
             .accessibilityIdentifier("compose.accountAvatarButton")
         } else {
             avatarView

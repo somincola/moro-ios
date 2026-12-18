@@ -501,6 +501,37 @@ struct RemoteInstanceTimelineView: View {
                     FeedCoordinator.shared.publishUpdate(.post(updated), interaction: .init(updated.displayStatus, action: .favourite))
                 }
             },
+            onLongPressLike: {
+                actionSurface.presentMultiAccountAction(
+                    MultiAccountActionRequest(
+                        status: status.displayStatus,
+                        action: .favourite,
+                        sourceHost: domain
+                    ) { _ in
+                        do {
+                            guard let resolved = try await RemoteStatusResolver.resolveStatus(status, using: apiClient) else {
+                                return nil
+                            }
+                            let session = FeedCoordinator.shared.currentSession
+                            let updated: Status
+                            if resolved.favourited {
+                                updated = try await apiClient.unfavouriteStatus(id: resolved.id)
+                            } else {
+                                updated = try await apiClient.favouriteStatus(id: resolved.id)
+                            }
+                            guard session == FeedCoordinator.shared.currentSession,
+                                  updated.displayStatus.id == resolved.id else {
+                                return updated.displayStatus.favourited
+                            }
+                            viewModel.applyUpdatedStatus(updated, forRemoteStatusID: remoteID)
+                            FeedCoordinator.shared.publishUpdate(.post(updated), interaction: .init(updated.displayStatus, action: .favourite))
+                            return updated.displayStatus.favourited
+                        } catch {
+                            return nil
+                        }
+                    }
+                )
+            },
             onBoost: {
                 performResolvedAction(for: status, showsBlockingOverlay: false) { resolved in
                     let session = FeedCoordinator.shared.currentSession
@@ -515,6 +546,37 @@ struct RemoteInstanceTimelineView: View {
                     viewModel.applyUpdatedStatus(updated, forRemoteStatusID: remoteID)
                     FeedCoordinator.shared.publishUpdate(.post(updated), interaction: .init(updated.displayStatus, action: .boost))
                 }
+            },
+            onLongPressBoost: {
+                actionSurface.presentMultiAccountAction(
+                    MultiAccountActionRequest(
+                        status: status.displayStatus,
+                        action: .boost,
+                        sourceHost: domain
+                    ) { _ in
+                        do {
+                            guard let resolved = try await RemoteStatusResolver.resolveStatus(status, using: apiClient) else {
+                                return nil
+                            }
+                            let session = FeedCoordinator.shared.currentSession
+                            let updated: Status
+                            if resolved.reblogged {
+                                updated = try await apiClient.unreblogStatus(id: resolved.id)
+                            } else {
+                                updated = try await apiClient.reblogStatus(id: resolved.id)
+                            }
+                            guard session == FeedCoordinator.shared.currentSession,
+                                  updated.displayStatus.id == resolved.id else {
+                                return updated.displayStatus.reblogged
+                            }
+                            viewModel.applyUpdatedStatus(updated, forRemoteStatusID: remoteID)
+                            FeedCoordinator.shared.publishUpdate(.post(updated), interaction: .init(updated.displayStatus, action: .boost))
+                            return updated.displayStatus.reblogged
+                        } catch {
+                            return nil
+                        }
+                    }
+                )
             },
             onQuote: {
                 performResolvedAction(for: status, showsBlockingOverlay: true) { resolved in

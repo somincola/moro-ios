@@ -17,6 +17,8 @@ struct AnimatedActionButton: View {
     let count: Int
     let isDisabled: Bool
     let action: () -> Void
+    var onLongPress: (() -> Void)? = nil
+    var longPressAccessibilityLabel: String? = nil
     var accessibilityLabel: String = ""
     var iconSize: CGFloat = 21
     /// Minimum hit-target height. The toolbar passes its bar height so the tappable
@@ -29,6 +31,8 @@ struct AnimatedActionButton: View {
 
     @State private var playback: PostActionEffectPlayback?
     @State private var symbolTrigger = 0
+    @State private var suppressNextTap = false
+    @State private var suppressResetTask: Task<Void, Never>?
 
     private var compactCountText: String? {
         guard count > 0 else { return nil }
@@ -77,11 +81,23 @@ struct AnimatedActionButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PostActionPressStyle(reduceMotion: reduceMotion))
+        .modifier(
+            PostActionLongPressModifier(
+                isEnabled: !isDisabled && onLongPress != nil,
+                accessibilityLabel: longPressAccessibilityLabel,
+                onTrigger: handleLongPress
+            )
+        )
         .disabled(isDisabled)
         .opacity(isDisabled ? 0.72 : 1)
         .accessibilityLabel(Text(accessibilityLabel))
         .accessibilityValue(count > 0 ? Text("\(count)") : Text(""))
         .accessibilityAddTraits(isActive ? [.isSelected] : [])
+        .onDisappear {
+            suppressResetTask?.cancel()
+            suppressResetTask = nil
+            suppressNextTap = false
+        }
         .task(id: playback?.id) {
             guard let currentPlayback = playback else { return }
             do {
@@ -152,12 +168,59 @@ struct AnimatedActionButton: View {
     }
 
     private func handleTap() {
+        if suppressNextTap {
+            suppressNextTap = false
+            suppressResetTask?.cancel()
+            suppressResetTask = nil
+            return
+        }
         guard !isDisabled else { return }
 
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         triggerEffect(isActivating: !isActive)
 
         action()
+    }
+
+    private func handleLongPress() {
+        guard !isDisabled, let onLongPress else { return }
+        suppressNextTap = true
+        suppressResetTask?.cancel()
+        suppressResetTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 650_000_000)
+            guard !Task.isCancelled else { return }
+            suppressNextTap = false
+            suppressResetTask = nil
+        }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        onLongPress()
+    }
+}
+
+private struct PostActionLongPressModifier: ViewModifier {
+    let isEnabled: Bool
+    let accessibilityLabel: String?
+    let onTrigger: () -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isEnabled {
+            let withGesture = content.simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.35, maximumDistance: 12)
+                    .onEnded { _ in
+                        onTrigger()
+                    }
+            )
+            if let accessibilityLabel, !accessibilityLabel.isEmpty {
+                withGesture.accessibilityAction(named: Text(accessibilityLabel)) {
+                    onTrigger()
+                }
+            } else {
+                withGesture
+            }
+        } else {
+            content
+        }
     }
 }
 

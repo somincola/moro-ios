@@ -41,6 +41,7 @@ enum MediaPreviewPresenter {
             // A UIKit-presented host does not inherit the post's SwiftUI environment.
             .moroTheme(theme)
             .environment(\.dynamicTypeSize, dynamicTypeSize)
+            .environment(\.settingsContext, post?.settingsContext ?? SettingsContext())
         )
         controller.modalPresentationStyle = .fullScreen
         controller.modalPresentationCapturesStatusBarAppearance = true

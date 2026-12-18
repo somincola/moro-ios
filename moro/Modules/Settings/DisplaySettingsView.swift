@@ -6,7 +6,6 @@ struct DisplaySettingsView: View {
     @Environment(\.moroTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.settingsContext) private var settingsContext
     @State private var fontSizeStep: Double
 
     init() {
@@ -45,12 +44,9 @@ struct DisplaySettingsView: View {
             }
 
             Section {
-                if let coordinator = settingsContext.tabCoordinator {
-                    navigationCustomizationLink(coordinator)
-                }
                 appIconLink
             } footer: {
-                Text(settingsContext.tabCoordinator == nil ? MoroL10n.Display.footer : MoroL10n.Display.footerWithNavigation)
+                Text(MoroL10n.Display.footer)
             }
         }
         .moroSettingsListChrome()
@@ -62,34 +58,6 @@ struct DisplaySettingsView: View {
         }
         .onChange(of: settings.postFontSize) { _, size in
             fontSizeStep = Double(size.stepIndex)
-        }
-    }
-
-    @ViewBuilder
-    private func navigationCustomizationLink(_ coordinator: RootTabCoordinator) -> some View {
-        let label = Text(MoroL10n.NavigationCustomization.title)
-            .foregroundStyle(theme.colors.textPrimary)
-        if settingsContext.isSettingsTab {
-            Button(action: coordinator.presentNavigationCustomization) {
-                HStack {
-                    label
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(theme.colors.textTertiary)
-                        .accessibilityHidden(true)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("settings.navigationCustomization")
-        } else {
-            NavigationLink {
-                NavigationCustomizationView(coordinator: coordinator, accountHandle: settingsContext.activeAccountHandle)
-            } label: {
-                label
-            }
-            .accessibilityIdentifier("settings.navigationCustomization")
         }
     }
 

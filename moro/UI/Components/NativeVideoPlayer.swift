@@ -26,7 +26,10 @@ enum NativeVideoPlayer {
         let controller = MediaPreviewHostingController(rootView: AnyView(EmptyView()), backgroundColor: .clear)
         session.host = controller
         session.post?.closeBeforeAction = { [weak controller] action in controller?.close(completion: action) }
-        controller.rootView = AnyView(VideoFullscreenView(session: session))
+        controller.rootView = AnyView(
+            VideoFullscreenView(session: session)
+                .environment(\.settingsContext, session.post?.settingsContext ?? SettingsContext())
+        )
         controller.onClosed = { [weak session, weak controller] in
             if session?.host === controller { session?.leftFullscreen() }
         }

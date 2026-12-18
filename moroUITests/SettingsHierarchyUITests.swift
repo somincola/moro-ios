@@ -350,6 +350,25 @@ final class SettingsHierarchyUITests: XCTestCase {
         XCTAssertFalse(left.exists)
     }
 
+    func testInteractionsCustomizationMenuHousesLongPressToggleAndGestures() {
+        let app = launch(chinese: true)
+        defer { app.terminate() }
+        tap("settings.interactions", in: app)
+        XCTAssertTrue(app.navigationBars["交互与自定义"].waitForExistence(timeout: 5))
+
+        let longPressSwitch = app.switches["settings.interactions.toolbarLongPress"]
+        XCTAssertTrue(longPressSwitch.waitForExistence(timeout: 5))
+        XCTAssertEqual(longPressSwitch.value as? String, "1")
+        XCTAssertTrue(app.buttons["settings.reading.postSwipeGestures"].exists)
+        XCTAssertTrue(app.buttons["notificationSettings.swipes"].exists)
+        attach(app, "settings-interactions-customization-zh")
+
+        longPressSwitch.tap()
+        XCTAssertEqual(longPressSwitch.value as? String, "0")
+        longPressSwitch.tap()
+        XCTAssertEqual(longPressSwitch.value as? String, "1")
+    }
+
     func testProfileDisplayAndNotificationScopesAreSeparate() {
         let app = launch()
         defer { app.terminate() }

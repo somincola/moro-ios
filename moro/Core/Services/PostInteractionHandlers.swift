@@ -29,6 +29,10 @@ struct PostInteractionHandlers {
         _ = interactionService.beginToggleFavourite(status)
     }
 
+    func handleLongPressLike(_ status: Status, sourceHost: String? = nil) {
+        presentMultiAccountAction(.favourite, for: status, sourceHost: sourceHost)
+    }
+
     func handleBoost(_ status: Status) {
         actionSurface.presentBoostOrToggle(
             for: status,
@@ -36,6 +40,45 @@ struct PostInteractionHandlers {
         ) {
             _ = interactionService.beginToggleBoost(status)
         }
+    }
+
+    func handleLongPressBoost(_ status: Status, sourceHost: String? = nil) {
+        presentMultiAccountAction(.boost, for: status, sourceHost: sourceHost)
+    }
+
+    private func presentMultiAccountAction(
+        _ action: MultiAccountPostAction,
+        for status: Status,
+        sourceHost: String?
+    ) {
+        let canonical = status.displayStatus
+        let interactionService = self.interactionService
+        actionSurface.presentMultiAccountAction(
+            MultiAccountActionRequest(
+                status: canonical,
+                action: action,
+                sourceHost: sourceHost
+            ) { currentlyActed in
+                let effectiveStatus: Status
+                let notificationAction: NotificationPostAction
+                switch action {
+                case .favourite:
+                    effectiveStatus = canonical.updating(favourited: currentlyActed)
+                    notificationAction = .favourite
+                case .boost:
+                    effectiveStatus = canonical.updating(reblogged: currentlyActed)
+                    notificationAction = .boost
+                }
+                guard let confirmed = await interactionService.confirmedToggle(
+                    notificationAction,
+                    on: effectiveStatus
+                ) else {
+                    return nil
+                }
+                let updated = confirmed.displayStatus
+                return action == .favourite ? updated.favourited : updated.reblogged
+            }
+        )
     }
 
     func handleDirectBoost(_ status: Status) {
@@ -131,7 +174,9 @@ struct PostInteractionHandlers {
             navigation: navHandlers,
             menu: menuHandlers,
             onLike: { handleLike(status) },
+            onLongPressLike: { handleLongPressLike(status) },
             onBoost: { handleBoost(status) },
+            onLongPressBoost: { handleLongPressBoost(status) },
             onDirectBoost: { handleDirectBoost(status) },
             onQuote: QuoteButtonInfo.forStatus(status, currentUserID: currentUserID).isEnabled
                 ? { actionSurface.startQuote(from: status) } : nil,

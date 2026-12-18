@@ -81,6 +81,7 @@ final class AppSettings: ObservableObject {
         static let notificationSwipes = "notificationSwipes"
         static let postSwipeLeftAction = "postSwipeLeftAction"
         static let postSwipeRightAction = "postSwipeRightAction"
+        static let postToolbarLongPressEnabled = "postToolbarLongPressEnabled"
 
         // Emoji Management
         static let customEmojiGroupOrderByDomain = "customEmojiGroupOrderByDomain"
@@ -759,6 +760,14 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    /// Enables long-pressing Favourite or Boost in the post action bar to pick which
+    /// signed-in account executes the interaction.
+    @Published var postToolbarLongPressEnabled: Bool {
+        didSet {
+            userDefaults.set(postToolbarLongPressEnabled, forKey: Keys.postToolbarLongPressEnabled)
+        }
+    }
+
     /// Compact summary shown in Reading & Media settings for the swipe gesture link.
     var postSwipeSummary: String {
         switch (postSwipeRightAction, postSwipeLeftAction) {
@@ -1105,6 +1114,9 @@ final class AppSettings: ObservableObject {
         } else {
             self.postSwipeRightAction = Self.defaultPostSwipeRightAction
         }
+
+        self.postToolbarLongPressEnabled =
+            userDefaults.object(forKey: Keys.postToolbarLongPressEnabled) as? Bool ?? true
 
         // Pinned Timelines (default: none)
         if let pinnedData = userDefaults.data(forKey: Keys.pinnedTimelineListsByAccount),

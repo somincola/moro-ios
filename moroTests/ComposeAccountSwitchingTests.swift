@@ -6,7 +6,7 @@ import UIKit
 
 @MainActor
 struct ComposeAccountSwitchingTests {
-    @Test func switchingIsOnlyAllowedForNewPostWithMultipleAccounts() throws {
+    @Test func switchingIsAllowedForNewPostReplyAndQuoteButNotEdit() throws {
         let accountA = makeAccount(id: "1", username: "alpha", host: "alpha.example")
         let accountB = makeAccount(id: "2", username: "beta", host: "beta.example")
         let switching = makeSwitching(accounts: [
@@ -27,9 +27,299 @@ struct ComposeAccountSwitchingTests {
         let reply = ComposeViewModel(context: .reply(to: status), apiClient: MockMastodonAPI(), currentUserID: "1", accountSwitching: switching)
         let quote = ComposeViewModel(context: .quote(original: status), apiClient: MockMastodonAPI(), currentUserID: "1", accountSwitching: switching)
         let edit = ComposeViewModel(context: .edit(status: status), apiClient: MockMastodonAPI(), currentUserID: "1", accountSwitching: switching)
-        #expect(!reply.canSwitchPostingAccount)
-        #expect(!quote.canSwitchPostingAccount)
+        #expect(reply.canSwitchPostingAccount)
+        #expect(quote.canSwitchPostingAccount)
         #expect(!edit.canSwitchPostingAccount)
+    }
+
+    @Test func replyCrossInstanceSwitchResolvesTargetRewritesMentionsAndPreservesBody() async throws {
+        let accountA = makeAccount(id: "1", username: "alice", host: "alpha.example")
+        let accountB = makeAccount(id: "2", username: "bob", host: "beta.example")
+        let charlieLocal = Account(
+            id: "10",
+            username: "charlie",
+            acct: "charlie",
+            displayName: "Charlie",
+            note: "",
+            avatar: "",
+            avatarStatic: "",
+            header: "",
+            headerStatic: "",
+            followersCount: 1,
+            followingCount: 1,
+            statusesCount: 1,
+            url: "https://alpha.example/@charlie"
+        )
+        let mentionDave = Status.Mention(
+            id: "20",
+            username: "dave",
+            url: URL(string: "https://delta.example/@dave")!,
+            acct: "dave@delta.example"
+        )
+        let mentionBob = Status.Mention(
+            id: "21",
+            username: "bob",
+            url: URL(string: "https://beta.example/@bob")!,
+            acct: "bob@beta.example"
+        )
+        let alphaStatus = Status(
+            id: "alpha-status-10",
+            content: "<p>Original thread</p>",
+            createdAt: Date(),
+            account: charlieLocal,
+            mediaAttachments: [],
+            favouritesCount: 0,
+            reblogsCount: 0,
+            repliesCount: 0,
+            bookmarked: false,
+            favourited: false,
+            reblogged: false,
+            visibility: "public",
+            uri: "https://alpha.example/statuses/10",
+            url: URL(string: "https://alpha.example/@charlie/10"),
+            mentions: [mentionDave, mentionBob]
+        )
+        let resolvedOnBeta = Status(
+            id: "beta-resolved-99",
+            content: "<p>Original thread</p>",
+            createdAt: Date(),
+            account: charlieLocal,
+            mediaAttachments: [],
+            favouritesCount: 0,
+            reblogsCount: 0,
+            repliesCount: 0,
+            bookmarked: false,
+            favourited: false,
+            reblogged: false,
+            visibility: "public",
+            uri: "https://alpha.example/statuses/10",
+            url: URL(string: "https://alpha.example/@charlie/10")
+        )
+
+        let apiA = makeClient(host: "alpha.example")
+        let apiB = makeClient(host: "beta.example")
+        apiB.searchHandler = { query, type, resolve, _, _ in
+            #expect(query == "https://alpha.example/@charlie/10")
+            #expect(type == .statuses)
+            #expect(resolve == true)
+            return SearchResults(accounts: [], statuses: [resolvedOnBeta], hashtags: [])
+        }
+        var publishedReplyIDOnB: String?
+        var publishedTextOnB: String?
+        apiB.publishStatusResultHandler = { text, _, _, inReplyToID, _, _, _, _, _, _ in
+            publishedTextOnB = text
+            publishedReplyIDOnB = inReplyToID
+            return .posted(resolvedOnBeta)
+        }
+
+        let switching = makeSwitching(accounts: [
+            ComposePostingAccount(sessionID: "sess-a", account: accountA, instanceHost: "alpha.example", instanceURL: URL(string: "https://alpha.example")),
+            ComposePostingAccount(sessionID: "sess-b", account: accountB, instanceHost: "beta.example", instanceURL: URL(string: "https://beta.example")),
+        ], globalSessionID: "sess-a", clients: ["sess-b": apiB])
+
+        let model = ComposeViewModel(
+            context: .reply(to: alphaStatus),
+            apiClient: apiA,
+            currentUserID: accountA.id,
+            accountSwitching: switching,
+            feedCoordinator: FeedCoordinator(),
+            instanceMetadataStore: makeIsolatedMetadataStore()
+        )
+        #expect(model.content == "@charlie @dave@delta.example @bob@beta.example ")
+        model.content += "Great point!"
+
+        // Switch to @bob@beta.example -> @charlie qualifies to @charlie@alpha.example, @bob excluded, body kept!
+        _ = await model.switchPostingAccount(to: "sess-b")
+        await model.waitForRemoteTargetResolution()
+        #expect(model.content == "@charlie@alpha.example @dave@delta.example Great point!")
+        #expect(model.remoteTargetResolutionState == .resolved(statusID: "beta-resolved-99"))
+        #expect(model.publishBlocker == nil)
+
+        _ = try await model.publish()
+        #expect(publishedReplyIDOnB == "beta-resolved-99")
+        #expect(publishedTextOnB == "@charlie@alpha.example @dave@delta.example Great point!")
+    }
+
+    @Test func replySwitchNeverWidensPrivateOrDirectVisibilityAndReadsReblogCanonicalStatus() async {
+        let accountA = makeAccount(id: "1", username: "alice", host: "alpha.example", privacy: "public")
+        let accountB = makeAccount(id: "2", username: "bob", host: "beta.example", privacy: "public")
+        let author = makeAccount(id: "30", username: "carol", host: "alpha.example")
+
+        let innerPrivateStatus = Status(
+            id: "inner-private",
+            content: "<p>Private note</p>",
+            createdAt: Date(),
+            account: author,
+            mediaAttachments: [],
+            favouritesCount: 0,
+            reblogsCount: 0,
+            repliesCount: 0,
+            bookmarked: false,
+            favourited: false,
+            reblogged: false,
+            spoilerText: "Sensitive CW",
+            visibility: "private",
+            uri: "https://alpha.example/statuses/inner-private",
+            url: URL(string: "https://alpha.example/@carol/inner-private")
+        )
+        let reblogWrapper = Status(
+            id: "wrapper-public",
+            content: "",
+            createdAt: Date(),
+            account: accountA,
+            mediaAttachments: [],
+            favouritesCount: 0,
+            reblogsCount: 0,
+            repliesCount: 0,
+            bookmarked: false,
+            favourited: false,
+            reblogged: false,
+            reblog: Indirect(innerPrivateStatus),
+            visibility: "public"
+        )
+
+        let apiA = makeClient(host: "alpha.example")
+        let apiB = makeClient(host: "beta.example")
+        apiB.searchHandler = { _, _, _, _, _ in
+            SearchResults(accounts: [], statuses: [innerPrivateStatus], hashtags: [])
+        }
+
+        let switching = makeSwitching(accounts: [
+            ComposePostingAccount(sessionID: "sess-a", account: accountA, instanceHost: "alpha.example", instanceURL: URL(string: "https://alpha.example")),
+            ComposePostingAccount(sessionID: "sess-b", account: accountB, instanceHost: "beta.example", instanceURL: URL(string: "https://beta.example")),
+        ], globalSessionID: "sess-a", clients: ["sess-b": apiB])
+
+        let model = ComposeViewModel(
+            context: .reply(to: reblogWrapper),
+            apiClient: apiA,
+            currentUserID: accountA.id,
+            accountSwitching: switching,
+            feedCoordinator: FeedCoordinator(),
+            instanceMetadataStore: makeIsolatedMetadataStore()
+        )
+        #expect(model.isContentWarningActive == true)
+        #expect(model.contentWarning == "Sensitive CW")
+        #expect(model.visibility == .followers)
+
+        // Switching to account B (whose default visibility is public) must NOT widen .followers to .public.
+        _ = await model.switchPostingAccount(to: "sess-b")
+        await model.waitForRemoteTargetResolution()
+        #expect(model.visibility == .followers)
+    }
+
+    @Test func replyTargetResolutionFailureBlocksPublishAndQuoteApprovalDenialBlocksQuote() async {
+        let accountA = makeAccount(id: "1", username: "alice", host: "alpha.example")
+        let accountB = makeAccount(id: "2", username: "bob", host: "beta.example")
+        let targetStatus = Status(
+            id: "alpha-88",
+            content: "<p>Hello</p>",
+            createdAt: Date(),
+            account: accountA,
+            mediaAttachments: [],
+            favouritesCount: 0,
+            reblogsCount: 0,
+            repliesCount: 0,
+            bookmarked: false,
+            favourited: false,
+            reblogged: false,
+            visibility: "public",
+            uri: "https://alpha.example/statuses/88",
+            url: URL(string: "https://alpha.example/@alice/88")
+        )
+
+        let apiA = makeClient(host: "alpha.example")
+        let apiB = makeClient(host: "beta.example")
+        apiB.searchHandler = { _, _, _, _, _ in
+            SearchResults(accounts: [], statuses: [], hashtags: [])
+        }
+        let switching = makeSwitching(accounts: [
+            ComposePostingAccount(sessionID: "sess-a", account: accountA, instanceHost: "alpha.example", instanceURL: URL(string: "https://alpha.example")),
+            ComposePostingAccount(sessionID: "sess-b", account: accountB, instanceHost: "beta.example", instanceURL: URL(string: "https://beta.example")),
+        ], globalSessionID: "sess-a", clients: ["sess-b": apiB])
+
+        let replyModel = ComposeViewModel(
+            context: .reply(to: targetStatus),
+            apiClient: apiA,
+            currentUserID: accountA.id,
+            accountSwitching: switching,
+            feedCoordinator: FeedCoordinator(),
+            instanceMetadataStore: makeIsolatedMetadataStore()
+        )
+        replyModel.content += "Replying"
+        _ = await replyModel.switchPostingAccount(to: "sess-b")
+        await replyModel.waitForRemoteTargetResolution()
+        #expect(replyModel.publishBlocker == .remoteTargetUnavailable)
+        #expect(replyModel.publishReplyToID == nil)
+        #expect(replyModel.publishDisabledReason != nil)
+
+        // Switching back restores original ID immediately.
+        await replyModel.switchBackToGlobalAccount()
+        #expect(replyModel.publishBlocker == nil)
+        #expect(replyModel.publishReplyToID == "alpha-88")
+
+        // Quote mode where resolved status on Beta denies quoting.
+        let deniedOnBeta = Status(
+            id: "beta-88",
+            content: "<p>Hello</p>",
+            createdAt: Date(),
+            account: accountA,
+            mediaAttachments: [],
+            favouritesCount: 0,
+            reblogsCount: 0,
+            repliesCount: 0,
+            bookmarked: false,
+            favourited: false,
+            reblogged: false,
+            quoteApproval: Status.QuoteApproval(automatic: [], manual: [], currentUser: "denied"),
+            visibility: "public",
+            uri: "https://alpha.example/statuses/88",
+            url: URL(string: "https://alpha.example/@alice/88")
+        )
+        apiB.searchHandler = { _, _, _, _, _ in
+            SearchResults(accounts: [], statuses: [deniedOnBeta], hashtags: [])
+        }
+        let quoteModel = ComposeViewModel(
+            context: .quote(original: targetStatus),
+            apiClient: apiA,
+            currentUserID: accountA.id,
+            accountSwitching: switching,
+            feedCoordinator: FeedCoordinator(),
+            instanceMetadataStore: makeIsolatedMetadataStore()
+        )
+        quoteModel.content = "Quoting this"
+        _ = await quoteModel.switchPostingAccount(to: "sess-b")
+        await quoteModel.waitForRemoteTargetResolution()
+        #expect(quoteModel.publishBlocker == .remoteQuoteDisallowed)
+        #expect(quoteModel.publishQuotingID == nil)
+    }
+
+    @Test func explicitAppDefaultLanguageTakesPriorityOverAlternateAccountServerDefault() async {
+        let previousDefaultLanguage = AppSettings.shared.defaultPostLanguage
+        defer { AppSettings.shared.defaultPostLanguage = previousDefaultLanguage }
+
+        let accountA = makeAccount(id: "1", username: "alpha", host: "alpha.example", language: "en")
+        let accountB = makeAccount(id: "2", username: "beta", host: "beta.example", language: "ja")
+        let apiA = makeClient(host: "alpha.example")
+        let apiB = makeClient(host: "beta.example")
+        let switching = makeSwitching(accounts: [
+            ComposePostingAccount(sessionID: "sess-a", account: accountA, instanceHost: "alpha.example", instanceURL: URL(string: "https://alpha.example")),
+            ComposePostingAccount(sessionID: "sess-b", account: accountB, instanceHost: "beta.example", instanceURL: URL(string: "https://beta.example")),
+        ], globalSessionID: "sess-a", clients: ["sess-b": apiB])
+
+        AppSettings.shared.defaultPostLanguage = "de"
+        let model = ComposeViewModel(
+            context: .newPost,
+            apiClient: apiA,
+            currentUserID: accountA.id,
+            accountSwitching: switching,
+            feedCoordinator: FeedCoordinator(),
+            instanceMetadataStore: makeIsolatedMetadataStore()
+        )
+        _ = await model.switchPostingAccount(to: "sess-b")
+        #expect(model.effectivePostLanguageCode == "de")
+
+        AppSettings.shared.defaultPostLanguage = ""
+        #expect(model.effectivePostLanguageCode == "ja")
     }
 
     @Test func publishingWithAlternateAccountUsesTargetClientAndDoesNotPolluteGlobalFeed() async throws {

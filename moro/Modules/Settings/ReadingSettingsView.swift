@@ -27,19 +27,6 @@ struct ReadingSettingsView: View {
                 }
                 .accessibilityIdentifier("settings.reading.timelinePosition")
 
-                NavigationLink {
-                    PostSwipeGesturesSettingsView()
-                } label: {
-                    LabeledContent {
-                        Text(settings.postSwipeSummary)
-                            .foregroundStyle(theme.colors.textSecondary)
-                    } label: {
-                        Text(MoroL10n.PostSwipe.settingsTitle)
-                            .foregroundStyle(theme.colors.textPrimary)
-                    }
-                }
-                .accessibilityIdentifier("settings.reading.postSwipeGestures")
-
                 Toggle(MoroL10n.GeneralSettings.newPostBanner, isOn: $settings.timelineInAppNewPostBannerEnabled)
                     .accessibilityIdentifier("settings.reading.newPostBanner")
             } header: {
