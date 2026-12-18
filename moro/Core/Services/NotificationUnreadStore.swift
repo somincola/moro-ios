@@ -192,7 +192,10 @@ final class NotificationUnreadStore: ObservableObject {
         handleNotificationResponse(PushNotificationPayload(userInfo: userInfo))
     }
 
-    func handleNotificationResponse(_ payload: PushNotificationPayload) {
+    func handleNotificationResponse(
+        _ payload: PushNotificationPayload,
+        opensReplyComposer: Bool = false
+    ) {
         let sessionID = payload.sessionID ?? activeSessionID
         if let sessionID = badgeSession(for: payload), acceptsPush(for: sessionID) {
             recordIncomingNotification(
@@ -200,7 +203,11 @@ final class NotificationUnreadStore: ObservableObject {
                 notificationID: payload.notificationID
             )
         }
-        pendingOpenRequest = PendingNotificationOpen(sessionID: sessionID, payload: payload)
+        pendingOpenRequest = PendingNotificationOpen(
+            sessionID: sessionID,
+            payload: payload,
+            opensReplyComposer: opensReplyComposer
+        )
     }
 
     func consumePendingNotificationOpen(id: UUID) {

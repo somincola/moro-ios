@@ -41,22 +41,74 @@ final class PushRegistrationCenter: NSObject, ObservableObject {
     private let tokenStorageKey = "push_device_token_hex"
     private let tokenUpdatedAtKey = "push_device_token_updated_at"
     private let notificationStore: NotificationUnreadStore
+    private let quickActionExecutor: PushQuickActionExecutor
+    private let categoryRegistrar: @MainActor (Set<UNNotificationCategory>) -> Void
+    private var localeObserver: AnyCancellable?
 
     override init() {
         notificationStore = .shared
+        quickActionExecutor = .shared
+        categoryRegistrar = { UNUserNotificationCenter.current().setNotificationCategories($0) }
         super.init()
         deviceTokenHex = userDefaults.string(forKey: tokenStorageKey)
         lastTokenUpdatedAt = userDefaults.object(forKey: tokenUpdatedAtKey) as? Date
     }
 
-    init(notificationStore: NotificationUnreadStore) {
+    init(
+        notificationStore: NotificationUnreadStore,
+        quickActionExecutor: PushQuickActionExecutor? = nil,
+        categoryRegistrar: (@MainActor (Set<UNNotificationCategory>) -> Void)? = nil
+    ) {
         self.notificationStore = notificationStore
+        self.quickActionExecutor = quickActionExecutor ?? .shared
+        self.categoryRegistrar = categoryRegistrar ?? { UNUserNotificationCenter.current().setNotificationCategories($0) }
         super.init()
     }
 
     func configure() {
         UNUserNotificationCenter.current().delegate = self
+        refreshNotificationCategories()
+        if localeObserver == nil {
+            localeObserver = NotificationCenter.default
+                .publisher(for: NSLocale.currentLocaleDidChangeNotification)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.refreshNotificationCategories()
+                }
+        }
         Task { await refreshAuthorizationStatus() }
+    }
+
+    func refreshNotificationCategories(config: PushQuickActionConfig? = nil) {
+        let resolved = config ?? PushQuickActionConfig.load()
+        categoryRegistrar(Self.makeNotificationCategories(for: resolved))
+    }
+
+    static func makeNotificationCategories(
+        for config: PushQuickActionConfig
+    ) -> Set<UNNotificationCategory> {
+        let actions: [UNNotificationAction] = config.activeOrderedActions.map { action in
+            var options: UNNotificationActionOptions = []
+            if action.opensAppInForeground {
+                options.insert(.foreground)
+            } else if action == .boost, config.boostRequiresAuthentication {
+                options.insert(.authenticationRequired)
+            }
+            return UNNotificationAction(
+                identifier: action.actionIdentifier,
+                title: action.localizedTitle,
+                options: options,
+                icon: UNNotificationActionIcon(systemImageName: action.systemImageName)
+            )
+        }
+        guard !actions.isEmpty else { return [] }
+        let category = UNNotificationCategory(
+            identifier: PushQuickActionConfig.categoryIdentifier,
+            actions: actions,
+            intentIdentifiers: [],
+            options: []
+        )
+        return [category]
     }
 
     func refreshAuthorizationStatus() async {
@@ -168,8 +220,17 @@ extension PushRegistrationCenter: UNUserNotificationCenterDelegate {
         // generated background completion on affected OS versions.
         Task { @MainActor in
             defer { completionHandler() }
-            guard actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
-            notificationStore.handleNotificationResponse(payload)
+            if actionIdentifier == UNNotificationDefaultActionIdentifier {
+                notificationStore.handleNotificationResponse(payload)
+                return
+            }
+            guard let action = PushQuickAction(actionIdentifier: actionIdentifier) else { return }
+            if action == .reply {
+                let hasExplicitSession = payload.sessionID?.isEmpty == false
+                notificationStore.handleNotificationResponse(payload, opensReplyComposer: hasExplicitSession)
+                return
+            }
+            await quickActionExecutor.execute(action, payload: payload)
         }
     }
 }

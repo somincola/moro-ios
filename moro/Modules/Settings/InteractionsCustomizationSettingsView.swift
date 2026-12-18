@@ -73,6 +73,18 @@ struct InteractionsCustomizationSettingsView: View {
                         PushNotificationLayoutSettingsView()
                     }
                     .accessibilityIdentifier("settings.interactions.pushLayout")
+
+                    NavigationLink {
+                        PushQuickActionsSettingsView()
+                    } label: {
+                        LabeledContent {
+                            PushQuickActionsSummaryText()
+                        } label: {
+                            Text(MoroL10n.PushQuickActions.settingsTitle)
+                                .foregroundStyle(theme.colors.textPrimary)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.interactions.pushQuickActions")
                 } header: {
                     MoroSettingsSectionHeader(title: MoroL10n.InteractionsCustomization.systemNotificationsSection)
                 }

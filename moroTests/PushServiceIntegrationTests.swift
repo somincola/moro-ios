@@ -34,7 +34,8 @@ struct PushServiceIntegrationTests {
         #expect(delivered.map(\.subtitle) == ["", ""])
         let last = try #require(delivered.last)
         #expect(last.body == "Post excerpt")
-        #expect(last.threadIdentifier == "favourite")
+        #expect(last.threadIdentifier == "a:favourite")
+        #expect(last.categoryIdentifier.isEmpty)
         #expect(last.userInfo["notification_id"] as? String == "42")
         #expect(last.userInfo["status_url"] as? String == "https://social.example/@alice/1")
         #expect(last.userInfo["access_token"] == nil)
@@ -47,6 +48,71 @@ struct PushServiceIntegrationTests {
         #expect(removed.userInfo["x"] == nil)
         #expect(removed.badge == 3)
         #expect(defaults.dictionary(forKey: "notification_unread_counts_by_session_v1")?["a"] == nil)
+    }
+
+    @Test func multiAccountDeliveryAddsSubtitleIsolatesThreadsAndAttachesCategoryOnlyForActionableTypes() throws {
+        let suite = "push.service.multi.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let service = NotificationService(layoutDefaults: defaults)
+
+        let sessionsJSON = """
+        [
+          {"id":"sess-a","account":{"username":"alice","acct":"alice"},"instanceURLString":"https://alpha.example"},
+          {"id":"sess-b","account":{"username":"bob","acct":"bob@beta.example"},"instanceURLString":"https://beta.example"}
+        ]
+        """
+        defaults.set(Data(sessionsJSON.utf8), forKey: "stored_account_sessions")
+
+        func deliver(sessionID: String, type: String) throws -> UNNotificationContent {
+            let userInfo = try Self.envelope(for: [
+                "title": "Charlie mentioned you",
+                "body": "Hello",
+                "notification_type": type,
+                "notification_id": UUID().uuidString,
+            ])
+            let content = UNMutableNotificationContent()
+            content.title = "Moro"
+            content.userInfo = userInfo.merging(["x": sessionID]) { _, new in new }
+            let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+            var result: UNNotificationContent?
+            service.didReceive(request) { result = $0 }
+            return try #require(result)
+        }
+
+        // Default config: multiAccountOnly subtitle, Like enabled.
+        let mentionA = try deliver(sessionID: "sess-a", type: "mention")
+        #expect(mentionA.subtitle == "@alice@alpha.example")
+        #expect(mentionA.threadIdentifier == "sess-a:mention")
+        #expect(mentionA.categoryIdentifier == PushQuickActionConfig.categoryIdentifier)
+
+        let mentionB = try deliver(sessionID: "sess-b", type: "mention")
+        #expect(mentionB.subtitle == "@bob@beta.example")
+        #expect(mentionB.threadIdentifier == "sess-b:mention")
+        #expect(mentionB.categoryIdentifier == PushQuickActionConfig.categoryIdentifier)
+
+        let statusB = try deliver(sessionID: "sess-b", type: "status")
+        #expect(statusB.categoryIdentifier == PushQuickActionConfig.categoryIdentifier)
+
+        let quoteB = try deliver(sessionID: "sess-b", type: "quote")
+        #expect(quoteB.categoryIdentifier == PushQuickActionConfig.categoryIdentifier)
+
+        // Non-actionable types must never receive quick actions.
+        for nonActionable in ["follow", "follow_request", "favourite", "reblog", "admin.sign_up"] {
+            let delivered = try deliver(sessionID: "sess-a", type: nonActionable)
+            #expect(delivered.categoryIdentifier.isEmpty)
+        }
+
+        // Disabling all quick actions omits categoryIdentifier even for mentions.
+        let disabledConfig = PushQuickActionConfig(enabledActions: [])
+        disabledConfig.save(to: defaults)
+        #expect(try deliver(sessionID: "sess-a", type: "mention").categoryIdentifier.isEmpty)
+
+        // Turning subtitle off suppresses the receiving handle even with multiple accounts.
+        var layout = PushNotificationLayout()
+        layout.accountSubtitleMode = .off
+        defaults.set(try JSONEncoder().encode(layout), forKey: PushNotificationLayout.storageKey)
+        #expect(try deliver(sessionID: "sess-a", type: "mention").subtitle == "")
     }
 
     /// Build a sender-side RFC 8291 record for this simulator's receiver.

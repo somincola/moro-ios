@@ -12,6 +12,7 @@ struct PushNotificationLayoutSettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.moroTheme) private var theme
+    @Environment(\.settingsContext) private var settingsContext
 
     #if DEBUG
     init() {
@@ -54,6 +55,16 @@ struct PushNotificationLayoutSettingsView: View {
         customSymbolTarget = kind
     }
 
+    private func previewDisplay(for layout: PushNotificationLayout) -> PushNotificationLayout.Presentation {
+        let count = max(settingsContext.accountSessions.count, 1)
+        let handle = settingsContext.activeAccountHandle ?? "@you@mastodon.social"
+        return layout.render(
+            sample.pushExample,
+            accountHandle: handle,
+            accountCount: count
+        )
+    }
+
     var body: some View {
         let layout = preferences
         Group {
@@ -63,7 +74,7 @@ struct PushNotificationLayoutSettingsView: View {
                 VStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 6) {
                         PushLayoutPreviewTypeMenu(sample: $sample)
-                        PushLayoutPreview(display: layout.wrappedValue.render(sample.pushExample))
+                        PushLayoutPreview(display: previewDisplay(for: layout.wrappedValue))
                     }
                     .padding(.horizontal, MoroSettingsMetrics.pageHorizontalInset)
                     .padding(.top, 8)
@@ -122,7 +133,7 @@ struct PushNotificationLayoutSettingsView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         PushLayoutPreviewTypeMenu(sample: $sample)
-                        PushLayoutPreview(display: layout.wrappedValue.render(sample.pushExample))
+                        PushLayoutPreview(display: previewDisplay(for: layout.wrappedValue))
                     }
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                     .listRowBackground(Color.clear)
@@ -133,6 +144,16 @@ struct PushNotificationLayoutSettingsView: View {
                 Toggle(LayoutCopy.showAvatar, isOn: layout.showsAvatar)
                     .foregroundStyle(theme.colors.textPrimary)
                     .accessibilityIdentifier("pushLayout.showAvatar")
+
+                Picker(LayoutCopy.accountSubtitleTitle, selection: layout.accountSubtitleMode) {
+                    ForEach(PushNotificationLayout.AccountSubtitleMode.allCases, id: \.self) { mode in
+                        Text(mode.localizedTitle).tag(mode)
+                    }
+                }
+                .foregroundStyle(theme.colors.textPrimary)
+                .accessibilityIdentifier("pushLayout.accountSubtitleMode")
+            } footer: {
+                Text(LayoutCopy.accountSubtitleFooter)
             }
 
             Section {
@@ -212,6 +233,9 @@ private struct PushLayoutPreview: View {
                         timestamp
                     }
                     titleText
+                    if !display.subtitle.isEmpty {
+                        subtitleText
+                    }
                     if !display.body.isEmpty {
                         bodyText
                     }
@@ -227,10 +251,18 @@ private struct PushLayoutPreview: View {
                             titleText.frame(maxWidth: .infinity, alignment: .leading)
                             timestamp
                         }
-                        if !display.body.isEmpty || showsAvatar {
+                        if !display.subtitle.isEmpty || !display.body.isEmpty || showsAvatar {
                             HStack(alignment: .top, spacing: 8) {
-                                if !display.body.isEmpty {
-                                    bodyText.frame(maxWidth: .infinity, alignment: .leading)
+                                if !display.subtitle.isEmpty || !display.body.isEmpty {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        if !display.subtitle.isEmpty {
+                                            subtitleText
+                                        }
+                                        if !display.body.isEmpty {
+                                            bodyText
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 } else {
                                     Spacer(minLength: 0)
                                 }
@@ -255,6 +287,15 @@ private struct PushLayoutPreview: View {
             .font(.subheadline.weight(.semibold))
             .lineLimit(1)
             .accessibilityIdentifier("pushLayout.preview.title")
+    }
+
+    private var subtitleText: some View {
+        Text(display.subtitle)
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(theme.colors.textPrimary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .accessibilityIdentifier("pushLayout.preview.subtitle")
     }
 
     private var bodyText: some View {
@@ -296,4 +337,14 @@ private struct PushLayoutPreview: View {
 #Preview {
     NavigationStack { PushNotificationLayoutSettingsView() }
         .moroTheme(MoroTheme())
+}
+
+extension PushNotificationLayout.AccountSubtitleMode {
+    var localizedTitle: String {
+        switch self {
+        case .multiAccountOnly: return LayoutCopy.accountSubtitleMultiOnly
+        case .always: return LayoutCopy.accountSubtitleAlways
+        case .off: return LayoutCopy.accountSubtitleOff
+        }
+    }
 }

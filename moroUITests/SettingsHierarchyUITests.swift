@@ -171,6 +171,62 @@ final class SettingsHierarchyUITests: XCTestCase {
         XCTAssertFalse(app.buttons["pushLayout.reset"].exists)
     }
 
+    func testPushQuickActionsAndSubtitlePreviewSettings() {
+        let app = launch(chinese: true, dark: false)
+        defer { app.terminate() }
+
+        // Open Quick Actions from Notification Settings.
+        tap("settings.notifications", in: app)
+        tap("notificationSettings.push.quickActions", in: app)
+
+        let favourite = app.switches["pushQuickActions.toggle.favourite"]
+        let boost = app.switches["pushQuickActions.toggle.boost"]
+        let bookmark = app.switches["pushQuickActions.toggle.bookmark"]
+        let reply = app.switches["pushQuickActions.toggle.reply"]
+        XCTAssertTrue(favourite.waitForExistence(timeout: 5))
+        XCTAssertEqual(favourite.value as? String, "1")
+        XCTAssertEqual(boost.value as? String, "0")
+        XCTAssertEqual(bookmark.value as? String, "0")
+        XCTAssertEqual(reply.value as? String, "0")
+        XCTAssertFalse(app.switches["pushQuickActions.boostRequireAuth"].exists)
+        XCTAssertFalse(app.buttons["pushQuickActions.reset"].exists)
+
+        // Enabling boost reveals the lock-screen authentication toggle (default ON) and reset button.
+        tap("pushQuickActions.toggle.boost", in: app)
+        let boostAuth = app.switches["pushQuickActions.boostRequireAuth"]
+        XCTAssertTrue(boostAuth.waitForExistence(timeout: 5))
+        XCTAssertEqual(boostAuth.value as? String, "1")
+        XCTAssertTrue(app.buttons["pushQuickActions.reset"].exists)
+
+        tap("pushQuickActions.toggle.bookmark", in: app)
+        attach(app, "push-quick-actions-settings")
+
+        // Toggle reorder edit mode on and off cleanly.
+        tap("pushQuickActions.reorder", in: app)
+        attach(app, "push-quick-actions-reorder")
+        tap("pushQuickActions.reorder", in: app)
+
+        // Also check subtitle mode preview in Push Layout settings.
+        back(app)
+        tap("notificationSettings.push.layout", in: app)
+        XCTAssertFalse(app.staticTexts["pushLayout.preview.subtitle"].exists)
+        tap("pushLayout.accountSubtitleMode", in: app)
+        let always = app.buttons.matching(NSPredicate(format: "label == %@", "始终")).firstMatch
+        XCTAssertTrue(always.waitForExistence(timeout: 5))
+        always.tap()
+        XCTAssertTrue(app.staticTexts["pushLayout.preview.subtitle"].waitForExistence(timeout: 5))
+        attach(app, "push-layout-subtitle-preview")
+        tap("pushLayout.reset", in: app)
+        XCTAssertTrue(app.staticTexts["pushLayout.preview.subtitle"].waitForNonExistence(timeout: 5))
+
+        // Verify Quick Actions is also linked from Interactions & Customization.
+        back(app)
+        back(app)
+        tap("settings.interactions", in: app)
+        tap("settings.interactions.pushQuickActions", in: app, activate: false)
+        attach(app, "settings-interactions-push-quick-actions")
+    }
+
     func testPushLayoutAtLargestTextRemainsUsable() {
         let app = launch(chinese: true, large: true)
         defer { app.terminate() }

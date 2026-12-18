@@ -769,6 +769,15 @@ struct MainTabView: View {
         else { return }
         coordinator.openPushNotification(destination)
         updateNotificationListVisibility()
+        if request.opensReplyComposer, case .status(let status) = destination {
+            configureComposeCoordinator()
+            composeCoordinator.open(
+                ComposeLaunchRequest(
+                    wrapper: ComposeContextWrapper(context: .reply(to: status)),
+                    preferredMode: .inlineDock
+                )
+            )
+        }
     }
 
     private func ensureInboxStreamSubscription() {

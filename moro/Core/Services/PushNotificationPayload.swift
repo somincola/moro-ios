@@ -46,10 +46,30 @@ struct PushNotificationPayload: Equatable, Sendable {
         else { return nil }
         return url
     }
+    /// Sanitized routing fields suitable for attaching to a local failure fallback notification.
+    nonisolated var fallbackUserInfo: [AnyHashable: Any] {
+        var info: [AnyHashable: Any] = [:]
+        if let sessionID { info["x"] = sessionID }
+        if let notificationID { info["notification_id"] = notificationID }
+        if let notificationType { info["notification_type"] = notificationType }
+        if let statusURL { info["status_url"] = statusURL.absoluteString }
+        return info
+    }
 }
 
 struct PendingNotificationOpen: Identifiable, Equatable, Sendable {
     let id = UUID()
     let sessionID: String?
     let payload: PushNotificationPayload
+    let opensReplyComposer: Bool
+
+    init(
+        sessionID: String?,
+        payload: PushNotificationPayload,
+        opensReplyComposer: Bool = false
+    ) {
+        self.sessionID = sessionID
+        self.payload = payload
+        self.opensReplyComposer = opensReplyComposer
+    }
 }

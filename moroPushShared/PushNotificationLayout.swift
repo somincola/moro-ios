@@ -46,6 +46,20 @@ nonisolated struct PushNotificationLayout: Codable, Equatable, Sendable {
         let title: String
         let body: String
         let avatarURL: URL?
+        let subtitle: String
+
+        init(title: String, body: String, avatarURL: URL?, subtitle: String = "") {
+            self.title = title
+            self.body = body
+            self.avatarURL = avatarURL
+            self.subtitle = subtitle
+        }
+    }
+
+    enum AccountSubtitleMode: String, Codable, CaseIterable, Equatable, Sendable {
+        case multiAccountOnly
+        case always
+        case off
     }
 
     static let appGroup = "group.com.somincola.moro.app"
@@ -54,12 +68,13 @@ nonisolated struct PushNotificationLayout: Codable, Equatable, Sendable {
     static var sharedDefaults: UserDefaults? { UserDefaults(suiteName: appGroup) }
 
     var showsAvatar = true
+    var accountSubtitleMode: AccountSubtitleMode = .multiAccountOnly
     private var symbolsByType: [String: String] = [:]
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case showsAvatar, symbolsByType
+        case showsAvatar, accountSubtitleMode, symbolsByType
     }
 
     init(from decoder: Decoder) throws {
@@ -80,6 +95,9 @@ nonisolated struct PushNotificationLayout: Codable, Equatable, Sendable {
         } else {
             showsAvatar = true
         }
+
+        accountSubtitleMode = (try? values.decodeIfPresent(AccountSubtitleMode.self, forKey: .accountSubtitleMode))
+            ?? .multiAccountOnly
 
         if legacyEnabled {
             if let rawSymbols = try values.decodeIfPresent([String: String].self, forKey: .symbolsByType) {
@@ -132,10 +150,24 @@ nonisolated struct PushNotificationLayout: Codable, Equatable, Sendable {
         return value
     }
 
+    func resolvedSubtitle(accountHandle: String?, accountCount: Int) -> String {
+        guard let handle = nonempty(accountHandle) else { return "" }
+        switch accountSubtitleMode {
+        case .multiAccountOnly:
+            return accountCount > 1 ? handle : ""
+        case .always:
+            return handle
+        case .off:
+            return ""
+        }
+    }
+
     func render(
         _ message: PushDisplayMessage,
         fallbackTitle: String = "Moro",
-        fallbackBody: String = ""
+        fallbackBody: String = "",
+        accountHandle: String? = nil,
+        accountCount: Int = 1
     ) -> Presentation {
         let serverTitle = nonempty(message.title)
         let symbol = message.type.map { self[symbolFor: $0] } ?? ""
@@ -150,11 +182,13 @@ nonisolated struct PushNotificationLayout: Codable, Equatable, Sendable {
         // A follow with an empty bio has no body. The relay fallback is for an unrecognizable message.
         let body = nonempty(message.body) ?? (serverTitle == nil && message.type == nil ? fallbackBody : "")
         let avatarURL = showsAvatar ? message.icon : nil
+        let subtitle = resolvedSubtitle(accountHandle: accountHandle, accountCount: accountCount)
 
         return Presentation(
             title: normalizedTitle,
             body: body,
-            avatarURL: avatarURL
+            avatarURL: avatarURL,
+            subtitle: subtitle
         )
     }
 }

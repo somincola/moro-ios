@@ -258,6 +258,18 @@ private struct NotificationSettingsContentView: View {
                 }
                 .accessibilityIdentifier("notificationSettings.push.layout")
 
+                NavigationLink {
+                    PushQuickActionsSettingsView()
+                } label: {
+                    LabeledContent {
+                        PushQuickActionsSummaryText()
+                    } label: {
+                        Text(MoroL10n.PushQuickActions.settingsTitle)
+                            .foregroundStyle(theme.colors.textPrimary)
+                    }
+                }
+                .accessibilityIdentifier("notificationSettings.push.quickActions")
+
                 if pushSync.missingPushScope.contains(accountKey) {
                     Label(MoroL10n.AppError.recoveryRelogin, systemImage: "bell.slash")
                         .foregroundStyle(theme.colors.textSecondary)

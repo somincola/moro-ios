@@ -53,7 +53,9 @@ final class NotificationService: UNNotificationServiceExtension {
             return previous
         }
         previous?.finish()
-        guard let sessionID, storedIDs()?.contains(sessionID) == true,
+        guard let sessionID,
+              let sessions = storedSessions(),
+              let matchedSession = sessions.first(where: { $0.id == sessionID }),
               let content = request.content.mutableCopy() as? UNMutableNotificationContent else {
             delivery.finish()
             return
@@ -62,14 +64,25 @@ final class NotificationService: UNNotificationServiceExtension {
         var avatarURL: URL?
         if let message = decryptedMessage(from: request.content.userInfo) {
             let layout = PushNotificationLayout.load(from: layoutDefaults)
-            let display = layout.render(message, fallbackTitle: content.title, fallbackBody: content.body)
+            let display = layout.render(
+                message,
+                fallbackTitle: content.title,
+                fallbackBody: content.body,
+                accountHandle: matchedSession.fullHandle,
+                accountCount: sessions.count
+            )
             content.title = display.title
+            content.subtitle = display.subtitle
             content.body = display.body
             avatarURL = display.avatarURL
 
             if let type = message.type {
-                content.threadIdentifier = type
+                content.threadIdentifier = "\(sessionID):\(type)"
                 content.userInfo["notification_type"] = type
+                let quickActions = PushQuickActionConfig.load(from: layoutDefaults)
+                if let category = quickActions.categoryIdentifier(for: type) {
+                    content.categoryIdentifier = category
+                }
             }
             if let id = message.id { content.userInfo["notification_id"] = id }
             if let url = message.statusURL { content.userInfo["status_url"] = url }
@@ -90,11 +103,14 @@ final class NotificationService: UNNotificationServiceExtension {
         static let recentIDsBySession = "notification_unread_recent_ids_by_session_v1"
     }
 
-    private func storedIDs() -> Set<String>? {
-        struct Entry: Decodable { let id: String }
+    private func storedSessions() -> [PushStoredSessionSummary]? {
         guard let layoutDefaults else { return nil }
         guard let data = layoutDefaults.data(forKey: "stored_account_sessions") else { return [] }
-        return (try? JSONDecoder().decode([Entry].self, from: data)).map { Set($0.map(\.id)) }
+        return try? JSONDecoder().decode([PushStoredSessionSummary].self, from: data)
+    }
+
+    private func storedIDs() -> Set<String>? {
+        storedSessions().map { Set($0.map(\.id)) }
     }
 
     private func applyUnreadBadge(to content: UNMutableNotificationContent) {

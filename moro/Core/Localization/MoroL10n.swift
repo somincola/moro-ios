@@ -1636,6 +1636,36 @@ public enum MoroL10n {
         public static var sampleFavourite: String { text("notifSettings.layout.sampleFavourite") }
         public static var sampleBoost: String { text("notifSettings.layout.sampleBoost") }
         public static var now: String { text("notifSettings.layout.now") }
+        public static var accountSubtitleTitle: String { text("notifSettings.layout.accountSubtitle.title") }
+        public static var accountSubtitleMultiOnly: String { text("notifSettings.layout.accountSubtitle.multiOnly") }
+        public static var accountSubtitleAlways: String { text("notifSettings.layout.accountSubtitle.always") }
+        public static var accountSubtitleOff: String { text("notifSettings.layout.accountSubtitle.off") }
+        public static var accountSubtitleFooter: String { text("notifSettings.layout.accountSubtitle.footer") }
+    }
+
+    public enum PushQuickActions {
+        public static var settingsTitle: String { text("notifSettings.quickActions.title") }
+        public static var actionsSection: String { text("notifSettings.quickActions.section.actions") }
+        public static var actionsFooter: String { text("notifSettings.quickActions.section.actions.footer") }
+        public static var securitySection: String { text("notifSettings.quickActions.section.security") }
+        public static var boostRequireAuth: String { text("notifSettings.quickActions.boostRequireAuth") }
+        public static var boostRequireAuthFooter: String { text("notifSettings.quickActions.boostRequireAuth.footer") }
+        public static var reorder: String { text("notifSettings.quickActions.reorder") }
+        public static var subtitleFavourite: String { text("notifSettings.quickActions.subtitle.favourite") }
+        public static var subtitleBoost: String { text("notifSettings.quickActions.subtitle.boost") }
+        public static var subtitleBookmark: String { text("notifSettings.quickActions.subtitle.bookmark") }
+        public static var subtitleReply: String { text("notifSettings.quickActions.subtitle.reply") }
+        public static func failureTitleAsAccount(_ handle: String, _ action: String) -> String {
+            format("push.quickAction.failure.titleAsAccount", handle, action)
+        }
+        public static func failureTitleGeneric(_ action: String) -> String {
+            format("push.quickAction.failure.titleGeneric", action)
+        }
+        public static var failureCredentials: String { text("push.quickAction.failure.credentials") }
+        public static var failureNotFound: String { text("push.quickAction.failure.notFound") }
+        public static var failureCannotBoost: String { text("push.quickAction.failure.cannotBoost") }
+        public static var failureTimeout: String { text("push.quickAction.failure.timeout") }
+        public static var failureGeneric: String { text("push.quickAction.failure.generic") }
     }
 
     public enum NotificationSwipe {
