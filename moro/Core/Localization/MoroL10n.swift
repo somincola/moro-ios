@@ -152,6 +152,10 @@ public enum MoroL10n {
 
     public enum Topics {
         public static var title: String { text("topics.title") }
+        public static func fromFollowedTopic(_ topics: String) -> String {
+            format("topics.fromFollowedTopic", topics)
+        }
+        public static var tagSeparator: String { text("topics.tagSeparator") }
         public static var follow: String { text("topics.follow") }
         public static var following: String { text("topics.following") }
         public static var unfollow: String { text("topics.unfollow") }

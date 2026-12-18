@@ -37,10 +37,87 @@ struct PostCard: View {
     var allowsTimelineAvatarAnimation = false
     var followedTags: [String] = []
 
-    static func topicSummary(_ tags: [String], accessibility: Bool) -> (visible: String, remainder: String) {
+    static func normalizedTopicName(_ tag: String) -> String {
+        String(tag.trimmingCharacters(in: .whitespacesAndNewlines).drop(while: { $0 == "#" }))
+    }
+
+    static func followedTopicURL(for tag: String) -> URL? {
+        let name = normalizedTopicName(tag)
+        guard !name.isEmpty else { return nil }
+        var components = URLComponents()
+        components.scheme = "moro-topic"
+        components.host = "tag"
+        components.queryItems = [URLQueryItem(name: "name", value: name)]
+        return components.url
+    }
+
+    static func followedTopicName(from url: URL) -> String? {
+        guard url.scheme == "moro-topic",
+              url.host == "tag",
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let name = components.queryItems?.first(where: { $0.name == "name" })?.value,
+              !name.isEmpty
+        else {
+            return nil
+        }
+        return name
+    }
+
+    static func topicSummary(
+        _ tags: [String],
+        accessibility: Bool,
+        separator: String = MoroL10n.Topics.tagSeparator
+    ) -> (visible: String, remainder: String) {
         let displayed = tags.prefix(accessibility ? 1 : 2)
         let hidden = tags.count - displayed.count
-        return (displayed.joined(separator: "  "), hidden > 0 ? "  +\(hidden)" : "")
+        return (displayed.joined(separator: separator), hidden > 0 ? " +\(hidden)" : "")
+    }
+
+    static func topicHeaderText(
+        _ tags: [String],
+        accessibility: Bool,
+        separator: String = MoroL10n.Topics.tagSeparator
+    ) -> (display: String, accessibilityLabel: String) {
+        let (visible, remainder) = topicSummary(tags, accessibility: accessibility, separator: separator)
+        let display = MoroL10n.Topics.fromFollowedTopic(visible) + remainder
+        let accessibilityLabel = MoroL10n.Topics.fromFollowedTopic(tags.joined(separator: separator))
+        return (display, accessibilityLabel)
+    }
+
+    static func topicHeaderAttributedText(
+        _ tags: [String],
+        accessibility: Bool,
+        separator: String = MoroL10n.Topics.tagSeparator,
+        linkColor: Color? = nil,
+        enablesLinks: Bool = true
+    ) -> (attributed: AttributedString, hasOverflow: Bool, accessibilityLabel: String) {
+        let displayed = Array(tags.prefix(accessibility ? 1 : 2))
+        let hidden = tags.count - displayed.count
+        let remainder = hidden > 0 ? " +\(hidden)" : ""
+        let placeholder = "\u{FFFC}"
+        let template = MoroL10n.Topics.fromFollowedTopic(placeholder) + remainder
+        let accessibilityLabel = MoroL10n.Topics.fromFollowedTopic(tags.joined(separator: separator))
+
+        var topicsRun = AttributedString()
+        for (index, rawTag) in displayed.enumerated() {
+            if index > 0 {
+                topicsRun.append(AttributedString(separator))
+            }
+            var tagAttr = AttributedString(rawTag)
+            if enablesLinks, let url = followedTopicURL(for: rawTag) {
+                tagAttr.link = url
+                if let linkColor {
+                    tagAttr.foregroundColor = linkColor
+                }
+            }
+            topicsRun.append(tagAttr)
+        }
+
+        var result = AttributedString(template)
+        if let slot = result.range(of: placeholder) {
+            result.replaceSubrange(slot, with: topicsRun)
+        }
+        return (result, hidden > 0, accessibilityLabel)
     }
 
     /// Optional account cache for looking up avatar URLs
@@ -79,17 +156,16 @@ struct PostCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !followedTags.isEmpty {
-                let (visible, more) = Self.topicSummary(followedTags, accessibility: theme.dynamicTypeSize.isAccessibilitySize)
-                (Text(MoroL10n.Topics.title + "  ") + Text(verbatim: visible).fontWeight(.semibold) + Text(verbatim: more))
-                    .font(readingMetrics.contextHeaderFont)
-                    .foregroundStyle(theme.colors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .lineLimit(2)
-                    .accessibilityLabel(Text(MoroL10n.Topics.title + "  " + followedTags.joined(separator: "  ")))
-                    .padding(.leading, hideAvatar ? 0 : readingMetrics.timelineContentLeadingInset)
-                    .padding(.bottom, readingMetrics.contextBottomSpacing)
-                    .accessibilityIdentifier("timeline.topics.\(status.id)")
+            if displayMode != .quoted, !followedTags.isEmpty {
+                PostHeader(
+                    type: .followedTopics(
+                        tags: followedTags,
+                        onTagTap: { openFollowedTopic($0) },
+                        accessibilityIdentifier: "timeline.topics.\(status.id)"
+                    )
+                )
+                .padding(.leading, hideAvatar ? 0 : readingMetrics.timelineContentLeadingInset)
+                .padding(.bottom, readingMetrics.contextBottomSpacing)
             }
             if displayMode == .quoted {
                 postContent(
@@ -177,6 +253,20 @@ struct PostCard: View {
     }
     
     // MARK: - Post Content
+
+    private func openFollowedTopic(_ rawTagName: String) {
+        let tagName = Self.normalizedTopicName(rawTagName)
+        guard !tagName.isEmpty else { return }
+        if let onHashtagTap = actions.navigation?.onHashtagTap {
+            let key = tagName.lowercased()
+            let matchedURL = (status.displayStatus.tags ?? status.tags)?.first(where: {
+                Self.normalizedTopicName($0.name).lowercased() == key
+            })?.url ?? Self.followedTopicURL(for: tagName) ?? URL(string: "moro-topic://tag")!
+            onHashtagTap(tagName, matchedURL)
+        } else {
+            router.navigate(to: .hashtag(tagName))
+        }
+    }
 
     @ViewBuilder
     private func postContent(

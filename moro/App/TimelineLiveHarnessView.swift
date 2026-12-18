@@ -39,9 +39,13 @@ struct TimelineLiveHarnessView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $router.path) {
             TimelineHomeView(apiClient: client, cacheClientID: key, selectedTimeline: $selected,
                 isActive: !covered, bottomContentInset: 80, homeViewModel: model)
+                .navigationDestination(for: Route.self) { route in
+                    AppRouteViewFactory(apiClient: client, appState: appState, cacheManager: .shared)
+                        .view(for: route)
+                }
                 .overlay(alignment: .bottom) {
                     HStack {
                         if testsGaps {
@@ -133,11 +137,21 @@ final class TimelineLiveFixtureProtocol: URLProtocol, @unchecked Sendable {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let isHomeInitial = request.url!.path == "/api/v1/timelines/home" && query.isEmpty == false
+                && !query.contains { $0.name == "max_id" || $0.name == "since_id" }
             let isInitial = request.url!.path.contains("timelines") && query.isEmpty == false
                 && !query.contains { $0.name == "max_id" || $0.name == "since_id" }
             let posts: [Status]
             let testsTopics = ProcessInfo.processInfo.arguments.contains("UITEST_HOME_TOPICS")
-            if isInitial, testsTopics {
+            if testsTopics, request.url!.path.hasPrefix("/api/v1/timelines/tag/") {
+                let rawTag = String(request.url!.path.dropFirst("/api/v1/timelines/tag/".count))
+                let decodedTag = rawTag.removingPercentEncoding ?? rawTag
+                posts = [ThreadReadingFixtures.status(
+                    "topic-\(decodedTag)",
+                    own: false,
+                    content: "<p>Topic timeline for #\(decodedTag)</p>"
+                )]
+            } else if isHomeInitial, testsTopics {
                 let tags = Self.topicNames + ["swift"]
                 posts = [Status(id: "100", content: "<p>A small collection of reading notes.</p>",
                     createdAt: Date(), account: ThreadReadingFixtures.other, mediaAttachments: [],
@@ -166,6 +180,14 @@ final class TimelineLiveFixtureProtocol: URLProtocol, @unchecked Sendable {
                 data = (try? JSONSerialization.data(withJSONObject: Self.topicNames.enumerated().map {
                     ["name": $0.element, "url": "https://example.invalid/tags/\($0.offset)"]
                 })) ?? data
+            } else if testsTopics, request.url?.path.hasPrefix("/api/v1/tags/") == true {
+                let rawTag = String(request.url!.path.dropFirst("/api/v1/tags/".count))
+                let decodedTag = rawTag.removingPercentEncoding ?? rawTag
+                data = (try? JSONSerialization.data(withJSONObject: [
+                    "name": decodedTag,
+                    "url": "https://example.invalid/tags/\(rawTag)",
+                    "following": true,
+                ])) ?? data
             } else if testsTopics, request.url?.path == "/api/v1/accounts/relationships" {
                 let relationship = Relationship(id: "other", following: false, followedBy: false,
                     blocking: false, blockedBy: false, muting: false, mutingNotifications: false,

@@ -9,11 +9,35 @@ struct HomeTopicIndexTests {
 
     @Test func visualTopicSummaryKeepsTheFirstTagsAndCountsAllOthers() {
         let tags = ["#Swift", "#读书"] + (1...6).map { "#Topic\($0)" }
-        let normal = PostCard.topicSummary(tags, accessibility: false)
-        #expect(normal.visible == "#Swift  #读书" && normal.remainder == "  +6")
-        let large = PostCard.topicSummary(tags, accessibility: true)
-        #expect(large.visible == "#Swift" && large.remainder == "  +7")
-        #expect(PostCard.topicSummary(["#Swift"], accessibility: true).remainder.isEmpty)
+        let normal = PostCard.topicSummary(tags, accessibility: false, separator: "、")
+        #expect(normal.visible == "#Swift、#读书" && normal.remainder == " +6")
+        let large = PostCard.topicSummary(tags, accessibility: true, separator: "、")
+        #expect(large.visible == "#Swift" && large.remainder == " +7")
+        #expect(PostCard.topicSummary(["#Swift"], accessibility: true, separator: "、").remainder.isEmpty)
+
+        let header = PostCard.topicHeaderText(tags, accessibility: false, separator: "、")
+        #expect(header.display == MoroL10n.Topics.fromFollowedTopic("#Swift、#读书") + " +6")
+        #expect(header.accessibilityLabel == MoroL10n.Topics.fromFollowedTopic(tags.joined(separator: "、")))
+    }
+
+    @Test func followedTopicHeaderLinksEachVisibleTagIndependently() throws {
+        let tags = ["#Swift", "#读书", "#摄影"]
+        let rich = PostCard.topicHeaderAttributedText(tags, accessibility: false, separator: "、")
+        #expect(rich.hasOverflow)
+        #expect(String(rich.attributed.characters) == MoroL10n.Topics.fromFollowedTopic("#Swift、#读书") + " +1")
+
+        let linkedRuns: [(text: String, topic: String)] = rich.attributed.runs.compactMap { run in
+            guard let link = run.link, let name = PostCard.followedTopicName(from: link) else { return nil }
+            return (String(rich.attributed[run.range].characters), name)
+        }
+        #expect(linkedRuns.count == 2)
+        #expect(linkedRuns[0].text == "#Swift" && linkedRuns[0].topic == "Swift")
+        #expect(linkedRuns[1].text == "#读书" && linkedRuns[1].topic == "读书")
+
+        let single = PostCard.topicHeaderAttributedText(["#Swift", "#读书"], accessibility: false, separator: "、")
+        #expect(!single.hasOverflow)
+        let disabled = PostCard.topicHeaderAttributedText(["#Swift"], accessibility: false, separator: "、", enablesLinks: false)
+        #expect(disabled.attributed.runs.allSatisfy { $0.link == nil })
     }
 
     private func status(_ id: String = "1", author: Account? = nil,

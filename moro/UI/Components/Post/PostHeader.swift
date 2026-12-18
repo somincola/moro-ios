@@ -13,6 +13,7 @@ struct PostHeader: View {
         case boost(account: Account, onTap: (() -> Void)?)
         case reply(account: Account, inReplyToAccountID: String?, mentions: [Status.Mention]?, accountCache: AccountCache?, onUsernameTap: (() -> Void)?, onReplyToUserTap: ((Status.Mention) -> Void)?)
         case threadLink
+        case followedTopics(tags: [String], onTagTap: ((String) -> Void)? = nil, accessibilityIdentifier: String? = nil)
     }
     
     let type: HeaderType
@@ -32,6 +33,8 @@ struct PostHeader: View {
             replyHeader(account: account, inReplyToAccountID: inReplyToAccountID, mentions: mentions, accountCache: accountCache, onUsernameTap: onUsernameTap, onReplyToUserTap: onReplyToUserTap)
         case .threadLink:
             threadLinkHeader
+        case .followedTopics(let tags, let onTagTap, let accessibilityIdentifier):
+            followedTopicsHeader(tags: tags, onTagTap: onTagTap, accessibilityIdentifier: accessibilityIdentifier)
         }
     }
     
@@ -273,6 +276,76 @@ struct PostHeader: View {
         }
         .foregroundStyle(theme.colors.textSecondary)
     }
+
+    // MARK: - Followed Topics Header
+
+    @ViewBuilder
+    private func followedTopicsHeader(
+        tags: [String],
+        onTagTap: ((String) -> Void)?,
+        accessibilityIdentifier: String?
+    ) -> some View {
+        let metrics = readingMetrics
+        let isAccessibility = theme.dynamicTypeSize.isAccessibilitySize || dynamicTypeSize.isAccessibilitySize
+        let header = PostCard.topicHeaderAttributedText(
+            tags,
+            accessibility: isAccessibility,
+            linkColor: theme.colors.textSecondary,
+            enablesLinks: onTagTap != nil
+        )
+        HStack(alignment: .firstTextBaseline, spacing: theme.spacing.hairline) {
+            Image(systemName: "number")
+                .font(metrics.contextIconFont)
+                .accessibilityHidden(true)
+
+            followedTopicsText(
+                header: header,
+                tags: tags,
+                onTagTap: onTagTap,
+                isAccessibility: isAccessibility,
+                metrics: metrics,
+                accessibilityIdentifier: accessibilityIdentifier
+            )
+
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(theme.colors.textSecondary)
+    }
+
+    @ViewBuilder
+    private func followedTopicsText(
+        header: (attributed: AttributedString, hasOverflow: Bool, accessibilityLabel: String),
+        tags: [String],
+        onTagTap: ((String) -> Void)?,
+        isAccessibility: Bool,
+        metrics: MoroPostReadingMetrics,
+        accessibilityIdentifier: String?
+    ) -> some View {
+        let base = Text(header.attributed)
+            .font(metrics.contextHeaderFont)
+            .tint(theme.colors.textSecondary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .lineLimit(2)
+            .minimumScaleFactor(isAccessibility ? 0.85 : 1)
+            .environment(
+                \.openURL,
+                OpenURLAction { url in
+                    guard let name = PostCard.followedTopicName(from: url), let onTagTap else {
+                        return .discarded
+                    }
+                    onTagTap(name)
+                    return .handled
+                }
+            )
+            .modifier(OptionalAccessibilityIdentifier(id: accessibilityIdentifier))
+
+        if header.hasOverflow {
+            base.accessibilityLabel(Text(verbatim: header.accessibilityLabel))
+        } else {
+            base
+        }
+    }
     
     // MARK: - Helpers
     
@@ -303,5 +376,18 @@ struct PostHeader: View {
         let name = cachedAccount?.displayNameFormatted
             ?? formatMentionDisplayName(mention.username)
         return (name, { onReplyToUserTap?(mention) })
+    }
+}
+
+private struct OptionalAccessibilityIdentifier: ViewModifier {
+    let id: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let id {
+            content.accessibilityIdentifier(id)
+        } else {
+            content
+        }
     }
 }
