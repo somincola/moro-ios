@@ -6,6 +6,7 @@
 //
 
 import AVFoundation
+import Combine
 import SwiftUI
 import UIKit
 import PhotosUI
@@ -135,50 +136,41 @@ enum ComposeTextEditing {
     }
 }
 
+@MainActor
+private final class ComposeOwnedSessionBox: ObservableObject {
+    // Avoid synthesized isolated teardown on the iOS 26.0–26.2 concurrency runtime.
+    nonisolated deinit {}
+    let session: ComposeLiveSession?
+
+    init(session: ComposeLiveSession?) {
+        self.session = session
+    }
+}
+
 struct ComposeView: View {
-    @StateObject private var viewModel: ComposeViewModel
-    @StateObject private var autocomplete: ComposeAutocompleteModel
-    @ObservedObject private var settings = AppSettings.shared
-    @Environment(\.moroTheme) private var theme
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceEmojiMotion
-    @Environment(\.accessibilityPlayAnimatedImages) private var systemPlaysAnimatedImages
-    @State private var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
-    @EnvironmentObject private var appState: AppState
-    
-    @State private var selectedPhotos: [PhotosPickerItem] = []
-    @State private var destination: ComposeDestination?
-    @State private var pendingAccountPickerSelectionID: String?
-    @State private var pendingRemoteMediaSwitchTargetID: String?
-    @State private var showsCameraAccessAlert = false
-    @State private var isExpandedEditor = false
-    @State private var inputMode: ComposeInputMode = .keyboard
-    @State private var emojiPickerHeight = ComposeInputLayout.defaultEmojiPickerHeight
-    @State private var textSelection: NSRange
-    @State private var textSelectionCommand: ComposeTextSelectionCommand?
-    @State private var editingAltText: String = ""
-    @State private var hasMarkedText = false
-    @State private var completedAutocompleteToken: ComposeAutocompleteToken?
-    @State private var emojiInput = ComposeEmojiInputTarget()
-    @State private var pendingScheduledDate = ComposeViewModel.defaultScheduledDate()
-    @State private var hasProcessedSharedImport = false
-    @StateObject private var sharedEditingSession = SharedComposeEditingSession()
-    @State private var sharedImportTask: Task<Void, Never>?
-    @State private var attemptedSharedImportIDs: Set<String> = []
-    @State private var pendingSharedImportIDs: Set<String> = []
-    @State private var sharedImportMessage: String?
-    @State private var mediaImportFeedback: AppFeedbackMessage?
-    @State private var sharedImportInterrupted = false
-    @State private var isCompletingPublish = false
-    @State private var publishFailureMessage: String?
-    @State private var publishDraftSaved: Bool?
-    
-    private let draftStore: ComposeDraftStore
-    private let sharedImport: SharedComposeAttachmentImportPayload?
+    private let externalSession: ComposeLiveSession?
+    @StateObject private var ownedSession: ComposeOwnedSessionBox
     private let onDismiss: (() -> Void)?
-    let onPublish: ((Status) -> Void)?
-    
+    private let onMinimize: (() -> Void)?
+    private let onSwitchToInline: (() -> Void)?
+    private let onFinishDismiss: ((ComposeLiveSession, Bool) -> Void)?
+
+    /// Coordinator-managed initializer backed by a scene-scoped `ComposeLiveSession`.
+    init(
+        session: ComposeLiveSession,
+        onMinimize: (() -> Void)? = nil,
+        onSwitchToInline: (() -> Void)? = nil,
+        onFinishDismiss: ((ComposeLiveSession, Bool) -> Void)? = nil
+    ) {
+        self.externalSession = session
+        _ownedSession = StateObject(wrappedValue: ComposeOwnedSessionBox(session: nil))
+        self.onDismiss = nil
+        self.onMinimize = onMinimize
+        self.onSwitchToInline = onSwitchToInline
+        self.onFinishDismiss = onFinishDismiss
+    }
+
+    /// Standalone initializer owning its own `ComposeLiveSession` for harnesses and fallbacks.
     init(
         context: ComposeViewModel.ComposeContext,
         apiClient: MastodonAPI,
@@ -191,29 +183,139 @@ struct ComposeView: View {
         onDismiss: (() -> Void)? = nil,
         onPublish: ((Status) -> Void)? = nil
     ) {
-        let resolvedDraftStore = draftStore ?? ComposeDraftStore.shared
-        let resolvedViewModel = ComposeViewModel(
-            context: context,
-            apiClient: apiClient,
-            currentUserID: currentUserID,
-            accountSwitching: accountSwitching,
-            accountCache: accountCache,
-            initialDraft: initialDraft
-        )
-        resolvedViewModel.configureSharedImportRecovery(using: resolvedDraftStore)
-        self.draftStore = resolvedDraftStore
-        self.sharedImport = sharedImport
+        self.externalSession = nil
         self.onDismiss = onDismiss
-        _viewModel = StateObject(wrappedValue: resolvedViewModel)
-        _autocomplete = StateObject(wrappedValue: ComposeAutocompleteModel(apiClient: apiClient))
-        _textSelection = State(
-            initialValue: NSRange(
-                location: (resolvedViewModel.content as NSString).length,
-                length: 0
+        self.onMinimize = nil
+        self.onSwitchToInline = nil
+        self.onFinishDismiss = nil
+        _ownedSession = StateObject(wrappedValue: ComposeOwnedSessionBox(
+            session: ComposeLiveSession(
+                context: context,
+                apiClient: apiClient,
+                currentUserID: currentUserID,
+                accountSwitching: accountSwitching,
+                draftStore: draftStore,
+                initialDraft: initialDraft,
+                accountCache: accountCache,
+                sharedImport: sharedImport,
+                onPublish: onPublish
             )
-        )
+        ))
+    }
+
+    var body: some View {
+        if let session = externalSession ?? ownedSession.session {
+            ComposeEditorContentView(
+                session: session,
+                viewModel: session.viewModel,
+                autocomplete: session.autocomplete,
+                onDismiss: onDismiss,
+                onMinimize: onMinimize,
+                onSwitchToInline: onSwitchToInline,
+                onFinishDismiss: onFinishDismiss
+            )
+        }
+    }
+}
+
+private struct ComposeEditorContentView: View {
+    @ObservedObject var session: ComposeLiveSession
+    @ObservedObject var viewModel: ComposeViewModel
+    @ObservedObject var autocomplete: ComposeAutocompleteModel
+    @ObservedObject private var settings = AppSettings.shared
+    @Environment(\.moroTheme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceEmojiMotion
+    @Environment(\.accessibilityPlayAnimatedImages) private var systemPlaysAnimatedImages
+    @State private var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @EnvironmentObject private var appState: AppState
+
+    @State private var selectedPhotos: [PhotosPickerItem] = []
+    @State private var destination: ComposeDestination?
+    @State private var pendingAccountPickerSelectionID: String?
+    @State private var pendingRemoteMediaSwitchTargetID: String?
+    @State private var showsCameraAccessAlert = false
+    @State private var inputMode: ComposeInputMode = .keyboard
+    @State private var emojiPickerHeight = ComposeInputLayout.defaultEmojiPickerHeight
+    @State private var textSelection: NSRange
+    @State private var textSelectionCommand: ComposeTextSelectionCommand?
+    @State private var editingAltText: String = ""
+    @State private var hasMarkedText = false
+    @State private var completedAutocompleteToken: ComposeAutocompleteToken?
+    @State private var emojiInput = ComposeEmojiInputTarget()
+    @State private var pendingScheduledDate = ComposeViewModel.defaultScheduledDate()
+    @State private var isCompletingPublish = false
+
+    private let onDismiss: (() -> Void)?
+    private let onMinimize: (() -> Void)?
+    private let onSwitchToInline: (() -> Void)?
+    private let onFinishDismiss: ((ComposeLiveSession, Bool) -> Void)?
+
+    private var draftStore: ComposeDraftStore { session.draftStore }
+    private var sharedImport: SharedComposeAttachmentImportPayload? { session.initialSharedImport }
+    private var sharedEditingSession: SharedComposeEditingSession { session.sharedEditingSession }
+    private var onPublish: ((Status) -> Void)? { session.onPublish }
+
+    private var isExpandedEditor: Bool {
+        get { session.isExpandedEditor }
+        nonmutating set { session.isExpandedEditor = newValue }
+    }
+    private var hasProcessedSharedImport: Bool {
+        get { session.hasProcessedSharedImport }
+        nonmutating set { session.hasProcessedSharedImport = newValue }
+    }
+    private var sharedImportTask: Task<Void, Never>? {
+        get { session.sharedImportTask }
+        nonmutating set { session.sharedImportTask = newValue }
+    }
+    private var attemptedSharedImportIDs: Set<String> {
+        get { session.attemptedSharedImportIDs }
+        nonmutating set { session.attemptedSharedImportIDs = newValue }
+    }
+    private var pendingSharedImportIDs: Set<String> {
+        get { session.pendingSharedImportIDs }
+        nonmutating set { session.pendingSharedImportIDs = newValue }
+    }
+    private var sharedImportMessage: String? {
+        get { session.sharedImportMessage }
+        nonmutating set { session.sharedImportMessage = newValue }
+    }
+    private var mediaImportFeedback: AppFeedbackMessage? {
+        get { session.mediaImportFeedback }
+        nonmutating set { session.mediaImportFeedback = newValue }
+    }
+    private var sharedImportInterrupted: Bool {
+        get { session.sharedImportInterrupted }
+        nonmutating set { session.sharedImportInterrupted = newValue }
+    }
+    private var publishFailureMessage: String? {
+        get { session.publishFailureMessage }
+        nonmutating set { session.publishFailureMessage = newValue }
+    }
+    private var publishDraftSaved: Bool? {
+        get { session.publishDraftSaved }
+        nonmutating set { session.publishDraftSaved = newValue }
+    }
+
+    init(
+        session: ComposeLiveSession,
+        viewModel: ComposeViewModel,
+        autocomplete: ComposeAutocompleteModel,
+        onDismiss: (() -> Void)?,
+        onMinimize: (() -> Void)?,
+        onSwitchToInline: (() -> Void)?,
+        onFinishDismiss: ((ComposeLiveSession, Bool) -> Void)?
+    ) {
+        self.session = session
+        self.viewModel = viewModel
+        self.autocomplete = autocomplete
+        self.onDismiss = onDismiss
+        self.onMinimize = onMinimize
+        self.onSwitchToInline = onSwitchToInline
+        self.onFinishDismiss = onFinishDismiss
+        _textSelection = State(initialValue: session.textSelection)
         _textSelectionCommand = State(initialValue: nil)
-        self.onPublish = onPublish
     }
     
     private var currentPostingAccount: Account? {
@@ -272,6 +374,20 @@ struct ComposeView: View {
                                 destination = .discardConfirmation
                             } else {
                                 discardDraftAndDismiss()
+                            }
+                        },
+                        onMinimize: onMinimize.map { minimizeAction in
+                            {
+                                inputMode = .idle
+                                session.textSelection = textSelection
+                                minimizeAction()
+                            }
+                        },
+                        onSwitchToInline: onSwitchToInline.map { dockAction in
+                            {
+                                inputMode = .idle
+                                session.textSelection = textSelection
+                                dockAction()
                             }
                         },
                         onToggleExpand: {
@@ -344,11 +460,14 @@ struct ComposeView: View {
                         accountSyncTaskID: "\(viewModel.activeAccountRevision)|\(accountHost ?? "")",
                         accountSwitchMediaFeedback: viewModel.accountSwitchMediaFeedback,
                         onAppear: {
+                            session.isSceneActive = (scenePhase == .active)
                             sharedEditingSession.activate()
                             startSharedImports()
                         },
                         onDisappear: {
-                            viewModel.cancelLiveActivityIfNeeded()
+                            if onMinimize == nil {
+                                viewModel.cancelLiveActivityIfNeeded()
+                            }
                             if isCompletingPublish {
                                 AppLogger.debug("[Compose] Published composer disappeared")
                             }
@@ -383,6 +502,9 @@ struct ComposeView: View {
                         }
                     )
                 )
+                .onChange(of: textSelection) { _, newSelection in
+                    session.textSelection = newSelection
+                }
                 .onChange(of: viewModel.replyPrefixRewriteRevision) { _, _ in
                     let delta = viewModel.lastReplyPrefixRewriteDelta
                     guard delta != 0 else { return }
@@ -494,7 +616,10 @@ struct ComposeView: View {
             types: Array(types.prefix(acceptedItems.count)))
         guard !reservationIDs.isEmpty else { return }
 
-        Task {
+        let taskID = UUID()
+        let liveSession = session
+        liveSession.photoImportTasks[taskID] = Task { @MainActor in
+            defer { liveSession.photoImportTasks.removeValue(forKey: taskID) }
             await handlePhotoSelections(
                 acceptedItems,
                 reservationIDs: reservationIDs
@@ -503,6 +628,7 @@ struct ComposeView: View {
     }
 
     private func handleScenePhaseChange(_ newPhase: ScenePhase) {
+        session.isSceneActive = (newPhase == .active)
         if newPhase == .background {
             autosaveDraftIfNeeded()
             if sharedImportTask != nil { sharedImportInterrupted = true }
@@ -1261,7 +1387,7 @@ struct ComposeView: View {
             }
         }
         viewModel.clearActiveDraftReference()
-        dismissComposer()
+        dismissComposer(discardDraft: true)
     }
     
     // MARK: - Actions
@@ -1364,13 +1490,14 @@ struct ComposeView: View {
         // Ask iOS for extra time so a batch keeps uploading for a while after the person
         // switches away. If the time runs out, the batch resumes on returning (see scenePhase).
         let backgroundAssertion = SharedImportBackgroundAssertion()
+        let liveSession = session
         sharedImportTask = Task { @MainActor in
             defer {
-                sharedImportTask = nil
+                liveSession.sharedImportTask = nil
                 backgroundAssertion.end()
-                if sharedImportInterrupted, scenePhase == .active, !pendingSharedImportIDs.isEmpty {
+                if liveSession.sharedImportInterrupted, liveSession.isSceneActive, !liveSession.pendingSharedImportIDs.isEmpty {
                     // The batch was cut short by going to the background; resume it once.
-                    sharedImportInterrupted = false
+                    liveSession.sharedImportInterrupted = false
                     startSharedImports(retry: true)
                 }
             }
@@ -1663,13 +1790,13 @@ struct ComposeView: View {
         }
     }
 
-    private func dismissComposer() {
-        viewModel.cancelSharedImports()
-        viewModel.cleanupMediaStaging()
-        viewModel.cancelLiveActivityIfNeeded()
-        sharedImportTask?.cancel()
-        sharedEditingSession.finish()
+    private func dismissComposer(discardDraft: Bool = false) {
         inputMode = .idle
+        if let onFinishDismiss {
+            onFinishDismiss(session, discardDraft)
+            return
+        }
+        session.teardown(discardDraft: discardDraft)
         if let onDismiss {
             onDismiss()
         } else {
@@ -3480,6 +3607,8 @@ private struct ComposeNavigationChromeModifier: ViewModifier {
     let primaryActionTitle: String
     let publishingButtonText: String
     let onCancel: () -> Void
+    let onMinimize: (() -> Void)?
+    let onSwitchToInline: (() -> Void)?
     let onToggleExpand: () -> Void
     let onPreview: () -> Void
     let onMediaOrder: () -> Void
@@ -3489,18 +3618,36 @@ private struct ComposeNavigationChromeModifier: ViewModifier {
         content
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
-            // Block swipe-to-dismiss while there's unsaved content so the user is routed
-            // through the Cancel button's save-draft / discard confirmation instead of
-            // silently losing the post.
-            .interactiveDismissDisabled(hasDraftableContent)
+            // When coordinator-managed, swipe-down minimizes non-empty drafts instead of
+            // discarding them; standalone callers keep swipe blocked when unsaved.
+            .interactiveDismissDisabled(onMinimize != nil ? isPublishingOrClosing : hasDraftableContent)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItemGroup(placement: .cancellationAction) {
                     MoroToolbarButton(MoroL10n.Common.cancel, kind: .close, action: onCancel)
                         .disabled(isPublishingOrClosing)
+
+                    if let onMinimize {
+                        Button(action: onMinimize) {
+                            Image(systemName: "chevron.down")
+                        }
+                        .disabled(isPublishingOrClosing)
+                        .accessibilityLabel(Text(MoroL10n.Compose.minimizeAccessibilityLabel))
+                        .accessibilityIdentifier("compose.minimizeButton")
+                    }
                 }
 
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Menu {
+                        if let onSwitchToInline {
+                            Button(action: onSwitchToInline) {
+                                Label(
+                                    MoroL10n.Compose.inlineDockAction,
+                                    systemImage: "rectangle.bottomthird.inset.filled"
+                                )
+                            }
+                            .accessibilityIdentifier("compose.dockInline")
+                        }
+
                         Button(action: onToggleExpand) {
                             Label(
                                 isExpandedEditor ? MoroL10n.ComposeReading.collapse : MoroL10n.ComposeReading.expand,

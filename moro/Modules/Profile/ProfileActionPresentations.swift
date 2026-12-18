@@ -37,24 +37,15 @@ private struct ProfileActionPresentationsModifier: ViewModifier {
             .sheet(item: $actionSurface.boostDialogStatus) { status in
                 boostDialog(for: status)
             }
-            .fullScreenCover(item: $actionSurface.composeContext) { wrapper in
-                ComposeView(
-                    context: wrapper.context,
-                    apiClient: apiClient,
-                    currentUserID: appState.currentAccount?.id,
-                    accountSwitching: ComposeAccountSwitching.live(
-                        sessions: settingsContext.accountSessions,
-                        activeSessionID: settingsContext.activeSessionID
-                    ),
-                    initialDraft: wrapper.draft,
-                    onDismiss: { actionSurface.composeContext = nil }
-                ) { _ in
+            .routedComposePresentation(
+                actionSurface: actionSurface,
+                apiClient: apiClient,
+                onPublish: { _, _ in
                     Task {
                         await refreshProfile()
                     }
                 }
-                .environmentObject(appState)
-            }
+            )
             .sheet(item: $actionSurface.reportStatus) { status in
                 ReportView(
                     status: status,

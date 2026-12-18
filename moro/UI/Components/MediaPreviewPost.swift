@@ -52,12 +52,20 @@ struct MediaPreviewPostSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         if let post, let handlers = post.interactions {
+            let routedCoordinator = post.closeBeforeAction != nil ? post.settingsContext.composeCoordinator : nil
             content
-                .modifier(PostInteractionSheets(actionSurface: handlers.actionSurface,
-                    interactionService: handlers.interactionService, apiClient: handlers.apiClient,
-                    composeAsSheet: true, onComposeDismiss: { video?.resumeAfterComposer() }))
+                .modifier(PostInteractionSheets(
+                    actionSurface: handlers.actionSurface,
+                    interactionService: handlers.interactionService,
+                    apiClient: handlers.apiClient,
+                    composeAsSheet: true,
+                    onBeforeForwardCompose: { video?.pauseForComposer() },
+                    onComposeDismiss: { video?.resumeAfterComposer() },
+                    dismissOverlyingModalForCompose: post.closeBeforeAction
+                ))
                 .environmentObject(handlers.appState)
                 .environment(\.settingsContext, post.settingsContext)
+                .environment(\.composeSessionCoordinator, routedCoordinator)
                 .moroTheme(post.theme)
                 .onReceive(handlers.actionSurface.$composeContext) { context in
                     if context != nil { video?.pauseForComposer() }

@@ -237,22 +237,13 @@ struct HashtagView: View {
         } message: {
             Text(MoroL10n.ComposeDrafts.deleteConfirmMessage)
         }
-        .fullScreenCover(item: $actionSurface.composeContext) { wrapper in
-            ComposeView(
-                context: wrapper.context,
-                apiClient: apiClient,
-                currentUserID: appState.currentAccount?.id,
-                accountSwitching: ComposeAccountSwitching.live(
-                    sessions: settingsContext.accountSessions,
-                    activeSessionID: settingsContext.activeSessionID
-                ),
-                initialDraft: wrapper.draft,
-                onDismiss: { actionSurface.composeContext = nil }
-            ) { _ in
+        .routedComposePresentation(
+            actionSurface: actionSurface,
+            apiClient: apiClient,
+            onPublish: { _, _ in
                 Task { await viewModel.refresh() }
             }
-            .environmentObject(appState)
-        }
+        )
         .sheet(item: $actionSurface.reportStatus) { status in
             ReportView(
                 status: status,

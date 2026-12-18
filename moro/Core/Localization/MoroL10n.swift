@@ -635,6 +635,35 @@ public enum MoroL10n {
         public static var toolbarDrafts: String { text("compose.toolbar.drafts") }
         public static var toolbarSchedule: String { text("compose.toolbar.schedule") }
         public static var toolbarLanguage: String { text("compose.toolbar.language") }
+
+        // Minimize & inline dock (#61)
+        public static var minimizeAction: String { text("compose.minimize.action") }
+        public static var minimizeAccessibilityLabel: String { text("compose.minimize.accessibilityLabel") }
+        public static var inlineDockAction: String { text("compose.inline.dockAction") }
+        public static var inlineExpandAction: String { text("compose.inline.expandAction") }
+        public static func inlineReplyingTo(_ handle: String) -> String { format("compose.inline.replyingTo", handle) }
+        public static func inlineQuoting(_ handle: String) -> String { format("compose.inline.quoting", handle) }
+        public static var inlineEditing: String { text("compose.inline.editing") }
+        public static var minimizedNewPost: String { text("compose.minimized.newPost") }
+        public static func minimizedReplyTo(_ handle: String) -> String { format("compose.minimized.replyTo", handle) }
+        public static func minimizedQuote(_ handle: String) -> String { format("compose.minimized.quote", handle) }
+        public static var minimizedEditing: String { text("compose.minimized.editing") }
+        public static func minimizedUploading(_ completed: Int, _ total: Int) -> String {
+            format("compose.minimized.uploading", Int64(completed), Int64(total))
+        }
+        public static var minimizedUploadFailed: String { text("compose.minimized.uploadFailed") }
+        public static var minimizedRestoreHint: String { text("compose.minimized.restoreHint") }
+        public static var minimizedCloseAccessibility: String { text("compose.minimized.closeAccessibility") }
+        public static var minimizedSavedToast: String { text("compose.minimized.savedToast") }
+        public static var conflictTitle: String { text("compose.conflict.title") }
+        public static var conflictMessage: String { text("compose.conflict.message") }
+        public static var conflictMessageNoDraft: String { text("compose.conflict.messageNoDraft") }
+        public static var conflictResume: String { text("compose.conflict.resume") }
+        public static var conflictSaveAndNew: String { text("compose.conflict.saveAndNew") }
+        public static var conflictDiscardAndNew: String { text("compose.conflict.discardAndNew") }
+        public static var unsavedMinimizedSwitchTitle: String { text("compose.accountSwitch.unsavedMinimizedTitle") }
+        public static var unsavedMinimizedSwitchMessage: String { text("compose.accountSwitch.unsavedMinimizedMessage") }
+        public static var discardAndSwitch: String { text("compose.accountSwitch.discardAndSwitch") }
     }
 
     public enum InteractionsCustomization {

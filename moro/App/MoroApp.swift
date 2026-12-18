@@ -59,6 +59,8 @@ struct MoroApp: App {
                     publishingHarness.preferredColorScheme(colorScheme)
                 } else if shouldUseComposeAccountSwitchHarness {
                     composeAccountSwitchHarness.preferredColorScheme(colorScheme)
+                } else if shouldUseComposeMinimizeHarness {
+                    composeMinimizeHarness.preferredColorScheme(colorScheme)
                 } else if shouldUsePostSwipeHarness {
                     postSwipeHarness.preferredColorScheme(colorScheme)
                 } else if shouldUsePostTextCollapseHarness {
@@ -236,6 +238,20 @@ struct MoroApp: App {
     @ViewBuilder private var composeAccountSwitchHarness: some View {
         #if DEBUG
         ComposeAccountSwitchingHarnessView().moroTheme(MoroTheme(accent: .monochrome))
+        #endif
+    }
+
+    private var shouldUseComposeMinimizeHarness: Bool {
+        #if DEBUG
+        launchArguments.contains("UITEST_COMPOSE_MINIMIZE")
+        #else
+        false
+        #endif
+    }
+
+    @ViewBuilder private var composeMinimizeHarness: some View {
+        #if DEBUG
+        ComposeMinimizeHarnessView().moroTheme(MoroTheme(accent: .monochrome))
         #endif
     }
 

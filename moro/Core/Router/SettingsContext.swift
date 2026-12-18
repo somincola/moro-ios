@@ -18,6 +18,7 @@ struct SettingsContext {
     /// Nil outside the main shell; callers fall back to the web profile.
     var onOpenAccount: ((String) -> Void)? = nil
     var tabCoordinator: RootTabCoordinator? = nil
+    var composeCoordinator: ComposeSessionCoordinator? = nil
     var isSettingsTab = false
 
     var activeAccountHandle: String? {

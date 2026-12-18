@@ -48,6 +48,8 @@ struct MainTabView: View {
     @Environment(\.cacheManager) private var cacheManager
     @Environment(\.openURL) private var systemOpenURL
     @Environment(\.moroSceneRoutingBridge) private var sceneRoutingBridge
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var appState: AppState
 
     let apiClient: MastodonAPI
@@ -60,6 +62,7 @@ struct MainTabView: View {
     private let showcaseStart: ShowcaseStart?
 
     @StateObject private var coordinator: RootTabCoordinator
+    @StateObject private var composeCoordinator = ComposeSessionCoordinator()
     @StateObject private var threadSplitSelection = ThreadSplitSelection()
     @ObservedObject private var notificationUnreadStore = NotificationUnreadStore.shared
     @ObservedObject private var inboxUnreadStore = InboxUnreadStore.shared
@@ -102,7 +105,7 @@ struct MainTabView: View {
             sessionID: activeSessionID,
             isActive: scenePhase == .active,
             isUnobstructed: coordinator.presentedSheet == nil
-                && coordinator.composeContext == nil && !coordinator.showAddAccountLogin
+                && !coordinator.isFullComposerPresented && !coordinator.showAddAccountLogin
         )
     }
 
@@ -126,7 +129,11 @@ struct MainTabView: View {
         AccountSwitcherConfiguration(
             sessions: accountSessions,
             activeSessionID: activeSessionID,
-            onSwitch: onSwitchAccount,
+            onSwitch: { sessionID in
+                composeCoordinator.confirmBeforeAccountChange {
+                    onSwitchAccount(sessionID)
+                }
+            },
             onAddAccount: { coordinator.showAddAccountLogin = true },
             onPresentationChange: { coordinator.isAccountSwitcherPresented = $0 }
         )
@@ -144,7 +151,7 @@ struct MainTabView: View {
             ?? accountSessions.first?.account
     }
 
-    var body: some View {
+    private var shellStack: some View {
         ZStack(alignment: .topLeading) {
             MainShellContainerRepresentable(
                 coordinator: coordinator,
@@ -161,14 +168,24 @@ struct MainTabView: View {
                 additionalRootView: additionalRootView(for:)
             )
 
+            ComposeOverlayHost(
+                composeCoordinator: composeCoordinator,
+                tabCoordinator: coordinator,
+                fallbackAccount: currentDrawerAccount,
+                onAfterSheetDismiss: consumePendingSharedDraftIfNeeded
+            )
+            .zIndex(40)
+
             MoroNavigationDrawerHost(
                 coordinator: coordinator,
                 currentAccount: currentDrawerAccount,
                 accountSessions: accountSessions,
                 activeSessionID: activeSessionID,
                 onSwitchAccount: { sessionID in
-                    coordinator.popAllToRoot()
-                    onSwitchAccount(sessionID)
+                    composeCoordinator.confirmBeforeAccountChange {
+                        coordinator.popAllToRoot()
+                        onSwitchAccount(sessionID)
+                    }
                 },
                 onAddAccount: {
                     coordinator.popAllToRoot()
@@ -182,26 +199,53 @@ struct MainTabView: View {
         // so the tab bar controller reaches the display edge: on iPhone Duo the status bar
         // sits on the side, and a shell inset from that edge keeps its bars horizontal.
         .ignoresSafeArea(.container)
-        .fullScreenCover(item: $coordinator.composeContext, onDismiss: consumePendingSharedDraftIfNeeded) { wrapper in
-            ComposeView(
-                context: wrapper.context,
-                apiClient: apiClient,
-                currentUserID: appState.currentAccount?.id,
-                accountSwitching: ComposeAccountSwitching.live(
-                    sessions: accountSessions,
-                    activeSessionID: activeSessionID
-                ),
-                initialDraft: wrapper.draft,
-                sharedImport: wrapper.sharedImport,
-                onDismiss: { coordinator.composeContext = nil }
-            ) { _ in }
-            .environmentObject(appState)
+        .background(composeSheetHost)
+        .onChange(of: coordinator.composeContext?.id, initial: true) { _, _ in
+            guard let wrapper = coordinator.composeContext else { return }
+            coordinator.composeContext = nil
+            configureComposeCoordinator()
+            composeCoordinator.open(ComposeLaunchRequest(wrapper: wrapper))
         }
+    }
+
+    private var composeSheetHost: some View {
+        let allowInline = ComposeInlineLayoutPolicy.supportsInlineDock(
+            verticalSizeClass: verticalSizeClass,
+            dynamicTypeSize: dynamicTypeSize
+        )
+        return Color.clear
+            .sheet(
+                item: $composeCoordinator.presentedSheetSession,
+                onDismiss: {
+                    composeCoordinator.handleSheetDismissed(
+                        onAfterDismiss: consumePendingSharedDraftIfNeeded
+                    )
+                }
+            ) { session in
+                ComposeView(
+                    session: session,
+                    onMinimize: { composeCoordinator.minimize() },
+                    onSwitchToInline: allowInline ? { composeCoordinator.switchToInlineDock() } : nil,
+                    onFinishDismiss: { finished, discardDraft in
+                        composeCoordinator.finishSession(finished, discardDraft: discardDraft)
+                    }
+                )
+                .environmentObject(appState)
+                .moroNavigationSheetSurface(detents: [.large])
+            }
+            .onChange(of: verticalSizeClass) { _, _ in configureComposeCoordinator() }
+            .onChange(of: dynamicTypeSize) { _, _ in configureComposeCoordinator() }
+            .onChange(of: accountSessions.map(\.id)) { _, _ in configureComposeCoordinator() }
+    }
+
+    var body: some View {
+        shellStack
         .sheet(item: $coordinator.presentedSheet, onDismiss: coordinator.runActionsAfterSheetDismiss) { destination in
             switch destination {
             case .settings:
                 SettingsSheetView(apiClient: apiClient)
                     .environment(\.settingsContext, settingsContext)
+                    .environment(\.composeSessionCoordinator, composeCoordinator)
                     .environment(\.activeAccountKey, activeSessionID ?? "no-active-session")
                     .moroNavigationSheetSurface(detents: [.large])
             case .navigationCustomization:
@@ -225,6 +269,7 @@ struct MainTabView: View {
                 )
                 .environment(\.activeAccountKey, activeSessionID ?? "no-active-session")
                 .environment(\.settingsContext, settingsContext)
+                .environment(\.composeSessionCoordinator, composeCoordinator)
                 .environment(\.settingsPresentationAction) {
                     coordinator.dismissPresentedSheet { coordinator.presentSettings() }
                 }
@@ -240,6 +285,7 @@ struct MainTabView: View {
             }
         }
         .onAppear {
+            configureComposeCoordinator()
             consumePendingQuickActionIfNeeded()
             consumePendingShortcutActionIfNeeded()
             consumePendingSpotlightTargetIfNeeded()
@@ -254,6 +300,7 @@ struct MainTabView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: SharedComposeHandoff.received)) { _ in
             guard scenePhase == .active else { return }
+            if composeCoordinator.handleIncomingSharedHandoffIfMinimized() { return }
             consumePendingSharedDraftIfNeeded()
         }
         .onReceive(NotificationCenter.default.publisher(for: AppQuickActionCenter.didReceiveDestination)) { _ in
@@ -296,6 +343,7 @@ struct MainTabView: View {
             await instanceMetadataLoad
         }
         .onChange(of: scenePhase) { _, newPhase in
+            composeCoordinator.handleScenePhaseChange(newPhase)
             syncHomeScreenQuickActions()
             guard newPhase == .active else { return }
             coordinator.noteAppBecameActive()
@@ -319,6 +367,7 @@ struct MainTabView: View {
             }
         }
         .onChange(of: activeSessionID) { _, _ in
+            configureComposeCoordinator()
             consumePendingQuickActionIfNeeded()
             consumePendingShortcutActionIfNeeded()
             consumePendingSpotlightTargetIfNeeded()
@@ -346,6 +395,42 @@ struct MainTabView: View {
         }
     }
 
+    private func configureComposeCoordinator() {
+        coordinator.composeSessionCoordinator = composeCoordinator
+        let allowInlineDock = ComposeInlineLayoutPolicy.supportsInlineDock(
+            verticalSizeClass: verticalSizeClass,
+            dynamicTypeSize: dynamicTypeSize
+        )
+        let currentAPIClient = apiClient
+        let currentAppState = appState
+        let sessions = accountSessions
+        let sessionID = activeSessionID
+        composeCoordinator.configure(
+            dismissOverlyingRootSheet: { [weak coordinator] then in
+                if let coordinator {
+                    coordinator.dismissPresentedSheet(then: then)
+                } else {
+                    then()
+                }
+            },
+            inlineDockAllowed: { allowInlineDock },
+            sessionFactory: { request in
+                ComposeLiveSession(
+                    context: request.wrapper.context,
+                    apiClient: currentAPIClient,
+                    currentUserID: currentAppState.currentAccount?.id,
+                    accountSwitching: ComposeAccountSwitching.live(
+                        sessions: sessions,
+                        activeSessionID: sessionID
+                    ),
+                    initialDraft: request.wrapper.draft,
+                    sharedImport: request.wrapper.sharedImport,
+                    onPublish: request.onPublish
+                )
+            }
+        )
+    }
+
     private func refreshInstanceMetadataIfNeeded() async {
         _ = try? await InstanceMetadataStore.shared.load(apiClient: apiClient)
     }
@@ -353,14 +438,21 @@ struct MainTabView: View {
     private var settingsContext: SettingsContext {
         SettingsContext(
             onLogout: {
-                coordinator.dismissPresentedSheet()
-                onLogout()
+                coordinator.dismissPresentedSheet {
+                    composeCoordinator.confirmBeforeAccountChange {
+                        onLogout()
+                    }
+                }
             },
             accountSessions: accountSessions,
             activeSessionID: activeSessionID,
             onSwitchAccount: { sessionID in
-                coordinator.popAllToRoot()
-                coordinator.dismissPresentedSheet { onSwitchAccount(sessionID) }
+                coordinator.dismissPresentedSheet {
+                    composeCoordinator.confirmBeforeAccountChange {
+                        coordinator.popAllToRoot()
+                        onSwitchAccount(sessionID)
+                    }
+                }
             },
             onAddAccount: {
                 coordinator.popAllToRoot()
@@ -373,7 +465,8 @@ struct MainTabView: View {
                 // Push once the sheet is gone so the profile lands on the visible stack.
                 coordinator.dismissPresentedSheet { coordinator.navigate(to: .accountLookup(acct)) }
             },
-            tabCoordinator: coordinator
+            tabCoordinator: coordinator,
+            composeCoordinator: composeCoordinator
         )
     }
 
@@ -382,6 +475,7 @@ struct MainTabView: View {
             AnyView(
                 HomeTabRootView(
                     coordinator: coordinator,
+                    composeCoordinator: composeCoordinator,
                     apiClient: apiClient,
                     cacheClientID: activeSessionID ?? "no-active-session"
                 )
@@ -477,6 +571,7 @@ struct MainTabView: View {
                 .environment(\.activeAccountKey, activeSessionID ?? "no-active-session")
                 .environment(\.mastodonAPIClient, apiClient)
                 .environment(\.settingsContext, settingsContext)
+                .environment(\.composeSessionCoordinator, composeCoordinator)
                 .environment(\.settingsPresentationAction) {
                     coordinator.presentSettings()
                 }
@@ -652,7 +747,9 @@ struct MainTabView: View {
 
         if let requestedSessionID = request.sessionID, requestedSessionID != activeSessionID {
             if accountSessions.contains(where: { $0.id == requestedSessionID }) {
-                onSwitchAccount(requestedSessionID)
+                composeCoordinator.confirmBeforeAccountChange {
+                    onSwitchAccount(requestedSessionID)
+                }
             } else {
                 // A removed account's server IDs must never be resolved on another account.
                 notificationUnreadStore.consumePendingNotificationOpen(id: request.id)
@@ -682,6 +779,7 @@ struct MainTabView: View {
 
 private struct HomeTabRootView: View {
     @ObservedObject var coordinator: RootTabCoordinator
+    @ObservedObject var composeCoordinator: ComposeSessionCoordinator
     @ObservedObject private var inboxUnreadStore = InboxUnreadStore.shared
     @EnvironmentObject private var appState: AppState
     @Environment(\.moroTheme) private var theme
@@ -709,7 +807,10 @@ private struct HomeTabRootView: View {
     private var composeButtonOverlay: some View {
         HomeComposeButtonOverlay(
             size: composeButtonSize,
-            isObscured: coordinator.isAccountSwitcherPresented || coordinator.isDrawerPresented,
+            isObscured: coordinator.isAccountSwitcherPresented
+                || coordinator.isDrawerPresented
+                || composeCoordinator.isMinimizedPillVisible
+                || composeCoordinator.isInlineDockVisible,
             visibilitySubject: composeVisibilitySubject,
             onCompose: { coordinator.openCompose() }
         )
@@ -765,7 +866,7 @@ private struct HomeTabRootView: View {
             },
             usesSystemNavigationBar: coordinator.usesSystemHomeBar,
             isActive: coordinator.selectedTab == .home && coordinator.isAtRoot(.home)
-                && coordinator.presentedSheet == nil && coordinator.composeContext == nil
+                && coordinator.presentedSheet == nil && !coordinator.isFullComposerPresented
                 && !coordinator.showAddAccountLogin && !coordinator.isDrawerPresented,
             bottomContentInset: coordinator.tabBarHeight + composeButtonClearance,
             floatingTabBarHeight: coordinator.tabBarHeight

@@ -14,6 +14,7 @@ struct StatusDetailView: View {
     @Environment(\.moroSceneDescriptor) private var sceneDescriptor
     @Environment(\.appRouter) private var router
     @Environment(\.settingsContext) private var settingsContext
+    @Environment(\.composeSessionCoordinator) private var composeCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var appState: AppState
     @StateObject private var actionSurface = PostActionSurfaceCenter()
@@ -175,24 +176,15 @@ struct StatusDetailView: View {
         } message: {
             Text(MoroL10n.ComposeDrafts.deleteConfirmMessage)
         }
-        .fullScreenCover(item: $actionSurface.composeContext) { wrapper in
-            ComposeView(
-                context: wrapper.context,
-                apiClient: apiClient,
-                currentUserID: appState.currentAccount?.id,
-                accountSwitching: ComposeAccountSwitching.live(
-                    sessions: settingsContext.accountSessions,
-                    activeSessionID: settingsContext.activeSessionID
-                ),
-                initialDraft: wrapper.draft,
-                onDismiss: { actionSurface.composeContext = nil }
-            ) { publishedStatus in
+        .routedComposePresentation(
+            actionSurface: actionSurface,
+            apiClient: apiClient,
+            onPublish: { [viewModel] _, _ in
                 Task {
                     await viewModel.refresh()
                 }
             }
-            .environmentObject(appState)
-        }
+        )
         .sheet(item: $actionSurface.reportStatus) { status in
             ReportView(
                 status: status,
@@ -428,10 +420,17 @@ struct StatusDetailView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            StatusDetailQuickReplyBar(
+            StatusDetailBottomReplyInset(
+                composeCoordinator: composeCoordinator,
                 targetUsername: viewModel.focusedStatus.account.username,
-                currentAccount: appState.currentAccount,
-                onReply: { postActions(for: viewModel.focusedStatus).onReply?() }
+                focusedStatus: viewModel.focusedStatus,
+                accountSessions: settingsContext.accountSessions,
+                activeSessionID: settingsContext.activeSessionID,
+                fallbackAccount: appState.currentAccount,
+                onFallbackReply: { postActions(for: viewModel.focusedStatus).onReply?() },
+                onRefresh: { [viewModel] in
+                    Task { await viewModel.refresh() }
+                }
             )
         }
     }
@@ -633,37 +632,189 @@ struct ThreadPostRow: View {
     .moroTheme(MoroTheme())
 }
 
+/// Switches between the interactive quick-reply bar and a transparent spacer when the
+/// scene-scoped composer already sits minimized or docked at the bottom, preventing stacked pills.
+private struct StatusDetailBottomReplyInset: View {
+    let composeCoordinator: ComposeSessionCoordinator?
+    let targetUsername: String
+    let focusedStatus: Status
+    let accountSessions: [StoredAccountSession]
+    let activeSessionID: String?
+    let fallbackAccount: Account?
+    let onFallbackReply: () -> Void
+    let onRefresh: () -> Void
+
+    var body: some View {
+        if let composeCoordinator {
+            StatusDetailObservedQuickReplyInset(
+                composeCoordinator: composeCoordinator,
+                targetUsername: targetUsername,
+                focusedStatus: focusedStatus,
+                accountSessions: accountSessions,
+                activeSessionID: activeSessionID,
+                fallbackAccount: fallbackAccount,
+                onRefresh: onRefresh
+            )
+        } else {
+            StatusDetailQuickReplyBar(
+                targetUsername: targetUsername,
+                currentAccount: fallbackAccount,
+                accountSessions: accountSessions,
+                activeSessionID: activeSessionID,
+                onReply: { _ in onFallbackReply() }
+            )
+        }
+    }
+}
+
+private struct StatusDetailObservedQuickReplyInset: View {
+    @ObservedObject var composeCoordinator: ComposeSessionCoordinator
+    let targetUsername: String
+    let focusedStatus: Status
+    let accountSessions: [StoredAccountSession]
+    let activeSessionID: String?
+    let fallbackAccount: Account?
+    let onRefresh: () -> Void
+
+    var body: some View {
+        if composeCoordinator.isMinimizedPillVisible || composeCoordinator.isInlineDockVisible {
+            Color.clear
+                .frame(height: composeCoordinator.isMinimizedPillVisible ? 62 : 0)
+                .allowsHitTesting(false)
+        } else {
+            StatusDetailQuickReplyBar(
+                targetUsername: targetUsername,
+                currentAccount: fallbackAccount,
+                accountSessions: accountSessions,
+                activeSessionID: activeSessionID,
+                onReply: { selectedSessionID in
+                    composeCoordinator.open(
+                        ComposeLaunchRequest(
+                            wrapper: ComposeContextWrapper(context: .reply(to: focusedStatus)),
+                            preferredMode: .inlineDock,
+                            initialPostingSessionID: selectedSessionID,
+                            onPublish: { _ in onRefresh() }
+                        )
+                    )
+                }
+            )
+        }
+    }
+}
+
 /// Floating Liquid Glass quick-reply trigger pinned to the bottom of StatusDetailView.
 private struct StatusDetailQuickReplyBar: View {
     let targetUsername: String
     let currentAccount: Account?
-    let onReply: () -> Void
+    var accountSessions: [StoredAccountSession] = []
+    var activeSessionID: String? = nil
+    let onReply: (String?) -> Void
 
     @Environment(\.moroTheme) private var theme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
+    @State private var selectedSessionID: String?
+    @State private var showingAccountPicker = false
+
+    private var postingAccounts: [ComposePostingAccount] {
+        accountSessions.map(ComposePostingAccount.init(session:))
+    }
+
+    private var supportsAccountPreSelection: Bool {
+        postingAccounts.count >= 2
+    }
+
+    private var effectiveSelectedSessionID: String? {
+        if let selectedSessionID, postingAccounts.contains(where: { $0.sessionID == selectedSessionID }) {
+            return selectedSessionID
+        }
+        return activeSessionID ?? postingAccounts.first?.sessionID
+    }
+
+    private var effectiveAccount: Account? {
+        if let id = effectiveSelectedSessionID,
+           let matched = postingAccounts.first(where: { $0.sessionID == id }) {
+            return matched.account
+        }
+        return currentAccount
+    }
+
+    private var isUsingAlternateAccount: Bool {
+        guard let selected = effectiveSelectedSessionID, let activeSessionID else { return false }
+        return selected != activeSessionID
+    }
+
+    private var effectiveDisplayTitle: String {
+        if let id = effectiveSelectedSessionID,
+           let matched = postingAccounts.first(where: { $0.sessionID == id }) {
+            return matched.displayTitle
+        }
+        return currentAccount?.displayNameFormatted ?? ""
+    }
 
     private var promptText: String {
         "\(MoroL10n.StatusAction.reply) @\(targetUsername)"
     }
 
     var body: some View {
-        Button(action: onReply) {
-            pillSurface
+        HStack(spacing: 8) {
+            if supportsAccountPreSelection, let account = effectiveAccount {
+                Button {
+                    showingAccountPicker = true
+                } label: {
+                    MoroAvatar(
+                        imageURL: account.avatarAnimatedURL,
+                        staticImageURL: account.avatarURL,
+                        initials: account.displayNameInitials,
+                        seed: account.placeholderSeed,
+                        size: 38
+                    )
+                    .overlay {
+                        if isUsingAlternateAccount {
+                            Circle()
+                                .strokeBorder(theme.colors.themeTint, lineWidth: 2)
+                        }
+                    }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(MoroL10n.Compose.switchAccountAccessibility(effectiveDisplayTitle)))
+                .accessibilityIdentifier("statusDetail.quickReplyAvatar")
+            }
+
+            Button {
+                onReply(isUsingAlternateAccount ? effectiveSelectedSessionID : nil)
+            } label: {
+                pillSurface(showsInlineAvatar: !supportsAccountPreSelection)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(promptText)
+            .accessibilityIdentifier("statusDetail.quickReplyBar")
         }
-        .buttonStyle(.plain)
         .padding(.horizontal, theme.spacing.contentHorizontalInset)
         .padding(.top, theme.spacing.s)
         .padding(.bottom, theme.spacing.s)
         .moroReadableColumn()
-        .accessibilityLabel(promptText)
-        .accessibilityIdentifier("statusDetail.quickReplyBar")
+        .onChange(of: activeSessionID) { _, _ in
+            selectedSessionID = nil
+        }
+        .sheet(isPresented: $showingAccountPicker) {
+            ComposeAccountPickerSheet(
+                accounts: postingAccounts,
+                selectedSessionID: effectiveSelectedSessionID
+            ) { account in
+                selectedSessionID = account.sessionID
+                showingAccountPicker = false
+            }
+            .moroTheme(theme)
+        }
     }
 
     @ViewBuilder
-    private var pillSurface: some View {
+    private func pillSurface(showsInlineAvatar: Bool) -> some View {
         let content = HStack(spacing: theme.spacing.s) {
-            if let currentAccount {
+            if showsInlineAvatar, let currentAccount = effectiveAccount {
                 MoroAvatar(
                     imageURL: currentAccount.avatarAnimatedURL,
                     staticImageURL: currentAccount.avatarURL,
@@ -683,7 +834,7 @@ private struct StatusDetailQuickReplyBar: View {
                 .foregroundStyle(theme.colors.textTertiary)
                 .accessibilityHidden(true)
         }
-        .padding(.leading, currentAccount != nil ? 10 : 16)
+        .padding(.leading, (showsInlineAvatar && effectiveAccount != nil) ? 10 : 16)
         .padding(.trailing, 16)
         .frame(minHeight: 44)
         .contentShape(Capsule())

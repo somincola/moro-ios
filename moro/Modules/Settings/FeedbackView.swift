@@ -47,7 +47,16 @@ struct FeedbackView: View {
                 .accessibilityIdentifier("feedback.email")
                 if apiClient != nil, appState.currentAccount != nil {
                     Button {
-                        draft = MoroFeedbackDraft.make(accountID: appState.currentAccount?.id)
+                        let feedbackDraft = MoroFeedbackDraft.make(accountID: appState.currentAccount?.id)
+                        if let compose = settingsContext.composeCoordinator {
+                            compose.open(
+                                ComposeLaunchRequest(
+                                    wrapper: ComposeContextWrapper(context: .newPost, draft: feedbackDraft)
+                                )
+                            )
+                        } else {
+                            draft = feedbackDraft
+                        }
                     } label: {
                         Label(MoroL10n.AppSupport.mastodonFeedback, systemImage: "at")
                     }

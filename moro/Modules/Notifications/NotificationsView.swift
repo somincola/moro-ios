@@ -176,36 +176,26 @@ struct NotificationsView: View {
                     Text(MoroL10n.ComposeDrafts.deleteConfirmMessage)
                 }
         }
-        .fullScreenCover(item: $actionSurface.composeContext, onDismiss: {
-            models.reply = nil
-        }) { wrapper in
-            let shouldRefreshScope: Bool = {
-                switch wrapper.context {
-                case .reply, .edit: return true
-                case .newPost, .quote: return false
-                }
-            }()
-            ComposeView(
-                context: wrapper.context,
-                apiClient: models.interactionClient,
-                currentUserID: appState.currentAccount?.id,
-                accountSwitching: ComposeAccountSwitching.live(
-                    sessions: settingsContext.accountSessions,
-                    activeSessionID: settingsContext.activeSessionID
-                ),
-                initialDraft: wrapper.draft,
-                onDismiss: {
-                    models.reply = nil
-                    actionSurface.composeContext = nil
-                }
-            ) { status in
+        .routedComposePresentation(
+            actionSurface: actionSurface,
+            apiClient: models.interactionClient,
+            onBeforeForward: { models.reply = nil },
+            onComposeDismiss: { models.reply = nil },
+            onPublish: { wrapper, status in
                 FeedCoordinator.shared.publishUpdate(.post(status))
+                let shouldRefreshScope: Bool = {
+                    switch wrapper.context {
+                    case .reply, .edit: return true
+                    case .newPost, .quote: return false
+                    }
+                }()
                 if shouldRefreshScope {
-                    Task { _ = await models.model(for: selectedFilterBinding.wrappedValue.serverScope).refresh() }
+                    let scope = selectedFilterBinding.wrappedValue.serverScope
+                    let feedModels = models
+                    Task { _ = await feedModels.model(for: scope).refresh() }
                 }
             }
-            .environmentObject(appState)
-        }
+        )
     }
 
     private func performDelete(_ status: Status, redraft: Bool) {

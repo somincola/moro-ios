@@ -384,8 +384,15 @@ final class StatusDetailViewModel: ObservableObject, FeedCoordinatorUpdatable {
     
     func incorporateUpdate(_ update: UpdatedElement) {
         switch update {
-        case .createdPost:
-            break
+        case .createdPost(let status):
+            guard let replyTo = status.inReplyToID,
+                  replyTo == focusedStatus.displayStatus.id
+                    || threadModel?.threadItems.contains(where: { $0.status.displayStatus.id == replyTo }) == true
+            else { return }
+            if case .loading = loadingState { return }
+            Task { [weak self] in
+                await self?.refresh()
+            }
         case .interaction(let change):
             let current = focusedStatus.displayStatus.id == change.id ? focusedStatus.displayStatus
                 : threadModel?.threadItems.first(where: { $0.status.displayStatus.id == change.id })?.status.displayStatus

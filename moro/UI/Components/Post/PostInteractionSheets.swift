@@ -6,7 +6,9 @@ struct PostInteractionSheets: ViewModifier {
     @ObservedObject var interactionService: PostInteractionService
     let apiClient: MastodonAPI
     var composeAsSheet = false
+    var onBeforeForwardCompose: (() -> Void)?
     var onComposeDismiss: (() -> Void)?
+    var dismissOverlyingModalForCompose: ((@escaping () -> Void) -> Void)?
     var onConfirmDelete: ((Status, Bool) -> Void)?
     @EnvironmentObject private var appState: AppState
     @Environment(\.settingsContext) private var settingsContext
@@ -94,17 +96,95 @@ struct PostInteractionSheets: ViewModifier {
     }
 
     @ViewBuilder private func withComposer(_ content: Content) -> some View {
-        if composeAsSheet {
+        content.routedComposePresentation(
+            actionSurface: actionSurface,
+            apiClient: apiClient,
+            composeAsSheet: composeAsSheet,
+            onBeforeForward: onBeforeForwardCompose,
+            onComposeDismiss: onComposeDismiss,
+            onPublish: { _, status in
+                FeedCoordinator.shared.publishUpdate(.post(status))
+            },
+            dismissOverlyingModal: dismissOverlyingModalForCompose
+        )
+    }
+}
+
+extension View {
+    /// Routes `actionSurface.composeContext` to the scene-scoped `ComposeSessionCoordinator`
+    /// when hosted inside `MainTabView`, preserving standalone modal presentation in harnesses.
+    func routedComposePresentation(
+        actionSurface: PostActionSurfaceCenter,
+        apiClient: MastodonAPI,
+        composeAsSheet: Bool = false,
+        onBeforeForward: (() -> Void)? = nil,
+        onComposeDismiss: (() -> Void)? = nil,
+        onPublish: ((ComposeContextWrapper, Status) -> Void)? = nil,
+        dismissOverlyingModal: ((@escaping () -> Void) -> Void)? = nil
+    ) -> some View {
+        modifier(
+            RoutedComposePresentationModifier(
+                actionSurface: actionSurface,
+                apiClient: apiClient,
+                composeAsSheet: composeAsSheet,
+                onBeforeForward: onBeforeForward,
+                onComposeDismiss: onComposeDismiss,
+                onPublish: onPublish,
+                dismissOverlyingModal: dismissOverlyingModal
+            )
+        )
+    }
+
+    func multiAccountActionSheet(
+        actionSurface: PostActionSurfaceCenter,
+        service: CrossAccountPostInteractionService = .shared
+    ) -> some View {
+        modifier(MultiAccountActionSheetHost(actionSurface: actionSurface, service: service))
+    }
+}
+
+private struct RoutedComposePresentationModifier: ViewModifier {
+    @ObservedObject var actionSurface: PostActionSurfaceCenter
+    let apiClient: MastodonAPI
+    let composeAsSheet: Bool
+    let onBeforeForward: (() -> Void)?
+    let onComposeDismiss: (() -> Void)?
+    let onPublish: ((ComposeContextWrapper, Status) -> Void)?
+    let dismissOverlyingModal: ((@escaping () -> Void) -> Void)?
+
+    @Environment(\.composeSessionCoordinator) private var composeCoordinator
+    @Environment(\.settingsContext) private var settingsContext
+    @EnvironmentObject private var appState: AppState
+
+    func body(content: Content) -> some View {
+        if let composeCoordinator {
+            content.onChange(of: actionSurface.composeContext?.id, initial: true) { _, _ in
+                guard let wrapper = actionSurface.composeContext else { return }
+                actionSurface.composeContext = nil
+                onBeforeForward?()
+                composeCoordinator.open(
+                    ComposeLaunchRequest(
+                        wrapper: wrapper,
+                        onPublish: { status in
+                            onPublish?(wrapper, status)
+                        },
+                        dismissOverlyingModal: dismissOverlyingModal
+                    )
+                )
+            }
+        } else if composeAsSheet {
             content.sheet(item: $actionSurface.composeContext, onDismiss: onComposeDismiss) { wrapper in
-                composer(wrapper)
+                standaloneComposer(wrapper)
                     .moroNavigationSheetSurface(detents: [.large])
             }
         } else {
-            content.fullScreenCover(item: $actionSurface.composeContext, content: composer)
+            content.fullScreenCover(item: $actionSurface.composeContext, onDismiss: onComposeDismiss) { wrapper in
+                standaloneComposer(wrapper)
+            }
         }
     }
 
-    private func composer(_ wrapper: ComposeContextWrapper) -> some View {
+    private func standaloneComposer(_ wrapper: ComposeContextWrapper) -> some View {
         ComposeView(
             context: wrapper.context,
             apiClient: apiClient,
@@ -114,20 +194,14 @@ struct PostInteractionSheets: ViewModifier {
                 activeSessionID: settingsContext.activeSessionID
             ),
             initialDraft: wrapper.draft,
-            onDismiss: { actionSurface.composeContext = nil }
+            onDismiss: {
+                onBeforeForward?()
+                actionSurface.composeContext = nil
+            }
         ) { status in
-            FeedCoordinator.shared.publishUpdate(.post(status))
+            onPublish?(wrapper, status)
         }
         .environmentObject(appState)
-    }
-}
-
-extension View {
-    func multiAccountActionSheet(
-        actionSurface: PostActionSurfaceCenter,
-        service: CrossAccountPostInteractionService = .shared
-    ) -> some View {
-        modifier(MultiAccountActionSheetHost(actionSurface: actionSurface, service: service))
     }
 }
 

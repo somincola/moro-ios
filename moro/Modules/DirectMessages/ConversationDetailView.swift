@@ -17,6 +17,7 @@ struct ConversationDetailView: View {
     @Environment(\.moroSceneDescriptor) private var sceneDescriptor
     @Environment(\.appRouter) private var router
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.composeSessionCoordinator) private var composeCoordinator
     @EnvironmentObject private var appState: AppState
     @FocusState private var isInputFocused: Bool
     @State private var lastProcessedEventID: String?
@@ -57,6 +58,9 @@ struct ConversationDetailView: View {
                     }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         inputBar(proxy: proxy)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                composeCoordinator?.bottomObstructionHeight = height
+                            }
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if case .error = viewModel.loadingState, !viewModel.messages.isEmpty {
@@ -134,6 +138,9 @@ struct ConversationDetailView: View {
                     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { notification in
                         keyboardAnimationDuration = keyboardDuration(from: notification)
                         isKeyboardVisible = false
+                    }
+                    .onDisappear {
+                        composeCoordinator?.bottomObstructionHeight = 0
                     }
             }
         }

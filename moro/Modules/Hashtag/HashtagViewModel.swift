@@ -184,7 +184,17 @@ final class HashtagViewModel: ObservableObject, FeedCoordinatorUpdatable {
                 $0.id == deletedID || $0.displayStatus.id == deletedID
             }
 
-        case .createdPost, .hashtag, .relationship:
+        case .createdPost(let status):
+            guard (status.tags ?? []).contains(where: { $0.name.caseInsensitiveCompare(hashtag) == .orderedSame }) else {
+                return
+            }
+            if case .refreshing = loadingState { return }
+            if case .loading = loadingState { return }
+            Task { [weak self] in
+                await self?.refresh()
+            }
+
+        case .hashtag, .relationship:
             break
         }
     }

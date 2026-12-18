@@ -655,20 +655,28 @@ struct MainShellContainerRepresentable: UIViewControllerRepresentable {
         private func publishTabBarHeight() {
             let frame = mainTabController.tabBar.frame
             guard frame.height > 0 else { return }
+            let containerBounds = mainTabController.view.bounds
             let height = Self.resolvedBottomTabBarHeight(
                 tabBarFrame: frame,
-                containerBounds: mainTabController.view.bounds
+                containerBounds: containerBounds
             )
+            let topFromBottom: CGFloat = height > 0
+                ? max(height, containerBounds.maxY - frame.minY)
+                : 0
             let trailingInset = Self.resolvedTabBarTrailingInset(in: mainTabController.tabBar)
 
             let heightChanged = abs(coordinator.tabBarHeight - height) > 0.5
+            let topChanged = abs(coordinator.tabBarTopFromBottomEdge - topFromBottom) > 0.5
             let insetChanged = abs(coordinator.tabBarTrailingInset - trailingInset) > 0.5
-            guard heightChanged || insetChanged else { return }
+            guard heightChanged || topChanged || insetChanged else { return }
 
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 if abs(self.coordinator.tabBarHeight - height) > 0.5 {
                     self.coordinator.tabBarHeight = height
+                }
+                if abs(self.coordinator.tabBarTopFromBottomEdge - topFromBottom) > 0.5 {
+                    self.coordinator.tabBarTopFromBottomEdge = topFromBottom
                 }
                 if abs(self.coordinator.tabBarTrailingInset - trailingInset) > 0.5 {
                     self.coordinator.tabBarTrailingInset = trailingInset

@@ -120,6 +120,10 @@ final class RootTabCoordinator: ObservableObject {
     @Published private(set) var tabActivation: TabActivation?
     @Published var timelineSelection: TimelineType = .home
     @Published var tabBarHeight: CGFloat = 78
+    /// Distance from the bottom edge of the tab bar controller container to the top of a
+    /// bottom-docked tab bar (0 when vertical/top), so scene-level floating overlays clear it.
+    @Published var tabBarTopFromBottomEdge: CGFloat = 83
+    weak var composeSessionCoordinator: ComposeSessionCoordinator?
     /// Trailing inset matching the floating iOS 26 tab bar capsule (or 16pt on older flat bars)
     /// so the home floating compose button aligns flush with the tab bar's trailing edge.
     @Published var tabBarTrailingInset: CGFloat = {
@@ -162,6 +166,10 @@ final class RootTabCoordinator: ObservableObject {
     // Avoid the isolated-deinit back-deployment crash on iOS 26.2 and earlier.
     nonisolated deinit {}
 
+    var isFullComposerPresented: Bool {
+        composeContext != nil || composeSessionCoordinator?.isFullSheetPresented == true
+    }
+
     func openCompose(
         draft: ComposeDraft? = nil,
         sharedImport: SharedComposeAttachmentImportPayload? = nil
@@ -198,7 +206,7 @@ final class RootTabCoordinator: ObservableObject {
             && isAtRoot(.home)
             && !isDrawerPresented
             && presentedSheet == nil
-            && composeContext == nil
+            && !isFullComposerPresented
             && !showAddAccountLogin
             && !isAccountSwitcherPresented
             && !usesSystemHomeBar
@@ -216,7 +224,7 @@ final class RootTabCoordinator: ObservableObject {
     }
 
     func openDrawer() {
-        guard composeContext == nil, !showAddAccountLogin, presentedSheet == nil else { return }
+        guard !isFullComposerPresented, !showAddAccountLogin, presentedSheet == nil else { return }
         drawerInteractiveProgress = nil
         isDrawerPresented = true
     }
@@ -282,7 +290,9 @@ final class RootTabCoordinator: ObservableObject {
     func presentPendingSharedImport(
         using importer: SharedComposeImportCoordinator, accountID: String?
     ) -> SharedComposeImportResolution? {
-        guard composeContext == nil, presentedSheet == nil, !showAddAccountLogin,
+        guard !isFullComposerPresented,
+              composeSessionCoordinator?.hasActiveSession != true,
+              presentedSheet == nil, !showAddAccountLogin,
               !SharedComposeHandoff.shared.hasPresentedEditor,
               let resolution = importer.consumeNextImportableDraft(activeAccountID: accountID) else { return nil }
         composeContext = ComposeContextWrapper(context: resolution.draft.target.composeContext,
@@ -291,7 +301,7 @@ final class RootTabCoordinator: ObservableObject {
     }
 
     func presentSettings() {
-        guard composeContext == nil, !showAddAccountLogin else { return }
+        guard !isFullComposerPresented, !showAddAccountLogin else { return }
         closeDrawer()
         if tabLayout.tabs.contains(.settings) {
             selectTab(.settings)
@@ -301,7 +311,7 @@ final class RootTabCoordinator: ObservableObject {
     }
 
     func presentNavigationCustomization() {
-        guard composeContext == nil, !showAddAccountLogin else { return }
+        guard !isFullComposerPresented, !showAddAccountLogin else { return }
         closeDrawer()
         guard presentedSheet == nil else { return }
         presentedSheet = .navigationCustomization
@@ -369,7 +379,7 @@ final class RootTabCoordinator: ObservableObject {
         if tabLayout.tabs.contains(.explore) {
             selectTab(.explore)
         } else {
-            guard composeContext == nil, !showAddAccountLogin else { return }
+            guard !isFullComposerPresented, !showAddAccountLogin else { return }
             presentedSheet = .search(autoFocus: autoFocus)
         }
     }
@@ -386,8 +396,8 @@ final class RootTabCoordinator: ObservableObject {
             presentedSheet = nil
             selectTab(.home)
         case .compose:
-            // Preserve an already open compose session so an accidental repeat tap never drops a draft.
-            guard composeContext == nil else { return }
+            // Preserve an already open full compose sheet so an accidental repeat tap never drops a draft.
+            guard !isFullComposerPresented else { return }
             openCompose()
         case .search:
             composeContext = nil
@@ -409,7 +419,7 @@ final class RootTabCoordinator: ObservableObject {
 
         switch action {
         case .compose(let initialText):
-            guard composeContext == nil else { return }
+            guard !isFullComposerPresented else { return }
             let trimmed = initialText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if trimmed.isEmpty {
                 openCompose()

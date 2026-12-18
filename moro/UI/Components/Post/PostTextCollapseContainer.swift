@@ -407,12 +407,15 @@ private struct PostFloatingCollapsePill: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.postSwipeDrawerGate) private var drawerGate
+    @Environment(\.composeSessionCoordinator) private var composeCoordinator
 
     @State private var targetRowID: String? = nil
     @State private var isDrawerActive = false
+    @State private var composeClearance: CGFloat = 0
+    @State private var isComposeInlineDockVisible = false
 
     private var visibleTargetID: String? {
-        guard isActive, !isDrawerActive else { return nil }
+        guard isActive, !isDrawerActive, !isComposeInlineDockVisible else { return nil }
         return targetRowID
     }
 
@@ -425,7 +428,7 @@ private struct PostFloatingCollapsePill: View {
                     pillSurface
                 }
                 .buttonStyle(.plain)
-                .padding(.bottom, bottomPadding)
+                .padding(.bottom, bottomPadding + composeClearance)
                 .transition(
                     reduceMotion
                         ? .opacity
@@ -441,6 +444,8 @@ private struct PostFloatingCollapsePill: View {
         )
         .onAppear {
             isDrawerActive = drawerGate?.isDrawerActive ?? false
+            composeClearance = composeCoordinator?.minimizedOverlayClearance ?? 0
+            isComposeInlineDockVisible = composeCoordinator?.isInlineDockVisible ?? false
         }
         .onReceive(coordinator.floatingTargetSubject) { nextTarget in
             guard targetRowID != nextTarget else { return }
@@ -452,6 +457,22 @@ private struct PostFloatingCollapsePill: View {
         ) { active in
             guard isDrawerActive != active else { return }
             isDrawerActive = active
+        }
+        .onReceive(
+            composeCoordinator.map { compose in
+                Publishers.CombineLatest(
+                    compose.$activeSession.map { $0 != nil },
+                    compose.$mode
+                )
+                .map { hasSession, mode -> (CGFloat, Bool) in
+                    guard hasSession else { return (0, false) }
+                    return (mode == .minimizedPill ? 62 : 0, mode == .inlineDock)
+                }
+                .eraseToAnyPublisher()
+            } ?? Empty<(CGFloat, Bool), Never>().eraseToAnyPublisher()
+        ) { clearance, inlineVisible in
+            if composeClearance != clearance { composeClearance = clearance }
+            if isComposeInlineDockVisible != inlineVisible { isComposeInlineDockVisible = inlineVisible }
         }
     }
 

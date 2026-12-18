@@ -645,20 +645,10 @@ struct TimelineHomeView: View {
         } message: {
             Text(MoroL10n.ComposeDrafts.deleteConfirmMessage)
         }
-        .fullScreenCover(item: $actionSurface.composeContext) { wrapper in
-            ComposeView(
-                context: wrapper.context,
-                apiClient: apiClient,
-                currentUserID: appState.currentAccount?.id,
-                accountSwitching: ComposeAccountSwitching.live(
-                    sessions: settingsContext.accountSessions,
-                    activeSessionID: settingsContext.activeSessionID
-                ),
-                initialDraft: wrapper.draft,
-                onDismiss: { actionSurface.composeContext = nil }
-            ) { _ in }
-            .environmentObject(appState)
-        }
+        .routedComposePresentation(
+            actionSurface: actionSurface,
+            apiClient: apiClient
+        )
         .sheet(item: $actionSurface.reportStatus) { status in
             ReportView(
                 status: status,
