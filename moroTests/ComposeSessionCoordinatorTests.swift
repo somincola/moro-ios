@@ -80,6 +80,7 @@ struct ComposeSessionCoordinatorTests {
 
         // Interactive sheet dismiss on an empty composer also closes without leaving a pill.
         harness.coordinator.open(ComposeLaunchRequest(wrapper: ComposeContextWrapper(context: .newPost)))
+        harness.coordinator.sheetDidAppear(harness.coordinator.activeSession!)
         harness.coordinator.presentedSheetSession = nil
         harness.coordinator.handleSheetDismissed()
         #expect(!harness.coordinator.hasActiveSession)
@@ -122,8 +123,9 @@ struct ComposeSessionCoordinatorTests {
         #expect(harness.coordinator.presentedSheetSession?.id == session.id)
 
         // Switch back from full sheet -> inline dock without triggering minimize on sheet dismiss.
+        harness.coordinator.sheetDidAppear(session)
         harness.coordinator.switchToInlineDock()
-        #expect(harness.coordinator.isInlineDockVisible)
+        #expect(!harness.coordinator.isInlineDockVisible)
         #expect(harness.coordinator.presentedSheetSession == nil)
         harness.coordinator.handleSheetDismissed()
         #expect(harness.coordinator.isInlineDockVisible)
@@ -138,6 +140,7 @@ struct ComposeSessionCoordinatorTests {
         session.viewModel.content = "Keep this thought safe"
 
         // Simulate SwiftUI clearing presentedSheetSession and invoking onDismiss after drag-down.
+        harness.coordinator.sheetDidAppear(session)
         harness.coordinator.presentedSheetSession = nil
         var afterDismissCalled = false
         harness.coordinator.handleSheetDismissed {
@@ -155,12 +158,122 @@ struct ComposeSessionCoordinatorTests {
         harness.coordinator.open(ComposeLaunchRequest(wrapper: ComposeContextWrapper(context: .newPost)))
         let session = harness.coordinator.activeSession!
         session.viewModel.content = "Discard me explicitly"
+        harness.coordinator.sheetDidAppear(session)
 
         harness.coordinator.finishSession(session, discardDraft: true)
         #expect(!harness.coordinator.hasActiveSession)
         #expect(harness.coordinator.presentedSheetSession == nil)
         harness.coordinator.handleSheetDismissed()
         #expect(!harness.coordinator.hasActiveSession)
+    }
+
+    @Test func repliesArrivingDuringDismissalWaitTheirTurnAndIgnoreLateCallbacks() throws {
+        let harness = Harness()
+        let coordinator = harness.coordinator
+        coordinator.open(.init(wrapper: .init(context: .newPost)))
+        let first = try #require(coordinator.activeSession)
+        coordinator.sheetDidAppear(first)
+        coordinator.minimize()
+
+        for id in ["b", "c"] {
+            let status = harness.makeStatus(id: id, username: id)
+            coordinator.open(.init(wrapper: .init(context: .reply(to: status))))
+        }
+        #expect(!coordinator.hasActiveSession && coordinator.presentedSheetSession == nil)
+        var afterDismissCount = 0
+        coordinator.handleSheetDismissed { afterDismissCount += 1 }
+        let second = try #require(coordinator.activeSession)
+        #expect(second.targetIdentityKey == "reply:b")
+        #expect(coordinator.presentedSheetSession === second)
+        coordinator.sheetDidAppear(second)
+        second.viewModel.content = "@b Keep this"
+        coordinator.handleSheetDismissed { afterDismissCount += 1 }
+        #expect(afterDismissCount == 1)
+        #expect(coordinator.activeSession === second && coordinator.isFullSheetPresented)
+        #expect(second.viewModel.content == "@b Keep this")
+
+        coordinator.finishSession(second, discardDraft: true)
+        #expect(coordinator.presentedSheetSession == nil)
+        coordinator.handleSheetDismissed()
+        #expect(coordinator.presentedSheetSession?.targetIdentityKey == "reply:c")
+    }
+
+    @Test func incomingReplyDuringInteractiveDismissalPreservesExistingDraft() throws {
+        let harness = Harness()
+        let coordinator = harness.coordinator
+        coordinator.open(.init(wrapper: .init(context: .newPost)))
+        let original = try #require(coordinator.activeSession)
+        original.viewModel.content = "Keep me"
+        coordinator.sheetDidAppear(original)
+        coordinator.presentedSheetSession = nil
+        let target = harness.makeStatus(id: "b", username: "dana")
+        coordinator.open(.init(wrapper: .init(context: .reply(to: target))))
+        #expect(coordinator.pendingConflict == nil)
+        coordinator.handleSheetDismissed()
+        #expect(coordinator.pendingConflict?.incoming.targetIdentityKey == "reply:b")
+        #expect(coordinator.isMinimizedPillVisible && coordinator.activeSession === original)
+        coordinator.resolveConflictResumeCurrent()
+        #expect(coordinator.presentedSheetSession === original && original.viewModel.content == "Keep me")
+    }
+
+    @Test func accountChangeInvalidatesQueuedLaunchAndRootDismissalCallback() throws {
+        let harness = Harness()
+        let coordinator = harness.coordinator
+        coordinator.open(.init(wrapper: .init(context: .newPost)))
+        coordinator.sheetDidAppear(try #require(coordinator.activeSession))
+        coordinator.minimize()
+        coordinator.open(.init(wrapper: .init(context: .newPost)))
+        var completeModal: (() -> Void)?
+        coordinator.open(.init(wrapper: .init(context: .newPost), dismissOverlyingModal: { completeModal = $0 }))
+        let client = harness.client
+        coordinator.configure(accountSessionID: "other", dismissOverlyingRootSheet: { $0() }) { request in
+            Issue.record("Launched a request from another account")
+            return ComposeLiveSession(context: request.wrapper.context, apiClient: client)
+        }
+        completeModal?()
+        coordinator.handleSheetDismissed()
+        #expect(!coordinator.hasActiveSession)
+    }
+
+    @Test func dismissedEditorDoesNotReopenForDuplicateTapOrOutgoingAccount() throws {
+        let harness = Harness()
+        let coordinator = harness.coordinator
+        let request = ComposeLaunchRequest(wrapper: .init(context: .newPost))
+        coordinator.open(request)
+        coordinator.sheetDidAppear(try #require(coordinator.activeSession))
+        coordinator.open(request)
+        coordinator.minimize()
+        coordinator.handleSheetDismissed()
+        #expect(!coordinator.hasActiveSession)
+
+        coordinator.open(request)
+        coordinator.sheetDidAppear(try #require(coordinator.activeSession))
+        coordinator.minimize()
+        coordinator.open(request)
+        var switched = false
+        coordinator.confirmBeforeAccountChange { switched = true }
+        coordinator.handleSheetDismissed()
+        #expect(switched && !coordinator.hasActiveSession)
+    }
+
+    @Test func restoreBeforeDismissalWaitsAndDockRechecksLayout() throws {
+        let harness = Harness()
+        let coordinator = harness.coordinator
+        coordinator.open(.init(wrapper: .init(context: .newPost)))
+        let session = try #require(coordinator.activeSession)
+        session.viewModel.content = "Continue"
+        coordinator.sheetDidAppear(session)
+        coordinator.minimize()
+        coordinator.restore()
+        #expect(coordinator.presentedSheetSession == nil)
+        coordinator.handleSheetDismissed()
+        #expect(coordinator.presentedSheetSession === session)
+        coordinator.sheetDidAppear(session)
+        coordinator.switchToInlineDock()
+        coordinator.configure(dismissOverlyingRootSheet: { $0() }, inlineDockAllowed: { false }) { _ in session }
+        coordinator.handleSheetDismissed()
+        #expect(coordinator.isFullSheetPresented && coordinator.presentedSheetSession === session)
+        #expect(session.viewModel.content == "Continue")
     }
 
     @Test func editContextStaysMinimizableAndDisallowsDraftSave() {
@@ -226,6 +339,77 @@ struct ComposeSessionCoordinatorTests {
         harness.coordinator.resolveConflictDiscardAndStartNew()
         #expect(harness.coordinator.activeSession?.targetIdentityKey == "newPost")
         #expect(sessionB.isTornDown)
+    }
+
+    @Test func oldConflictAndDiscardBindingsCannotRepublishOrDismissNewAlerts() throws {
+        let harness = Harness()
+        let coordinator = harness.coordinator
+        coordinator.open(.init(wrapper: .init(context: .newPost)))
+        let session = try #require(coordinator.activeSession)
+        session.viewModel.content = "Original"
+        coordinator.minimize()
+        let target = harness.makeStatus(id: "reply", username: "dana")
+        let reply = ComposeLaunchRequest(wrapper: .init(context: .reply(to: target)))
+        var changes = 0
+        let observation = coordinator.objectWillChange.sink { changes += 1 }
+        defer { observation.cancel() }
+
+        coordinator.open(reply)
+        let conflict = coordinator.conflictAlertBinding
+        coordinator.cancelConflict()
+        coordinator.open(reply)
+        let nextID = try #require(coordinator.pendingConflict?.id)
+        changes = 0
+        conflict.wrappedValue = false
+        #expect(changes == 0 && coordinator.pendingConflict?.id == nextID)
+        let resume = coordinator.conflictAlertBinding
+        coordinator.resolveConflictResumeCurrent()
+        changes = 0
+        resume.wrappedValue = false
+        resume.wrappedValue = false
+        #expect(changes == 0 && coordinator.presentedSheetSession === session)
+
+        coordinator.minimize()
+        coordinator.requestCloseMinimized()
+        let cancel = coordinator.discardAlertBinding
+        cancel.wrappedValue = false
+        #expect(!coordinator.showsMinimizedDiscardConfirmation && coordinator.activeSession === session)
+        coordinator.requestCloseMinimized()
+        changes = 0
+        cancel.wrappedValue = false
+        #expect(changes == 0 && coordinator.showsMinimizedDiscardConfirmation)
+        let discard = coordinator.discardAlertBinding
+        coordinator.discardMinimizedAndClose()
+        changes = 0
+        discard.wrappedValue = false
+        discard.wrappedValue = false
+        #expect(changes == 0 && !coordinator.hasActiveSession)
+    }
+
+    @Test func accountAlertDismissalIsIdempotentAndBoundToItsOwnRequest() {
+        let harness = Harness()
+        let coordinator = harness.coordinator
+        let status = harness.makeStatus(id: "edit", username: "alice")
+        coordinator.open(.init(wrapper: .init(context: .edit(status: status))))
+        coordinator.minimize()
+        var switches = 0
+        var cancellations = 0
+        coordinator.confirmBeforeAccountChange(onCancel: { cancellations += 1 }) { switches += 1 }
+        let old = coordinator.accountSwitchAlertBinding
+        coordinator.cancelAccountChange()
+        coordinator.confirmBeforeAccountChange(onCancel: { cancellations += 1 }) { switches += 1 }
+        var changes = 0
+        let observation = coordinator.objectWillChange.sink { changes += 1 }
+        defer { observation.cancel() }
+        old.wrappedValue = false
+        #expect(changes == 0 && coordinator.pendingAccountSwitchAlertPresented)
+        let current = coordinator.accountSwitchAlertBinding
+        coordinator.confirmDiscardAndProceedAccountChange()
+        changes = 0
+        current.wrappedValue = false
+        current.wrappedValue = false
+        #expect(changes == 0 && !coordinator.pendingAccountSwitchAlertPresented)
+        #expect(switches == 1 && cancellations == 1)
     }
 
     @Test func accountChangeAutosavesRegularDraftAndPromptsForEdit() {
@@ -315,6 +499,29 @@ struct ComposeSessionCoordinatorTests {
         #expect(harness.coordinator.handleIncomingSharedHandoffIfMinimized())
         #expect(harness.coordinator.isFullSheetPresented)
         #expect(harness.coordinator.presentedSheetSession?.id == session.id)
+    }
+
+    @Test func backgroundDuringFullSheetToDockDismissalAutosavesAndSharedHandoffCancelsDock() throws {
+        let harness = Harness()
+        let coordinator = harness.coordinator
+        coordinator.open(.init(wrapper: .init(context: .newPost)))
+        let session = try #require(coordinator.activeSession)
+        session.viewModel.content = "Mid-transition draft"
+        coordinator.sheetDidAppear(session)
+
+        coordinator.switchToInlineDock()
+        #expect(coordinator.presentedSheetSession == nil)
+        #expect(coordinator.mode == .fullSheet)
+        #expect(harness.draftStore.drafts(for: "user-1").isEmpty)
+
+        coordinator.handleScenePhaseChange(.background)
+        #expect(harness.draftStore.drafts(for: "user-1").count == 1)
+
+        coordinator.handleScenePhaseChange(.active)
+        #expect(coordinator.handleIncomingSharedHandoffIfMinimized())
+        coordinator.handleSheetDismissed()
+        #expect(coordinator.isFullSheetPresented)
+        #expect(coordinator.presentedSheetSession === session)
     }
 
     @Test func inlineDockFallsBackToFullSheetWhenDisallowed() {

@@ -52,6 +52,10 @@ final class ComposeMinimizeUITests: XCTestCase {
         closePill.tap()
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["取消"].tap()
+        XCTAssertTrue(restorePill.waitForExistence(timeout: 5))
+        closePill.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
         let discardButton = alert.buttons.element(matching: NSPredicate(format: "label CONTAINS '放弃' OR label CONTAINS 'Discard'"))
         XCTAssertTrue(discardButton.exists)
         discardButton.tap()
@@ -111,6 +115,10 @@ final class ComposeMinimizeUITests: XCTestCase {
         XCTAssertTrue(dockInlineButton.waitForExistence(timeout: 5))
         dockInlineButton.tap()
         XCTAssertTrue(inlineExpand.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        // The incoming Dock must already own focus, without an extra tap.
+        inlineInput.typeText("!")
+        XCTAssertTrue((inlineInput.value as? String ?? "").contains("Inline reply from Bob!"))
 
         // Minimize from inline dock -> pill appears cleanly with no quick reply bar behind it.
         app.buttons["compose.inline.minimize"].tap()
@@ -122,6 +130,8 @@ final class ComposeMinimizeUITests: XCTestCase {
         // Restoring returns to inline dock (lastExpandedMode).
         restorePill.tap()
         XCTAssertTrue(inlineExpand.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue((inlineInput.value as? String ?? "").contains("Inline reply from Bob!"))
 
         // Publish directly from inline dock as Bob Alt.
         let postButton = app.buttons["compose.inline.postButton"]
@@ -214,7 +224,61 @@ final class ComposeMinimizeUITests: XCTestCase {
         attach(app, "compose-landscape-promoted")
     }
 
+    func testNewReplyDuringSheetDismissalOpensWithKeyboardFocus() {
+        continueAfterFailure = false
+        let app = launch(extraArguments: ["UITEST_COMPOSE_REPLY_DURING_DISMISSAL"])
+        defer { app.terminate() }
+        let open = app.buttons["minimizeFixture.newPost"]
+        XCTAssertTrue(open.waitForExistence(timeout: 8))
+        open.tap()
+        let minimize = app.buttons["compose.minimizeButton"]
+        XCTAssertTrue(minimize.waitForExistence(timeout: 5))
+        minimize.tap()
+
+        let editor = app.textViews["compose.textInput"]
+        expectation(for: NSPredicate(format: "exists == true AND value CONTAINS '@dana'"), evaluatedWith: editor)
+        waitForExpectations(timeout: 8)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        editor.typeText("New reply")
+        XCTAssertTrue((editor.value as? String ?? "").contains("@dana New reply"))
+        XCTAssertFalse(app.buttons["compose.minimizedPill.restore"].exists)
+    }
+
+    func testAccountSwitchAlertCancelsThenDiscardsOnlyAfterConfirmation() {
+        continueAfterFailure = false
+        let app = launch(extraArguments: ["UITEST_COMPOSE_SWITCH_WHILE_EDITING"])
+        defer { app.terminate() }
+        let changeAccount = app.buttons["minimizeFixture.changeAccount"]
+        XCTAssertTrue(changeAccount.waitForExistence(timeout: 8))
+        changeAccount.tap()
+        app.alerts.firstMatch.buttons["取消"].tap()
+        let restore = app.buttons["compose.minimizedPill.restore"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+        changeAccount.tap()
+        app.alerts.firstMatch.buttons["放弃并切换"].tap()
+        XCTAssertTrue(restore.waitForNonExistence(timeout: 5))
+    }
+
     func testConflictAlertOnDifferentTargetWhileMinimized() {
+        checkConflict(action: "恢复当前编辑", keepsOriginal: true)
+    }
+
+    func testCancelConflictKeepsOriginalReplyMinimized() {
+        checkConflict(action: "取消", keepsOriginal: true)
+    }
+
+    func testSaveAndStartNewOpensIncomingReply() {
+        checkConflict(action: "保存草稿并新建", keepsOriginal: false)
+    }
+
+    func testDiscardAndStartNewOpensIncomingReply() {
+        checkConflict(action: "放弃并新建", keepsOriginal: false)
+    }
+
+    // MARK: - Helpers
+
+    private func checkConflict(action: String, keepsOriginal: Bool) {
+        continueAfterFailure = false
         let app = launch()
         defer { app.terminate() }
 
@@ -232,16 +296,18 @@ final class ComposeMinimizeUITests: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         attach(app, "compose-conflict-alert")
 
-        let resumeButton = alert.buttons.element(matching: NSPredicate(format: "label CONTAINS '恢复当前编辑' OR label CONTAINS 'Resume'"))
-        XCTAssertTrue(resumeButton.exists)
-        resumeButton.tap()
+        alert.buttons[action].tap()
+        if action == "取消" {
+            let restore = app.buttons["compose.minimizedPill.restore"]
+            XCTAssertTrue(restore.waitForExistence(timeout: 5))
+            restore.tap()
+        }
 
         XCTAssertTrue(app.buttons["compose.minimizeButton"].waitForExistence(timeout: 5))
         let restoredText = (app.textViews.firstMatch.value as? String) ?? ""
-        XCTAssertTrue(restoredText.contains("Draft for Charlie"))
+        XCTAssertTrue(restoredText.contains(keepsOriginal ? "@charlie" : "@dana"))
+        XCTAssertEqual(restoredText.contains("Draft for Charlie"), keepsOriginal)
     }
-
-    // MARK: - Helpers
 
     private func inlineTextInput(in app: XCUIApplication) -> XCUIElement {
         let textView = app.textViews["compose.inline.textInput"]
@@ -249,13 +315,13 @@ final class ComposeMinimizeUITests: XCTestCase {
         return app.textFields["compose.inline.textInput"]
     }
 
-    private func launch() -> XCUIApplication {
+    private func launch(extraArguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "UITEST_COMPOSE_MINIMIZE",
             "-AppleLanguages", "(zh-Hans)",
             "-AppleLocale", "zh_CN",
-        ]
+        ] + extraArguments
         app.launch()
         return app
     }

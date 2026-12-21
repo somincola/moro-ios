@@ -82,6 +82,10 @@ struct ComposeOverlayHost: View {
                         viewModel: session.viewModel,
                         fallbackAccount: fallbackAccount,
                         bottomSafeAreaInset: keyboardOverlap > 0 ? 0 : windowBottomSafeArea,
+                        canRequestFocus: {
+                            composeCoordinator.activeSession === session
+                                && composeCoordinator.isInlineDockVisible && !isObscuredByChrome
+                        },
                         onExpandToFull: { composeCoordinator.expandToFullSheet() },
                         onMinimize: { composeCoordinator.minimize() },
                         onDismissCompleted: { finished in
@@ -122,10 +126,7 @@ struct ComposeOverlayHost: View {
         }
         .alert(
             MoroL10n.Compose.conflictTitle,
-            isPresented: Binding(
-                get: { composeCoordinator.pendingConflict != nil },
-                set: { if !$0 { composeCoordinator.cancelConflict() } }
-            )
+            isPresented: composeCoordinator.conflictAlertBinding
         ) {
             Button(MoroL10n.Compose.conflictResume) {
                 composeCoordinator.resolveConflictResumeCurrent()
@@ -150,7 +151,7 @@ struct ComposeOverlayHost: View {
         }
         .alert(
             MoroL10n.ComposeDrafts.discardTitle,
-            isPresented: $composeCoordinator.showsMinimizedDiscardConfirmation
+            isPresented: composeCoordinator.discardAlertBinding
         ) {
             if composeCoordinator.activeSession?.canSaveAsDraft == true {
                 Button(MoroL10n.ComposeDrafts.saveDraftAction) {
@@ -160,11 +161,13 @@ struct ComposeOverlayHost: View {
             Button(MoroL10n.ComposeDrafts.discardAction, role: .destructive) {
                 composeCoordinator.discardMinimizedAndClose()
             }
-            Button(MoroL10n.Common.cancel, role: .cancel) {}
+            Button(MoroL10n.Common.cancel, role: .cancel) {
+                composeCoordinator.cancelMinimizedDiscard()
+            }
         }
         .alert(
             MoroL10n.Compose.unsavedMinimizedSwitchTitle,
-            isPresented: $composeCoordinator.pendingAccountSwitchAlertPresented
+            isPresented: composeCoordinator.accountSwitchAlertBinding
         ) {
             Button(MoroL10n.Compose.discardAndSwitch, role: .destructive) {
                 composeCoordinator.confirmDiscardAndProceedAccountChange()
@@ -197,7 +200,7 @@ struct ComposeOverlayHost: View {
             composeCoordinator.isExternalKeyboardVisible = externalVisible
         }
         guard abs(keyboardOverlap - next) > 0.5 else { return }
-        if reduceMotion {
+        if reduceMotion || !composeCoordinator.isInlineDockVisible {
             keyboardOverlap = next
         } else {
             withAnimation(.easeOut(duration: 0.22)) {

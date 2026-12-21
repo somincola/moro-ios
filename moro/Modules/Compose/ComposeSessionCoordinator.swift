@@ -381,9 +381,11 @@ final class ComposeSessionCoordinator: ObservableObject {
     @Published private(set) var lastExpandedMode: ComposePresentationMode = .fullSheet
     /// Bound directly to the root `.sheet(item:)` in `MainTabView`.
     @Published var presentedSheetSession: ComposeLiveSession?
-    @Published var pendingConflict: ComposeConflictRequest?
-    @Published var showsMinimizedDiscardConfirmation = false
-    @Published var pendingAccountSwitchAlertPresented = false
+    @Published private(set) var pendingConflict: ComposeConflictRequest?
+    @Published private var discardConfirmationID: UUID?
+    @Published private var accountSwitchAlertID: UUID?
+    var showsMinimizedDiscardConfirmation: Bool { discardConfirmationID != nil }
+    var pendingAccountSwitchAlertPresented: Bool { accountSwitchAlertID != nil }
     /// Additional bottom height occupied by pushed input bars (e.g. ConversationDetailView).
     @Published var bottomObstructionHeight: CGFloat = 0
     @Published private(set) var inlineDockHeight: CGFloat = 0
@@ -394,7 +396,13 @@ final class ComposeSessionCoordinator: ObservableObject {
     private var publishingObservation: AnyCancellable?
     private var pendingAccountSwitchAction: (() -> Void)?
     private var pendingAccountSwitchCancellation: (() -> Void)?
-    private var explicitSheetDismissSessionID: UUID?
+    // A nil sheet binding starts dismissal. Only onDismiss releases the presentation.
+    // A request cancelled before onAppear has no presentation to wait for.
+    private var visibleSheetSessionID: UUID?
+    private var restoreAfterDismissal: ComposePresentationMode?
+    private var waitingRequests: [ComposeLaunchRequest] = []
+    private var accountSessionID: String?
+    private var isDismissingSheet: Bool { visibleSheetSessionID != nil && presentedSheetSession == nil }
     private var dismissOverlyingRootSheet: ((@escaping () -> Void) -> Void)?
     private var sessionFactory: ((ComposeLaunchRequest) -> ComposeLiveSession)?
     private var inlineDockAllowed: () -> Bool = { true }
@@ -419,10 +427,15 @@ final class ComposeSessionCoordinator: ObservableObject {
     init() {}
 
     func configure(
+        accountSessionID: String? = nil,
         dismissOverlyingRootSheet: @escaping (@escaping () -> Void) -> Void,
         inlineDockAllowed: @escaping () -> Bool = { true },
         sessionFactory: @escaping (ComposeLaunchRequest) -> ComposeLiveSession
     ) {
+        if self.accountSessionID != accountSessionID {
+            waitingRequests.removeAll()
+            self.accountSessionID = accountSessionID
+        }
         self.dismissOverlyingRootSheet = dismissOverlyingRootSheet
         self.inlineDockAllowed = inlineDockAllowed
         self.sessionFactory = sessionFactory
@@ -433,20 +446,41 @@ final class ComposeSessionCoordinator: ObservableObject {
     /// prompting on conflict when an unfinished session targets something else, and coordinating
     /// dismissal of any overlying modal sheet (Search / Settings / MediaPreview).
     func open(_ request: ComposeLaunchRequest) {
-        dismissModalsIfNeeded(request) { [weak self] in
-            self?.openAfterDismissal(request)
+        dismissModalsIfNeeded(request) { [weak self, accountSessionID] in
+            guard let self, self.accountSessionID == accountSessionID, !self.isPublishing else { return }
+            // A second tap for the visible editor must not reopen it after the user closes it.
+            if let presented = self.presentedSheetSession, self.canResume(presented, for: request) {
+                if request.preferredMode == .inlineDock { self.switchToInlineDock() }
+                return
+            }
+            self.waitingRequests.append(request)
+            self.openNextRequestIfPossible()
+        }
+    }
+
+    private func canResume(_ session: ComposeLiveSession, for request: ComposeLaunchRequest) -> Bool {
+        let author = request.initialPostingSessionID ?? session.viewModel.globalSessionID
+        return (author == nil || author == session.viewModel.postingSessionID)
+            && session.targetIdentityKey == request.targetIdentityKey
+            && request.wrapper.draft == nil && request.wrapper.sharedImport == nil
+    }
+
+    // Present one editor or conflict at a time. In particular, do not replace the first
+    // empty reply with the next request while SwiftUI is still presenting it.
+    private func openNextRequestIfPossible() {
+        guard !isPublishing, !isDismissingSheet, presentedSheetSession == nil,
+              pendingConflict == nil, !showsMinimizedDiscardConfirmation,
+              !pendingAccountSwitchAlertPresented else { return }
+        while !waitingRequests.isEmpty {
+            openAfterDismissal(waitingRequests.removeFirst())
+            if activeSession != nil || pendingConflict != nil { return }
         }
     }
 
     private func openAfterDismissal(_ request: ComposeLaunchRequest) {
-        guard !isPublishing else { return }
         if let existing = activeSession {
-            let requestedAuthor = request.initialPostingSessionID ?? existing.viewModel.globalSessionID
-            let sameAuthor = requestedAuthor == nil || requestedAuthor == existing.viewModel.postingSessionID
-            if sameAuthor && existing.targetIdentityKey == request.targetIdentityKey
-                && request.wrapper.draft == nil && request.wrapper.sharedImport == nil {
-                let targetMode = normalizedExpandedMode(request.preferredMode)
-                restore(to: targetMode)
+            if canResume(existing, for: request) {
+                restore(to: request.preferredMode)
                 return
             }
             if !existing.hasMinimizableContent {
@@ -461,8 +495,9 @@ final class ComposeSessionCoordinator: ObservableObject {
     }
 
     func resolveConflictResumeCurrent() {
+        guard pendingConflict != nil else { return }
         pendingConflict = nil
-        restore(to: normalizedExpandedMode(lastExpandedMode))
+        restore()
     }
 
     func resolveConflictSaveAndStartNew() {
@@ -484,7 +519,14 @@ final class ComposeSessionCoordinator: ObservableObject {
     }
 
     func cancelConflict() {
+        guard pendingConflict != nil else { return }
         pendingConflict = nil
+        openNextRequestIfPossible()
+    }
+
+    func sheetDidAppear(_ session: ComposeLiveSession) {
+        guard presentedSheetSession === session else { return }
+        visibleSheetSessionID = session.id
     }
 
     /// Explicit minimize triggered by tapping the minimize button or swiping down the inline dock.
@@ -493,18 +535,18 @@ final class ComposeSessionCoordinator: ObservableObject {
         guard !session.viewModel.isPublishing, !session.viewModel.hasPublished else { return }
         guard session.hasMinimizableContent else {
             closeActiveSession(discardDraft: true)
+            openNextRequestIfPossible()
             return
         }
         if mode == .fullSheet || mode == .inlineDock {
             lastExpandedMode = mode
         }
-        if presentedSheetSession?.id == session.id {
-            explicitSheetDismissSessionID = session.id
-            presentedSheetSession = nil
-        }
+        restoreAfterDismissal = nil
+        if presentedSheetSession === session { presentedSheetSession = nil }
         mode = .minimizedPill
         session.autosaveDraftIfNeeded()
         UISelectionFeedbackGenerator().selectionChanged()
+        openNextRequestIfPossible()
     }
 
     /// Transitions smoothly between `.fullSheet` and `.inlineDock` (bidirectional!).
@@ -512,45 +554,46 @@ final class ComposeSessionCoordinator: ObservableObject {
         guard let session = activeSession else { return }
         guard !session.viewModel.isPublishing, !session.viewModel.hasPublished else { return }
         guard inlineDockAllowed() else { return }
-        if presentedSheetSession?.id == session.id {
-            explicitSheetDismissSessionID = session.id
-            presentedSheetSession = nil
-        }
-        mode = .inlineDock
-        lastExpandedMode = .inlineDock
+        restore(to: .inlineDock)
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
     func expandToFullSheet() {
-        guard let session = activeSession else { return }
-        mode = .fullSheet
-        lastExpandedMode = .fullSheet
-        presentedSheetSession = session
+        guard activeSession != nil else { return }
+        restore(to: .fullSheet)
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
     func restore(to targetMode: ComposePresentationMode? = nil) {
         guard let session = activeSession else { return }
         let resolved = normalizedExpandedMode(targetMode ?? lastExpandedMode)
+        if resolved == .inlineDock, presentedSheetSession === session {
+            presentedSheetSession = nil
+        }
+        if isDismissingSheet {
+            restoreAfterDismissal = resolved
+            return
+        }
         mode = resolved
         lastExpandedMode = resolved
-        if resolved == .fullSheet {
+        if resolved == .fullSheet, presentedSheetSession !== session {
             presentedSheetSession = session
-        } else if presentedSheetSession?.id == session.id {
-            explicitSheetDismissSessionID = session.id
-            presentedSheetSession = nil
         }
     }
 
     /// Called by the root `.sheet(item: $presentedSheetSession, onDismiss:)` in `MainTabView`.
     func handleSheetDismissed(onAfterDismiss: (() -> Void)? = nil) {
-        defer { onAfterDismiss?() }
-        guard let session = activeSession else {
-            explicitSheetDismissSessionID = nil
-            return
+        guard let dismissedID = visibleSheetSessionID, presentedSheetSession == nil else { return }
+        visibleSheetSessionID = nil
+        let restoreMode = restoreAfterDismissal
+        restoreAfterDismissal = nil
+        defer {
+            openNextRequestIfPossible()
+            onAfterDismiss?()
         }
-        if explicitSheetDismissSessionID == session.id {
-            explicitSheetDismissSessionID = nil
+        guard let session = activeSession, session.id == dismissedID else { return }
+        if let restoreMode {
+            restore(to: restoreMode)
             return
         }
         // System interactive swipe-down (or iPad backdrop tap) -> minimize if non-empty, else close.
@@ -567,25 +610,32 @@ final class ComposeSessionCoordinator: ObservableObject {
     }
 
     func requestCloseMinimized() {
-        guard let session = activeSession else { return }
+        guard let session = activeSession, !showsMinimizedDiscardConfirmation else { return }
         if session.hasMinimizableContent {
-            showsMinimizedDiscardConfirmation = true
+            discardConfirmationID = UUID()
         } else {
             closeActiveSession(discardDraft: true)
+            openNextRequestIfPossible()
         }
+    }
+
+    func cancelMinimizedDiscard() {
+        guard showsMinimizedDiscardConfirmation else { return }
+        discardConfirmationID = nil
+        openNextRequestIfPossible()
     }
 
     func saveMinimizedDraftAndClose() {
         guard let session = activeSession else { return }
         guard session.saveManualDraft() else { return }
         AppFeedbackCenter.shared.showSuccess(MoroL10n.ComposeDrafts.saved)
-        showsMinimizedDiscardConfirmation = false
         closeActiveSession(discardDraft: false)
+        openNextRequestIfPossible()
     }
 
     func discardMinimizedAndClose() {
-        showsMinimizedDiscardConfirmation = false
         closeActiveSession(discardDraft: true)
+        openNextRequestIfPossible()
     }
 
     /// Called when the user explicitly finishes (Cancel -> Save/Discard, or Publish succeeded).
@@ -595,29 +645,28 @@ final class ComposeSessionCoordinator: ObservableObject {
             return
         }
         closeActiveSession(discardDraft: discardDraft)
+        openNextRequestIfPossible()
     }
 
     func closeActiveSession(discardDraft: Bool) {
         guard let session = activeSession else { return }
-        if presentedSheetSession?.id == session.id {
-            explicitSheetDismissSessionID = session.id
-            presentedSheetSession = nil
-        }
+        restoreAfterDismissal = nil
+        if presentedSheetSession === session { presentedSheetSession = nil }
         publishingObservation = nil
         isPublishing = false
         activeSession = nil
         mode = .fullSheet
         lastExpandedMode = .fullSheet
-        showsMinimizedDiscardConfirmation = false
+        if showsMinimizedDiscardConfirmation { discardConfirmationID = nil }
         session.teardown(discardDraft: discardDraft)
     }
 
-    /// Handles app lifecycle phase transitions while the composer is minimized or docked.
+    /// Handles app lifecycle phase transitions while the composer is minimized, docked, or dismissing.
     func handleScenePhaseChange(_ newPhase: ScenePhase) {
         guard let session = activeSession else { return }
         session.isSceneActive = (newPhase == .active)
         if newPhase == .background {
-            if mode != .fullSheet {
+            if mode != .fullSheet || isDismissingSheet {
                 session.autosaveDraftIfNeeded()
                 if session.sharedImportTask != nil {
                     session.sharedImportInterrupted = true
@@ -634,10 +683,17 @@ final class ComposeSessionCoordinator: ObservableObject {
     /// Called when `SharedComposeHandoff.received` arrives while a session is minimized.
     func handleIncomingSharedHandoffIfMinimized() -> Bool {
         guard activeSession != nil else { return false }
-        if mode != .fullSheet {
+        if mode != .fullSheet || restoreAfterDismissal == .inlineDock {
             expandToFullSheet()
         }
         return true
+    }
+
+    private func completeAccountChange(discardDraft: Bool, proceed: () -> Void) {
+        // The old sheet may finish dismissing before MainTabView installs the new account.
+        waitingRequests.removeAll()
+        closeActiveSession(discardDraft: discardDraft)
+        proceed()
     }
 
     /// Guards global account switch or logout so a minimized draft is autosaved or confirmed
@@ -655,8 +711,7 @@ final class ComposeSessionCoordinator: ObservableObject {
             return
         }
         guard let session = activeSession, session.hasMinimizableContent else {
-            closeActiveSession(discardDraft: true)
-            proceed()
+            completeAccountChange(discardDraft: true, proceed: proceed)
             return
         }
         if session.canSaveAsDraft && session.viewModel.hasDraftableContent {
@@ -668,8 +723,7 @@ final class ComposeSessionCoordinator: ObservableObject {
                 return
             }
             AppFeedbackCenter.shared.showInfo(MoroL10n.Compose.minimizedSavedToast)
-            closeActiveSession(discardDraft: false)
-            proceed()
+            completeAccountChange(discardDraft: false, proceed: proceed)
             return
         }
         pendingAccountSwitchCancellation = onCancel
@@ -681,27 +735,29 @@ final class ComposeSessionCoordinator: ObservableObject {
                 onCancel?()
                 return
             }
-            self.closeActiveSession(discardDraft: true)
-            proceed()
+            self.completeAccountChange(discardDraft: true, proceed: proceed)
         }
-        pendingAccountSwitchAlertPresented = true
+        accountSwitchAlertID = UUID()
     }
 
     func confirmDiscardAndProceedAccountChange() {
+        guard pendingAccountSwitchAlertPresented else { return }
         let action = pendingAccountSwitchAction
         pendingAccountSwitchCancellation = nil
         pendingAccountSwitchAction = nil
-        pendingAccountSwitchAlertPresented = false
+        accountSwitchAlertID = nil
         action?()
     }
 
     func cancelAccountChange() {
+        guard pendingAccountSwitchAlertPresented else { return }
         let cancel = pendingAccountSwitchCancellation
         pendingAccountSwitchCancellation = nil
+        pendingAccountSwitchAction = nil
+        accountSwitchAlertID = nil
         AccountSwitchTransition.shared.cancel()
         cancel?()
-        pendingAccountSwitchAction = nil
-        pendingAccountSwitchAlertPresented = false
+        openNextRequestIfPossible()
     }
 
     private func normalizedExpandedMode(_ preferred: ComposePresentationMode) -> ComposePresentationMode {
@@ -762,6 +818,36 @@ final class ComposeSessionCoordinator: ObservableObject {
         if resolvedMode == .fullSheet {
             presentedSheetSession = session
         }
+    }
+}
+
+extension ComposeSessionCoordinator {
+    // SwiftUI can write false more than once, including during the next view update.
+    // Only the presentation that supplied this binding may consume a dismissal.
+    private func alertBinding(
+        _ currentID: @escaping () -> UUID?,
+        dismiss: @escaping () -> Void
+    ) -> Binding<Bool> {
+        let presentedID = currentID()
+        return Binding(
+            get: { currentID() != nil },
+            set: { visible in
+                guard !visible, let presentedID, currentID() == presentedID else { return }
+                dismiss()
+            }
+        )
+    }
+
+    var conflictAlertBinding: Binding<Bool> {
+        alertBinding({ self.pendingConflict?.id }, dismiss: cancelConflict)
+    }
+
+    var discardAlertBinding: Binding<Bool> {
+        alertBinding({ self.discardConfirmationID }, dismiss: cancelMinimizedDiscard)
+    }
+
+    var accountSwitchAlertBinding: Binding<Bool> {
+        alertBinding({ self.accountSwitchAlertID }, dismiss: cancelAccountChange)
     }
 }
 

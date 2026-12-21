@@ -71,7 +71,14 @@ struct ComposeMinimizeHarnessView: View {
                     )
                     .environmentObject(fixture.appState)
                     .moroNavigationSheetSurface(detents: [.large])
+                    .onAppear { composeCoordinator.sheetDidAppear(session) }
                 }
+        }
+        .onChange(of: composeCoordinator.presentedSheetSession?.id) { previous, current in
+            guard previous != nil, current == nil, !composeCoordinator.hasActiveSession,
+                  ProcessInfo.processInfo.arguments.contains("UITEST_COMPOSE_REPLY_DURING_DISMISSAL")
+            else { return }
+            composeCoordinator.open(.init(wrapper: .init(context: .reply(to: fixture.statusB))))
         }
         .onChange(of: verticalSizeClass) { _, _ in configureCoordinator() }
         .onChange(of: dynamicTypeSize) { _, _ in configureCoordinator() }
@@ -130,6 +137,20 @@ struct ComposeMinimizeHarnessView: View {
             }
             .buttonStyle(.bordered)
             .accessibilityIdentifier("minimizeFixture.replyB")
+
+            if ProcessInfo.processInfo.arguments.contains("UITEST_COMPOSE_SWITCH_WHILE_EDITING") {
+                Button("Change Account") {
+                    if !composeCoordinator.hasActiveSession {
+                        composeCoordinator.open(.init(
+                            wrapper: .init(context: .edit(status: fixture.statusA)),
+                            preferredMode: .inlineDock
+                        ))
+                        composeCoordinator.minimize()
+                    }
+                    composeCoordinator.confirmBeforeAccountChange {}
+                }
+                .accessibilityIdentifier("minimizeFixture.changeAccount")
+            }
 
             Button("Open Detail") {
                 path = ["detail"]

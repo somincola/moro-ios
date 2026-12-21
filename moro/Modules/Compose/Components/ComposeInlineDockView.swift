@@ -17,6 +17,7 @@ struct ComposeInlineDockView: View {
     @ObservedObject var viewModel: ComposeViewModel
     let fallbackAccount: Account?
     var bottomSafeAreaInset: CGFloat = 0
+    let canRequestFocus: () -> Bool
     let onExpandToFull: () -> Void
     let onMinimize: () -> Void
     let onDismissCompleted: (ComposeLiveSession) -> Void
@@ -193,9 +194,12 @@ struct ComposeInlineDockView: View {
                     await viewModel.loadEditingSourceIfNeeded()
                 }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                isTextFocused = true
-            }
+        }
+        .task(id: session.id) {
+            // Let the text field attach. SwiftUI cancels this task if the dock goes away.
+            await Task.yield()
+            guard !Task.isCancelled, canRequestFocus(), !viewModel.isPublishing else { return }
+            isTextFocused = true
         }
         .onDisappear {
             isTextFocused = false

@@ -233,6 +233,7 @@ struct MainTabView: View {
                 )
                 .environmentObject(appState)
                 .moroNavigationSheetSurface(detents: [.large])
+                .onAppear { composeCoordinator.sheetDidAppear(session) }
             }
             .onChange(of: verticalSizeClass) { _, _ in configureComposeCoordinator() }
             .onChange(of: dynamicTypeSize) { _, _ in configureComposeCoordinator() }
@@ -409,6 +410,7 @@ struct MainTabView: View {
         let sessions = accountSessions
         let sessionID = activeSessionID
         composeCoordinator.configure(
+            accountSessionID: sessionID,
             dismissOverlyingRootSheet: { [weak coordinator] then in
                 if let coordinator {
                     coordinator.dismissPresentedSheet(then: then)
