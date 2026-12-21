@@ -299,6 +299,32 @@ struct RemoteInstanceTimelineClient: RemoteInstanceTimelineFetching {
 }
 
 enum RemoteStatusResolver {
+    // Server-local IDs cannot prove a cross-server match. Compare known canonical aliases
+    // before using a search result for a reply, quote or interaction.
+    static func matches(_ status: Status, urls: [String]) -> Bool {
+        func key(_ value: String) -> String? {
+            guard var parts = URLComponents(string: value), let host = parts.host,
+                  let scheme = parts.scheme?.lowercased(), ["https", "http"].contains(scheme),
+                  parts.user == nil, parts.password == nil else { return nil }
+            parts.host = host.lowercased()
+            parts.scheme = scheme
+            if (scheme == "https" && parts.port == 443) || (scheme == "http" && parts.port == 80) {
+                parts.port = nil
+            }
+            parts.fragment = nil
+            let path = parts.percentEncodedPath.split(separator: "/")
+            if path.count == 4, path[0] == "users", path[2] == "statuses" {
+                parts.percentEncodedPath = "/@\(path[1])/\(path[3])"
+            } else if parts.percentEncodedPath.hasSuffix("/") {
+                parts.percentEncodedPath.removeLast()
+            }
+            return parts.string
+        }
+        let target = status.displayStatus
+        let candidates = Set([target.url?.absoluteString, target.uri].compactMap { $0.flatMap(key) })
+        return !candidates.isDisjoint(with: urls.compactMap(key))
+    }
+
     static func resolveStatus(_ remoteStatus: Status, using apiClient: MastodonAPI) async -> Status? {
         let target = remoteStatus.displayStatus
         guard let lookupQuery = target.url?.absoluteString ?? target.uri,
@@ -311,7 +337,9 @@ enum RemoteStatusResolver {
             resolve: true,
             limit: 1,
             offset: nil
-        ), let resolved = results.statuses.first {
+        ), let resolved = results.statuses.first(where: {
+            matches($0, urls: [target.url?.absoluteString, target.uri].compactMap { $0 })
+        }) {
             return resolved
         }
         return nil

@@ -3,10 +3,10 @@ import SwiftUI
 enum MoroFeedbackDraft {
     static let author = "@\(MoroBrand.officialMastodonAcct)"
 
-    static func make(accountID: String?) -> ComposeDraft {
+    static func make(accountID: String?, sessionID: String? = nil) -> ComposeDraft {
         let now = Date()
         return ComposeDraft(
-            id: UUID().uuidString, accountID: accountID, category: .manual,
+            id: UUID().uuidString, accountID: accountID, sessionID: sessionID, category: .manual,
             target: ComposeDraftTarget(kind: .newPost),
             payload: ComposeDraftPayload(
                 content: "\(author) #Moro\n\n", contentWarning: "", isContentWarningActive: false,
@@ -47,7 +47,8 @@ struct FeedbackView: View {
                 .accessibilityIdentifier("feedback.email")
                 if apiClient != nil, appState.currentAccount != nil {
                     Button {
-                        let feedbackDraft = MoroFeedbackDraft.make(accountID: appState.currentAccount?.id)
+                        let feedbackDraft = MoroFeedbackDraft.make(
+                            accountID: appState.currentAccount?.id, sessionID: settingsContext.activeSessionID)
                         if let compose = settingsContext.composeCoordinator {
                             compose.open(
                                 ComposeLaunchRequest(

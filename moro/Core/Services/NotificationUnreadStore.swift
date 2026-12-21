@@ -173,6 +173,7 @@ final class NotificationUnreadStore: ObservableObject {
     }
 
     func receiveRemoteNotification(_ payload: PushNotificationPayload) -> Bool {
+        if payload.isActionFailure { return true }
         let sessionID = badgeSession(for: payload)
         if let sessionID {
             guard acceptsPush(for: sessionID) else { return false }
@@ -188,6 +189,11 @@ final class NotificationUnreadStore: ObservableObject {
         return !(isNotificationListVisible && sessionID == activeSessionID)
     }
 
+    func openInboxWithoutTarget() {
+        pendingOpenRequest = PendingNotificationOpen(
+            sessionID: nil, payload: PushNotificationPayload(userInfo: [:]))
+    }
+
     func handleNotificationResponse(userInfo: [AnyHashable: Any]) async {
         handleNotificationResponse(PushNotificationPayload(userInfo: userInfo))
     }
@@ -196,6 +202,15 @@ final class NotificationUnreadStore: ObservableObject {
         _ payload: PushNotificationPayload,
         opensReplyComposer: Bool = false
     ) {
+        if payload.isActionFailure {
+            // Local feedback is route-only. Orphaned server IDs must never be resolved on another account.
+            guard let owner = payload.sessionID, acceptsPush(for: owner) else {
+                openInboxWithoutTarget()
+                return
+            }
+            pendingOpenRequest = PendingNotificationOpen(sessionID: owner, payload: payload)
+            return
+        }
         let sessionID = payload.sessionID ?? activeSessionID
         if let sessionID = badgeSession(for: payload), acceptsPush(for: sessionID) {
             recordIncomingNotification(

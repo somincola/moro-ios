@@ -433,6 +433,8 @@ private final class ComposeAccountSwitchFixtureProtocol: URLProtocol, @unchecked
                 resolved["favourited"] = false
                 resolved["reblogged"] = false
                 resolved["visibility"] = "public"
+                resolved["url"] = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first(where: { $0.name == "q" })?.value
                 payload = try JSONSerialization.data(withJSONObject: [
                     "accounts": [],
                     "statuses": [resolved],

@@ -49,6 +49,15 @@ final class NotificationFeedStore: ObservableObject {
         return snapshotStore.isCurrent(snapshotSession)
     }
 
+    /// A picker remains open across toggles. Resolve its captured row on each tap while
+    /// keeping perform's stale-state rejection for one-shot swipe and confirmation actions.
+    func performPickerAction(_ action: NotificationPostAction, on item: NotificationDisplayItem,
+                             scope: MastodonNotificationScope) async -> Bool {
+        guard let current = models[scope]?.notifications.first(where: { $0.id == item.id }),
+              current.interactiveStatus?.id == item.interactiveStatus?.id else { return false }
+        return await perform(action, on: current, scope: scope, confirmed: true)
+    }
+
     @discardableResult
     func perform(_ action: NotificationPostAction, on item: NotificationDisplayItem,
                  scope: MastodonNotificationScope, confirmed: Bool = false) async -> Bool {

@@ -89,6 +89,11 @@ struct ComposeOverlayHost: View {
                             onAfterSheetDismiss()
                         }
                     )
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height.rounded(.up)
+                    } action: { height in
+                        composeCoordinator.updateInlineDockHeight(height, for: session)
+                    }
                     .transition(
                         reduceMotion
                             ? .opacity

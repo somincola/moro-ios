@@ -746,7 +746,7 @@ struct ComposeAccountSwitchingTests {
         #expect(legacyDecoded.payload.content == "Saved on A")
     }
 
-    @Test func restoredReplyDraftDisablesAccountSwitchAndSignedOutFallbackClearsForeignTarget() async throws {
+    @Test func restoredReplyDraftDisablesAccountSwitchAndOrphanDoesNotReplaceIt() async throws {
         let accountA = makeAccount(id: "1", username: "alice", host: "a.example", privacy: "public")
         let accountB = makeAccount(id: "2", username: "bob", host: "b.example", privacy: "public")
         let apiA = makeClient(host: "a.example")
@@ -787,7 +787,7 @@ struct ComposeAccountSwitchingTests {
         let switchResult = await model.switchPostingAccount(to: "sess-b")
         #expect(switchResult == .unavailable)
 
-        // Restoring a signed-out reply draft strips its foreign server target so publishing cannot target wrong instance.
+        // Without an authenticated owner, keep both the saved reply and the open editor intact.
         let foreignReplyDraft = ComposeDraft(
             id: "draft-reply-removed",
             accountID: "99",
@@ -799,9 +799,10 @@ struct ComposeAccountSwitchingTests {
             updatedAt: now
         )
         let foreignResult = await model.restoreDraft(foreignReplyDraft)
-        #expect(foreignResult == .restoredFromSignedOutAccount(omittedMediaCount: 0))
-        #expect(model.makeDraft(category: .manual).target.inReplyToID == nil)
-        #expect(model.canSwitchPostingAccount == true)
+        #expect(foreignResult == .switchFailed)
+        #expect(model.makeDraft(category: .manual).target.inReplyToID == "local-status-42")
+        #expect(model.content == "Reply body")
+        #expect(model.canSwitchPostingAccount == false)
     }
 
     @Test func initialDraftPreservesVisibilityAndRemoteSharedDraftMediaRequiresConfirmation() async throws {

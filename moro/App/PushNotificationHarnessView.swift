@@ -325,6 +325,11 @@ private final class PushNotificationFixtureProtocol: URLProtocol, @unchecked Sen
         } else if url.path.hasPrefix("/api/v1/statuses/") {
             payload = status
         } else if url.path.hasSuffix("/search") {
+            if URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(
+                URLQueryItem(name: "q", value: "https://remote.example/@person/123")
+            ) == true {
+                status["url"] = "https://remote.example/@person/123"
+            }
             // One of each, so iPhone Duo's Explore can open a person and a topic beside the list.
             let topic: [String: Any] = ["name": "pushtopic", "url": "https://\(url.host ?? "")/tags/pushtopic",
                 "history": [] as [Any]]

@@ -77,12 +77,15 @@ final class PostActionSurfaceCenter: ObservableObject {
         composeContext = ComposeContextWrapper(context: .edit(status: status.displayStatus))
     }
 
-    func startRedraft(from status: Status, accountID: String?, sessionID: String? = nil) {
-        let resolvedSessionID = sessionID ?? {
-            let scope = RelationshipStore.shared.activeScope
-            return scope.isEmpty ? nil : scope
-        }()
-        let draft = ComposeDraft.redraft(from: status, accountID: accountID, sessionID: resolvedSessionID)
+    func startRedraft(from status: Status, accountID: String?, sessionID: String, using client: MastodonAPI) async {
+        var parent: Status?
+        if let id = status.displayStatus.inReplyToID,
+           let fetched = try? await client.fetchStatusDetail(id: id), fetched.displayStatus.id == id {
+            parent = fetched.displayStatus
+        }
+        guard sessionID == FeedCoordinator.shared.currentSession else { return }
+        let draft = ComposeDraft.redraft(from: status, accountID: accountID,
+            sessionID: sessionID.isEmpty ? nil : sessionID, replyTargetStatus: parent)
         composeContext = ComposeContextWrapper(
             context: draft.target.composeContext,
             draft: draft

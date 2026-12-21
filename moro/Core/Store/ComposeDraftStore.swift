@@ -90,17 +90,24 @@ nonisolated struct ComposeDraftTarget: Codable, Equatable, Hashable {
     let referenceStatus: Status?
     let inReplyToID: String?
     let quotingID: String?
+    // The reference belongs to the source instance. Numeric target IDs belong to the draft owner.
+    let referenceHost: String?
+    let automaticReplyPrefix: String?
 
     init(
         kind: Kind,
         referenceStatus: Status? = nil,
         inReplyToID: String? = nil,
-        quotingID: String? = nil
+        quotingID: String? = nil,
+        referenceHost: String? = nil,
+        automaticReplyPrefix: String? = nil
     ) {
         self.kind = kind
         self.referenceStatus = referenceStatus
         self.inReplyToID = inReplyToID
         self.quotingID = quotingID
+        self.referenceHost = referenceHost
+        self.automaticReplyPrefix = automaticReplyPrefix
     }
 
     var matchKey: String {
@@ -385,6 +392,11 @@ nonisolated struct SharedComposeDraftStagingItem: Codable, Equatable, Identifiab
         )
     }
 
+    func matches(accountID activeAccountID: String?, sessionID activeSessionID: String?) -> Bool {
+        if let sessionID { return sessionID == activeSessionID }
+        return accountID == nil || accountID == activeAccountID
+    }
+
     func asImportRecoveryDraft(accountID activeAccountID: String? = nil, sessionID activeSessionID: String? = nil, now: Date = Date()) -> ComposeDraft {
         var draft = ComposeDraft(id: ComposeDraftStore.sharedDraftIDPrefix + id,
             accountID: accountID ?? activeAccountID, sessionID: sessionID ?? activeSessionID, category: .auto, target: target, payload: payload,
@@ -482,6 +494,7 @@ final class SharedComposeDraftStagingStore {
     @discardableResult
     func stage(
         accountID: String?,
+        sessionID: String? = nil,
         sourceApplication: String? = nil,
         target: ComposeDraftTarget,
         payload: ComposeDraftPayload,
@@ -522,6 +535,7 @@ final class SharedComposeDraftStagingStore {
         let item = SharedComposeDraftStagingItem(
             id: itemID,
             accountID: accountID,
+            sessionID: sessionID,
             sourceApplication: sourceApplication,
             target: target,
             payload: payload,
@@ -595,6 +609,7 @@ final class SharedComposeDraftStagingStore {
                     items[itemIndex] = SharedComposeDraftStagingItem(
                         id: item.id,
                         accountID: item.accountID,
+                        sessionID: item.sessionID,
                         sourceApplication: item.sourceApplication,
                         target: item.target,
                         payload: item.payload,
@@ -1018,8 +1033,9 @@ final class ComposeDraftStore {
         return removed
     }
 
-    func draftForSharedImport(_ itemID: String, accountID: String?) -> ComposeDraft? {
-        guard let owner = draftOwningSharedImport(itemID), owner.accountID == accountID else { return nil }
+    func draftForSharedImport(_ itemID: String, accountID: String?, sessionID: String? = nil) -> ComposeDraft? {
+        guard let owner = draftOwningSharedImport(itemID), owner.accountID == accountID,
+              owner.sessionID == nil || owner.sessionID == sessionID else { return nil }
         return owner
     }
 
@@ -1044,6 +1060,7 @@ final class ComposeDraftStore {
     @discardableResult
     func stageSharedDraft(
         accountID: String?,
+        sessionID: String? = nil,
         sourceApplication: String? = nil,
         target: ComposeDraftTarget,
         payload: ComposeDraftPayload,
@@ -1052,6 +1069,7 @@ final class ComposeDraftStore {
     ) throws -> SharedComposeDraftStagingItem {
         try stagingStore.stage(
             accountID: accountID,
+            sessionID: sessionID,
             sourceApplication: sourceApplication,
             target: target,
             payload: payload,

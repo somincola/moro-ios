@@ -133,6 +133,87 @@ final class ComposeMinimizeUITests: XCTestCase {
         XCTAssertTrue(quickReplyBar.waitForExistence(timeout: 5))
     }
 
+    func testExpandingQuickReplyKeepsInsertionPointInsideText() throws {
+        continueAfterFailure = false
+        let app = launch()
+        defer { app.terminate() }
+        let open = app.buttons["minimizeFixture.openDetail"]
+        XCTAssertTrue(open.waitForExistence(timeout: 8))
+        open.tap()
+        let bar = app.buttons["statusDetail.quickReplyBar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 8))
+        bar.tap()
+        let expand = app.buttons["compose.inline.expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 8))
+        let inline = inlineTextInput(in: app)
+        XCTAssertTrue(inline.waitForExistence(timeout: 5))
+        inline.tap()
+        inline.typeText("first second 1234")
+        inline.coordinate(withNormalizedOffset: CGVector(dx: 0.07, dy: 0.5)).tap()
+        inline.typeText("X")
+        let before = try XCTUnwrap(inline.value as? String)
+        XCTAssertTrue(before.contains("X") && !before.hasSuffix("X"))
+
+        expand.tap()
+        let full = app.textViews["compose.textInput"]
+        XCTAssertTrue(full.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertEqual(full.value as? String, before)
+        full.typeText("Y")
+        XCTAssertEqual(full.value as? String, before.replacingOccurrences(of: "X", with: "XY"))
+    }
+
+    func testExpandingDockKeepsSelectedWordForReplacement() {
+        continueAfterFailure = false
+        let app = launch()
+        defer { app.terminate() }
+        let open = app.buttons["minimizeFixture.newPost"]
+        XCTAssertTrue(open.waitForExistence(timeout: 8))
+        open.tap()
+        let full = app.textViews["compose.textInput"]
+        XCTAssertTrue(full.waitForExistence(timeout: 8))
+        full.tap()
+        full.typeText("Hello world")
+        app.buttons["compose.editorOptions"].tap()
+        let dock = app.buttons["compose.dockInline"]
+        XCTAssertTrue(dock.waitForExistence(timeout: 5))
+        dock.tap()
+        let expand = app.buttons["compose.inline.expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 8))
+        let inline = inlineTextInput(in: app)
+        XCTAssertTrue(inline.waitForExistence(timeout: 5))
+        inline.coordinate(withNormalizedOffset: CGVector(dx: 0.07, dy: 0.5)).doubleTap()
+        expand.tap()
+        XCTAssertTrue(full.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        full.typeText("Goodbye")
+        XCTAssertEqual(full.value as? String, "Goodbye world")
+    }
+
+    func testRotatingActiveDockPromotesSameDraftToFullEditor() {
+        let app = launch()
+        defer {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+        }
+        let open = app.buttons["minimizeFixture.openDetail"]
+        XCTAssertTrue(open.waitForExistence(timeout: 8))
+        open.tap()
+        let bar = app.buttons["statusDetail.quickReplyBar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 8))
+        bar.tap()
+        let input = inlineTextInput(in: app)
+        XCTAssertTrue(input.waitForExistence(timeout: 8))
+        input.tap()
+        input.typeText("Rotation draft")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(app.buttons["compose.minimizeButton"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value CONTAINS 'Rotation draft'"))
+            .firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["compose.inline.expand"].exists)
+        attach(app, "compose-landscape-promoted")
+    }
+
     func testConflictAlertOnDifferentTargetWhileMinimized() {
         let app = launch()
         defer { app.terminate() }

@@ -152,28 +152,28 @@ final class CrossAccountPostInteractionService {
     // Avoid synthesized isolated teardown on the iOS 26.0–26.2 concurrency runtime.
     nonisolated deinit {}
 
-    static let shared = CrossAccountPostInteractionService()
+    static let shared = CrossAccountPostInteractionService(notificationSnapshots: .shared)
 
     private struct CacheKey: Hashable {
         let canonicalKey: String
         let sessionID: String
     }
 
-    private let makeClient: (StoredAccountSession) -> MastodonAPI?
+    private typealias Lookup = Task<Result<ResolvedCrossAccountStatus, CrossAccountStatusFailure>, Never>
+    private var lookups: [CacheKey: Lookup] = [:]
+    private let makeClient: @MainActor (StoredAccountSession) -> MastodonAPI?
     private let notificationSnapshots: NotificationSnapshotStore?
     private let nowProvider: () -> Date
     private let cacheTTL: TimeInterval
     private var resolvedCache: [CacheKey: ResolvedCrossAccountStatus] = [:]
 
     init(
-        makeClient: @escaping (StoredAccountSession) -> MastodonAPI? = {
-            IsolatedSessionClientFactory.makeClient(for: $0)
-        },
-        notificationSnapshots: NotificationSnapshotStore? = .shared,
+        makeClient: (@MainActor (StoredAccountSession) -> MastodonAPI?)? = nil,
+        notificationSnapshots: NotificationSnapshotStore? = nil,
         nowProvider: @escaping () -> Date = Date.init,
         cacheTTL: TimeInterval = 60
     ) {
-        self.makeClient = makeClient
+        self.makeClient = makeClient ?? { IsolatedSessionClientFactory.makeClient(for: $0) }
         self.notificationSnapshots = notificationSnapshots
         self.nowProvider = nowProvider
         self.cacheTTL = cacheTTL
@@ -205,6 +205,8 @@ final class CrossAccountPostInteractionService {
     }
 
     func clearCache() {
+        for task in lookups.values { task.cancel() }
+        lookups.removeAll()
         resolvedCache.removeAll()
     }
 
@@ -220,6 +222,7 @@ final class CrossAccountPostInteractionService {
 
     func storeCachedState(_ state: ResolvedCrossAccountStatus, for status: Status, sessionID: String) {
         let key = CacheKey(canonicalKey: Self.canonicalKey(for: status), sessionID: sessionID)
+        lookups.removeValue(forKey: key)?.cancel()
         resolvedCache[key] = state
     }
 
@@ -253,40 +256,32 @@ final class CrossAccountPostInteractionService {
             return .success(cached)
         }
 
-        guard let client = makeClient(targetSession) else {
-            return .failure(.credentialsMissing)
-        }
-
-        do {
-            let resolvedStatus: Status?
-            if isSameHost {
-                // Same Mastodon instance shares local status IDs directly.
-                if let direct = try? await client.fetchStatusDetail(id: canonical.id) {
-                    resolvedStatus = direct.displayStatus
-                } else {
-                    resolvedStatus = try await RemoteStatusResolver.resolveStatus(canonical, using: client)?.displayStatus
-                }
+        // A tap while the row is loading joins that lookup. Only the task that owns
+        // the cache slot can store its result; a completed write invalidates older reads.
+        let key = CacheKey(canonicalKey: Self.canonicalKey(for: canonical), sessionID: targetSession.id)
+        if let lookup = lookups[key] { return await lookup.value }
+        guard let client = makeClient(targetSession) else { return .failure(.credentialsMissing) }
+        let lookup = Lookup { @MainActor [weak self] in
+            let resolved: Status?
+            if isSameHost, let direct = try? await client.fetchStatusDetail(id: canonical.id),
+               direct.displayStatus.id == canonical.id {
+                resolved = direct.displayStatus
             } else {
-                resolvedStatus = try await RemoteStatusResolver.resolveStatus(canonical, using: client)?.displayStatus
+                resolved = await RemoteStatusResolver.resolveStatus(canonical, using: client)?.displayStatus
             }
-
-            guard let resolvedStatus else {
-                return .failure(.unavailableOnServer)
-            }
-
+            guard let self, !Task.isCancelled else { return .failure(.unavailableOnServer) }
+            self.lookups[key] = nil
+            guard let resolved, !resolved.id.isEmpty else { return .failure(.unavailableOnServer) }
             let state = ResolvedCrossAccountStatus(
-                localStatusID: resolvedStatus.id,
-                favourited: resolvedStatus.favourited,
-                reblogged: resolvedStatus.reblogged,
-                allowsReblogAction: resolvedStatus.allowsReblogAction,
-                resolvedAt: nowProvider()
+                localStatusID: resolved.id, favourited: resolved.favourited,
+                reblogged: resolved.reblogged, allowsReblogAction: resolved.allowsReblogAction,
+                resolvedAt: self.nowProvider()
             )
-            storeCachedState(state, for: canonical, sessionID: targetSession.id)
+            self.resolvedCache[key] = state
             return .success(state)
-        } catch {
-            AppLogger.error("Cross-account status lookup failed for \(targetSession.id): \(error)")
-            return .failure(.unavailableOnServer)
         }
+        lookups[key] = lookup
+        return await lookup.value
     }
 
     func toggle(
@@ -345,6 +340,7 @@ final class CrossAccountPostInteractionService {
             }
         }
 
+        guard !Task.isCancelled else { return .failure(.actionFailed) }
         if action == .boost, !resolved.canPerform(.boost) {
             return .failure(.cannotBoost)
         }
@@ -371,6 +367,7 @@ final class CrossAccountPostInteractionService {
             }
 
             let updatedStatus = response.displayStatus
+            guard updatedStatus.id == resolved.localStatusID else { return .failure(.actionFailed) }
             let updatedState = ResolvedCrossAccountStatus(
                 localStatusID: updatedStatus.id,
                 favourited: updatedStatus.favourited,

@@ -33,6 +33,7 @@ enum MoroShareExtensionSharedContainer {
 struct MoroShareExtensionBootstrapSnapshot: Decodable {
     struct SnapshotAccount: Decodable { let id: String }
     let account: SnapshotAccount
+    let sessionID: String?
 }
 
 final class MoroShareExtensionSessionBootstrapReader {
@@ -40,9 +41,9 @@ final class MoroShareExtensionSessionBootstrapReader {
     init(userDefaults: UserDefaults = MoroShareExtensionSharedContainer.sharedUserDefaults()) {
         self.userDefaults = userDefaults
     }
-    func loadActiveAccountID() -> String? {
+    func loadActiveSession() -> MoroShareExtensionBootstrapSnapshot? {
         guard let data = userDefaults.data(forKey: "shared_active_account_session_snapshot_v1") else { return nil }
-        return (try? JSONDecoder().decode(MoroShareExtensionBootstrapSnapshot.self, from: data))?.account.id
+        return try? JSONDecoder().decode(MoroShareExtensionBootstrapSnapshot.self, from: data)
     }
 }
 
@@ -207,6 +208,7 @@ private struct MoroShareExtensionAttachmentReference: Encodable {
 private struct MoroShareExtensionStagingItem: Encodable {
     let id: String
     let accountID: String?
+    let sessionID: String?
     let sourceApplication: String?
     let target: MoroShareExtensionDraftTarget
     let payload: MoroShareExtensionDraftPayload
@@ -237,7 +239,7 @@ final class MoroShareExtensionDraftStagingStore {
         self.transferFile = transferFile ?? { try fileManager.moveItem(at: $0, to: $1) }
     }
 
-    func stage(accountID: String?, content: MoroShareExtensionLoadedContent) throws -> String {
+    func stage(accountID: String?, sessionID: String? = nil, content: MoroShareExtensionLoadedContent) throws -> String {
         guard let baseDirectoryURL else { throw MoroShareExtensionInputError.sharedContainerUnavailable }
         try Task.checkCancellation()
         let id = UUID().uuidString
@@ -260,7 +262,7 @@ final class MoroShareExtensionDraftStagingStore {
                         mimeType: attachment.mimeType, relativePath: "\(id)/\(name)"))
             }
             let item = MoroShareExtensionStagingItem(
-                id: id, accountID: accountID, sourceApplication: "ShareExtension",
+                id: id, accountID: accountID, sessionID: sessionID, sourceApplication: "ShareExtension",
                 target: .init(kind: "newPost"), payload: .init(content: content.text),
                 attachments: references, createdAt: Date())
             let encoded = try JSONEncoder().encode(item)
@@ -342,13 +344,13 @@ actor MoroShareExtensionImportService {
     private let store = MoroShareExtensionDraftStagingStore()
     private var isCancelled = false
     private var stagedItemID: String?
-    func prepare(inputItems: [Any], accountID: String?) async throws -> String {
+    func prepare(inputItems: [Any], accountID: String?, sessionID: String? = nil) async throws -> String {
         guard !isCancelled else { throw CancellationError() }
         let content = try await MoroShareExtensionInputLoader.load(from: inputItems)
         defer { content.removeTemporaryFiles() }
         try Task.checkCancellation()
         guard !isCancelled else { throw CancellationError() }
-        let id = try store.stage(accountID: accountID, content: content)
+        let id = try store.stage(accountID: accountID, sessionID: sessionID, content: content)
         stagedItemID = id
         return id
     }

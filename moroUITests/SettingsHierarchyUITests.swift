@@ -55,8 +55,7 @@ final class SettingsHierarchyUITests: XCTestCase {
         let app = launch(pushSync: true)
         defer { app.terminate() }
         tap("settings.notifications", in: app)
-        let mentions = app.switches["notificationSettings.push.mentions"]
-        XCTAssertTrue(mentions.waitForExistence(timeout: 5))
+        let mentions = readyPushMentionsSwitch(in: app)
         let original = mentions.value as? String
         let expected = ["1", "On"].contains(original ?? "") ? "off" : "on"
         mentions.tap()
@@ -64,11 +63,9 @@ final class SettingsHierarchyUITests: XCTestCase {
         closeSettingsSheet(app)
         let check = app.buttons["settings.harness.checkPush"]
         XCTAssertTrue(check.waitForExistence(timeout: 5))
-        for _ in 0..<8 {
-            check.tap()
-            if app.staticTexts["settings.harness.serverMentions"].label == expected { break }
-        }
-        XCTAssertEqual(app.staticTexts["settings.harness.serverMentions"].label, expected)
+        check.tap()
+        let result = app.staticTexts["settings.harness.serverMentions"]
+        XCTAssertTrue(result.wait(for: \.label, toEqual: expected, timeout: 8), result.label)
         app.buttons["settings.sheet.open"].tap()
         tap("settings.notifications", in: app)
         XCTAssertNotEqual(mentions.value as? String, original)
@@ -250,8 +247,7 @@ final class SettingsHierarchyUITests: XCTestCase {
         let app = launch(pushSync: true, pushFailure: true)
         defer { app.terminate() }
         tap("settings.notifications", in: app)
-        let mentions = app.switches["notificationSettings.push.mentions"]
-        XCTAssertTrue(mentions.waitForExistence(timeout: 5))
+        let mentions = readyPushMentionsSwitch(in: app)
         let original = mentions.value as? String
         mentions.tap()
         let changed = mentions.value as? String
@@ -284,8 +280,7 @@ final class SettingsHierarchyUITests: XCTestCase {
         let app = launch(pushSync: true, pushFailure: true)
         defer { app.terminate() }
         tap("settings.notifications", in: app)
-        let mentions = app.switches["notificationSettings.push.mentions"]
-        XCTAssertTrue(mentions.waitForExistence(timeout: 5))
+        let mentions = readyPushMentionsSwitch(in: app)
         mentions.tap()
         back(app)
         XCTAssertTrue(app.navigationBars["Settings"].exists)
@@ -681,6 +676,14 @@ final class SettingsHierarchyUITests: XCTestCase {
         if large { app.launchEnvironment["UITEST_DYNAMIC_TYPE_SIZE"] = "accessibilityXXXL" }
         app.launch(isolatedFor: self)
         return app
+    }
+
+    private func readyPushMentionsSwitch(in app: XCUIApplication) -> XCUIElement {
+        // The delayed initial GET shows a disabled placeholder before the server value arrives.
+        let mentions = app.switches["notificationSettings.push.mentions"]
+        XCTAssertTrue(mentions.waitForExistence(timeout: 5))
+        XCTAssertTrue(mentions.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        return mentions
     }
 
     private func back(_ app: XCUIApplication) { app.navigationBars.buttons.firstMatch.tap() }

@@ -73,7 +73,13 @@ struct ComposeMinimizeHarnessView: View {
                     .moroNavigationSheetSurface(detents: [.large])
                 }
         }
-        .onAppear {
+        .onChange(of: verticalSizeClass) { _, _ in configureCoordinator() }
+        .onChange(of: dynamicTypeSize) { _, _ in configureCoordinator() }
+        .task {
+            // Setting the active user also publishes account preferences to AppSettings.
+            fixture.appState.currentAccount = fixture.alphaAccount
+            tabCoordinator.tabBarHeight = 74
+            tabCoordinator.tabBarTopFromBottomEdge = 82
             configureCoordinator()
             if ProcessInfo.processInfo.arguments.contains("UITEST_COMPOSE_MINIMIZE_START_DETAIL") {
                 path = ["detail"]
@@ -163,8 +169,6 @@ struct ComposeMinimizeHarnessView: View {
 
     private func configureCoordinator() {
         tabCoordinator.composeSessionCoordinator = composeCoordinator
-        tabCoordinator.tabBarHeight = 74
-        tabCoordinator.tabBarTopFromBottomEdge = 82
         let allowInline = ComposeInlineLayoutPolicy.supportsInlineDock(
             verticalSizeClass: verticalSizeClass,
             dynamicTypeSize: dynamicTypeSize
@@ -249,7 +253,6 @@ private final class ComposeMinimizeFixtureState: ObservableObject {
         )
         self.alphaAccount = alpha
         self.betaAccount = beta
-        appState.currentAccount = alpha
 
         let charlie = Account(
             id: "42",
@@ -440,6 +443,8 @@ private final class ComposeMinimizeFixtureProtocol: URLProtocol, @unchecked Send
                     content: "<p>Resolved status A</p>"
                 )
                 resolved["visibility"] = "public"
+                resolved["url"] = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first(where: { $0.name == "q" })?.value
                 payload = try JSONSerialization.data(withJSONObject: [
                     "accounts": [],
                     "statuses": [resolved],

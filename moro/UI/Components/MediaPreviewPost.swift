@@ -19,14 +19,14 @@ final class MediaPreviewPost: ObservableObject {
         status: Status,
         actions: PostActions,
         theme: MoroTheme,
-        settingsContext: SettingsContext = SettingsContext(),
+        settingsContext: SettingsContext? = nil,
         isFocused: Bool = false
     ) {
         guard actions.navigation != nil || actions.onTap != nil || actions.onReply != nil else { return nil }
         self.status = status.displayStatus
         self.actions = actions
         self.theme = theme
-        self.settingsContext = settingsContext
+        self.settingsContext = settingsContext ?? SettingsContext()
         interactions = actions.mediaHandlers?.forMediaPreview()
         self.isFocused = isFocused
         subscription = FeedCoordinator.shared.sessionUpdates().sink { [weak self] update in

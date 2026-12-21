@@ -121,7 +121,7 @@ nonisolated struct Status: Identifiable, Codable, Hashable {
         }
     }
 
-    /// Mastodon 4.4+ quote approval metadata indicating whether the current account may quote this status.
+    /// Mastodon 4.5+ quote approval metadata indicating whether the current account may quote this status.
     nonisolated struct QuoteApproval: Codable, Equatable, Hashable {
         let automatic: [String]
         let manual: [String]
@@ -144,10 +144,6 @@ nonisolated struct Status: Identifiable, Codable, Hashable {
             automatic = try container.decodeIfPresent([String].self, forKey: .automatic) ?? []
             manual = try container.decodeIfPresent([String].self, forKey: .manual) ?? []
             currentUser = try container.decodeIfPresent(String.self, forKey: .currentUser) ?? "unknown"
-        }
-
-        var isExplicitlyDenied: Bool {
-            currentUser.lowercased() == "denied"
         }
     }
 
@@ -955,6 +951,13 @@ nonisolated enum StatusType {
 }
 
 nonisolated extension Status {
+    var permitsQuoteSubmission: Bool {
+        let target = displayStatus
+        if let visibility = target.visibility, visibility != "public" && visibility != "unlisted" { return false }
+        guard let policy = target.quoteApproval else { return true }
+        return ["automatic", "manual"].contains(policy.currentUser.lowercased())
+    }
+
     var allowsReblogAction: Bool {
         let visibility = displayStatus.visibility ?? visibility ?? "public"
         return displayStatus.reblogged || visibility == "public" || visibility == "unlisted"

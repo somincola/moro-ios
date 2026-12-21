@@ -29,22 +29,22 @@ final class SharedComposeImportCoordinator {
         self.draftStore = draftStore
     }
 
-    func consumeNextImportableDraft(activeAccountID: String?) -> SharedComposeImportResolution? {
+    func consumeNextImportableDraft(activeAccountID: String?, activeSessionID: String? = nil) -> SharedComposeImportResolution? {
         let pending = draftStore.pendingSharedStagingItems().filter {
-            guard itemMatchesActiveAccount($0, activeAccountID: activeAccountID) else { return false }
+            guard $0.matches(accountID: activeAccountID, sessionID: activeSessionID) else { return false }
             // Explicitly saved work belongs in Drafts. A failed attachment must not
             // immediately reopen the editor the user just chose to save and close.
             let owner = draftStore.draftOwningSharedImport($0.id)
-            guard owner == nil || owner?.accountID == activeAccountID else { return false }
+            guard owner == nil || (owner?.accountID == activeAccountID && (owner?.sessionID == nil || owner?.sessionID == activeSessionID)) else { return false }
             return owner?.category != .manual || $0.id == SharedComposeHandoff.shared.requestedItemID
         }
         guard let stagedItem = pending.first(where: { $0.id == SharedComposeHandoff.shared.requestedItemID }) ?? pending.first else {
             return nil
         }
 
-        let stagedDraft = stagedItem.asImportRecoveryDraft(accountID: activeAccountID)
+        let stagedDraft = stagedItem.asImportRecoveryDraft(accountID: activeAccountID, sessionID: activeSessionID)
         let draft: ComposeDraft
-        if let existingDraft = draftStore.draftForSharedImport(stagedItem.id, accountID: activeAccountID) {
+        if let existingDraft = draftStore.draftForSharedImport(stagedItem.id, accountID: activeAccountID, sessionID: activeSessionID) {
             // Preserve attachments already uploaded during an earlier partial import.
             draft = existingDraft
         } else {
@@ -78,12 +78,4 @@ final class SharedComposeImportCoordinator {
         )
     }
 
-    private func itemMatchesActiveAccount(
-        _ item: SharedComposeDraftStagingItem,
-        activeAccountID: String?
-    ) -> Bool {
-        guard let itemAccountID = item.accountID else { return true }
-        guard let activeAccountID else { return false }
-        return itemAccountID == activeAccountID
-    }
 }

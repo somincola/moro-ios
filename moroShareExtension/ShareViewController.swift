@@ -63,10 +63,10 @@ final class ShareViewController: UIViewController {
         guard importTask == nil else { return }
         showProgress(L("share.state.loading"))
         let items = extensionContext?.inputItems ?? []
-        let accountID = MoroShareExtensionSessionBootstrapReader().loadActiveAccountID()
+        let owner = MoroShareExtensionSessionBootstrapReader().loadActiveSession()
         importTask = Task { @MainActor [weak self, importer] in
             do {
-                let id = try await importer.prepare(inputItems: items, accountID: accountID)
+                let id = try await importer.prepare(inputItems: items, accountID: owner?.account.id, sessionID: owner?.sessionID)
                 guard let self else { await importer.cancel(itemID: id); return }
                 self.stagedItemID = id
                 guard !Task.isCancelled else { await importer.cancel(itemID: id); return }

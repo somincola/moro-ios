@@ -9,7 +9,7 @@ final class SharedComposeImportUITests: XCTestCase {
         openPhotoPicker(app)
         let video = libraryVideo(in: app)
         XCTAssertTrue(video.waitForExistence(timeout: 15), "Seed a sample video in the simulator Photos library")
-        video.tap()
+        selectPhotoAsset(video, in: app)
         confirmPhotoSelection(app)
         waitForVideoUpload(app)
         XCTAssertTrue(app.composePostButton.isEnabled)
@@ -31,8 +31,8 @@ final class SharedComposeImportUITests: XCTestCase {
         let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "Photo,", "照片,")).firstMatch
         XCTAssertTrue(video.waitForExistence(timeout: 15))
         XCTAssertTrue(photo.waitForExistence(timeout: 15))
-        video.tap()
-        photo.tap()
+        selectPhotoAsset(video, in: app)
+        selectPhotoAsset(photo, in: app)
         confirmPhotoSelection(app)
         let message = app.staticTexts["A post can contain only one video. Videos cannot be combined with images."]
         XCTAssertTrue(message.waitForExistence(timeout: 8))
@@ -50,11 +50,7 @@ final class SharedComposeImportUITests: XCTestCase {
         photos.launch()
         defer { photos.terminate() }
         if photos.buttons["Continue"].waitForExistence(timeout: 2) { photos.buttons["Continue"].tap() }
-        if photos.scrollViews["OneUpMainPagingView"].exists {
-            let close = photos.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "关闭"])).firstMatch
-            XCTAssertTrue(close.waitForExistence(timeout: 8))
-            close.tap()
-        }
+        returnToLibraryIfNeeded(photos)
         let video = libraryVideo(in: photos)
         XCTAssertTrue(video.waitForExistence(timeout: 15), "Seed a sample video in the simulator Photos library")
         video.tap()
@@ -79,6 +75,21 @@ final class SharedComposeImportUITests: XCTestCase {
         waitForSummary(app, "Manual: 1; files: 0; uploads: 1; posts: 0")
     }
 
+    private func returnToLibraryIfNeeded(_ photos: XCUIApplication) {
+        // Photos can restore the last shared video. Some OS versions use Back instead
+        // of Close, and an unrelated off-screen Close belongs to the collections footer.
+        let viewer = photos.scrollViews["OneUpMainPagingView"]
+        guard viewer.exists else { return }
+        let exits = photos.buttons.matching(NSPredicate(
+            format: "label IN %@", ["Back", "返回", "Close", "关闭", "Library", "图库", "资料库"]))
+        if let exit = exits.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+            exit.tap()
+        } else {
+            viewer.swipeDown()
+        }
+        XCTAssertTrue(viewer.waitForNonExistence(timeout: 8))
+    }
+
     private func openPhotoPicker(_ app: XCUIApplication) {
         let media = app.buttons["compose.mediaMenu"]
         XCTAssertTrue(media.waitForExistence(timeout: 8))
@@ -92,10 +103,17 @@ final class SharedComposeImportUITests: XCTestCase {
         app.images.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "Video,", "视频,")).firstMatch
     }
 
+    private func selectPhotoAsset(_ asset: XCUIElement, in app: XCUIApplication) {
+        // Photos exposes the image as metadata, but the enclosing grid cell handles selection.
+        let center = CGVector(dx: asset.frame.midX, dy: asset.frame.midY)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(center).tap()
+    }
+
     private func confirmPhotoSelection(_ app: XCUIApplication) {
-        let add = app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@",
-            "Add", "Add (", "添加")).firstMatch
-        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        let add = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@",
+            "Add", "Add", "Add (", "添加")).firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 8), app.debugDescription)
         add.tap()
     }
 
@@ -203,14 +221,7 @@ final class SharedComposeImportUITests: XCTestCase {
         if alerts.firstMatch.waitForExistence(timeout: 2) {
             alerts.buttons.matching(NSPredicate(format: "label IN %@", ["不允许", "Don’t Allow", "Don't Allow"])).firstMatch.tap()
         }
-        // The library also has an off-screen Close button in Customize Collections.
-        // Only close a real single-photo viewer, never that unrelated footer.
-        if photos.scrollViews["OneUpMainPagingView"].exists {
-            let closePhoto = photos.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "关闭"])).firstMatch
-            expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: closePhoto)
-            waitForExpectations(timeout: 10)
-            closePhoto.tap()
-        }
+        returnToLibraryIfNeeded(photos)
         let photo = photos.images.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "照片,", "Photo,")).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 8), "Seed the simulator Photos library before this test")
         expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: photo)
@@ -246,12 +257,7 @@ final class SharedComposeImportUITests: XCTestCase {
         photos.launch()
         defer { photos.terminate() }
         let select = photos.buttons.matching(NSPredicate(format: "label IN %@", ["Select", "选择"])).firstMatch
-        let closePhoto = photos.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "关闭"])).firstMatch
-        if !select.waitForExistence(timeout: 3), closePhoto.exists {
-            expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: closePhoto)
-            waitForExpectations(timeout: 10)
-            closePhoto.tap()
-        }
+        returnToLibraryIfNeeded(photos)
         XCTAssertTrue(select.waitForExistence(timeout: 8))
         select.tap()
         let choices = photos.images.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "照片,", "Photo,"))

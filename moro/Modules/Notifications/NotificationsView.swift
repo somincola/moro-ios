@@ -181,8 +181,7 @@ struct NotificationsView: View {
             apiClient: models.interactionClient,
             onBeforeForward: { models.reply = nil },
             onComposeDismiss: { models.reply = nil },
-            onPublish: { wrapper, status in
-                FeedCoordinator.shared.publishUpdate(.post(status))
+            onPublish: { wrapper, _ in
                 let shouldRefreshScope: Bool = {
                     switch wrapper.context {
                     case .reply, .edit: return true
@@ -201,10 +200,11 @@ struct NotificationsView: View {
     private func performDelete(_ status: Status, redraft: Bool) {
         guard isActive, models.isCurrent else { return }
         let accountID = appState.currentAccount?.id
+        let owner = FeedCoordinator.shared.currentSession
         Task {
-            guard await models.deleteStatus(status) else { return }
+            guard await models.deleteStatus(status), owner == FeedCoordinator.shared.currentSession else { return }
             if redraft {
-                actionSurface.startRedraft(from: status, accountID: accountID)
+                await actionSurface.startRedraft(from: status, accountID: accountID, sessionID: owner, using: models.interactionClient)
                 if !status.displayStatus.mediaAttachments.isEmpty {
                     AppFeedbackCenter.shared.showInfo(MoroL10n.ComposeDrafts.redraftMediaOmitted)
                 }
@@ -422,12 +422,7 @@ private struct NotificationFeedView: View {
                 action: action
             ) { currentlyActed in
                 let notificationAction: NotificationPostAction = action == .favourite ? .favourite : .boost
-                let succeeded = await feed.perform(
-                    notificationAction,
-                    on: notification,
-                    scope: scope,
-                    confirmed: true
-                )
+                let succeeded = await feed.performPickerAction(notificationAction, on: notification, scope: scope)
                 guard succeeded else { return nil }
                 if let updated = feed.model(for: scope).notifications
                     .first(where: { $0.id == notificationID })?.interactiveStatus

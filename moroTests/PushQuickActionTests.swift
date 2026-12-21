@@ -345,15 +345,16 @@ struct PushQuickActionTests {
             try await Task.sleep(for: .seconds(5))
             return NotificationItem(id: "slow", type: "mention", createdAt: Date(), account: self.makeAccount("charlie"), status: self.makeStatus(id: "s"))
         }
-        var timedOutNotified = false
+        var timeoutNotice: (title: String, body: String)?
         let timeoutExecutor = PushQuickActionExecutor(
             loadSession: { _ in PushQuickActionSession(sessionID: "sess-a", accountHandle: "@alice@alpha.example", client: slowClient) },
-            postFailureNotification: { _, _, _, _ in timedOutNotified = true },
+            postFailureNotification: { title, body, _, _ in timeoutNotice = (title, body) },
             deadline: .milliseconds(80)
         )
         let timeoutOutcome = await timeoutExecutor.execute(.favourite, payload: PushNotificationPayload(userInfo: ["x": "sess-a", "notification_id": "slow"]))
         #expect(timeoutOutcome == .failed(.timeout))
-        #expect(timedOutNotified)
+        #expect(timeoutNotice?.title == MoroL10n.StatusAction.favourite)
+        #expect(timeoutNotice?.body == MoroL10n.PushQuickActions.failureTimeout)
     }
 
     @Test func pushRegistrationCenterRoutesQuickActionsAndReplyOnMainThread() async throws {
@@ -409,6 +410,8 @@ struct PushQuickActionTests {
             center.handleResponse(noSessionPayload, actionIdentifier: PushQuickAction.reply.actionIdentifier, completionHandler: done)
         }
         #expect(store.pendingOpenRequest?.opensReplyComposer == false)
+        #expect(store.pendingOpenRequest?.sessionID == nil)
+        #expect(store.pendingOpenRequest?.payload.notificationID == nil)
     }
 
     // MARK: - Helpers

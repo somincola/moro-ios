@@ -509,7 +509,7 @@ struct RemoteInstanceTimelineView: View {
                         sourceHost: domain
                     ) { _ in
                         do {
-                            guard let resolved = try await RemoteStatusResolver.resolveStatus(status, using: apiClient) else {
+                            guard let resolved = await RemoteStatusResolver.resolveStatus(status, using: apiClient) else {
                                 return nil
                             }
                             let session = FeedCoordinator.shared.currentSession
@@ -555,7 +555,7 @@ struct RemoteInstanceTimelineView: View {
                         sourceHost: domain
                     ) { _ in
                         do {
-                            guard let resolved = try await RemoteStatusResolver.resolveStatus(status, using: apiClient) else {
+                            guard let resolved = await RemoteStatusResolver.resolveStatus(status, using: apiClient) else {
                                 return nil
                             }
                             let session = FeedCoordinator.shared.currentSession
@@ -580,6 +580,10 @@ struct RemoteInstanceTimelineView: View {
             },
             onQuote: {
                 performResolvedAction(for: status, showsBlockingOverlay: true) { resolved in
+                    guard resolved.displayStatus.permitsQuoteSubmission else {
+                        AppFeedbackCenter.shared.showError(MoroL10n.Compose.accountSwitchQuoteDisallowed)
+                        return
+                    }
                     actionSurface.startQuote(from: resolved)
                 }
             },

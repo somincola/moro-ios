@@ -24,7 +24,7 @@ struct ComposePublishingTests {
     }
 
     @Test func uncertainSubmissionAndRestoredDraftReuseTheSameRequestKey() async throws {
-        let status = try makeStatus()
+        let status = try makeStatus(visibility: "public")
         for context: ComposeViewModel.ComposeContext in [.newPost, .reply(to: status), .quote(original: status)] {
             let api = MockMastodonAPI()
             let model = makeModel(api, context: context)
@@ -379,12 +379,14 @@ struct ComposePublishingTests {
         return model
     }
 
-    private func makeStatus() throws -> Status {
+    private func makeStatus(visibility: String? = nil) throws -> Status {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let string = try decoder.singleValueContainer().decode(String.self)
             return try #require(DateFormatting.parseISO8601(string))
         }
-        return try decoder.decode(Status.self, from: JSONSerialization.data(withJSONObject: DirectMessagesFixtureProtocol.root))
+        var post = DirectMessagesFixtureProtocol.root
+        if let visibility { post["visibility"] = visibility }
+        return try decoder.decode(Status.self, from: JSONSerialization.data(withJSONObject: post))
     }
 }

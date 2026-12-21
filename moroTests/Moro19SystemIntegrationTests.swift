@@ -270,10 +270,13 @@ struct Moro19SystemIntegrationTests {
         let spy = SpyNavigator()
         coordinator.homeRouter.navigator = spy
 
-        coordinator.openShortcutAction(.compose(initialText: "Draft from Siri"), account: account)
+        coordinator.openShortcutAction(.compose(initialText: "Draft from Siri"), account: account, activeSessionID: "active")
         #expect(coordinator.composeContext?.draft?.payload.content == "Draft from Siri")
+        #expect(coordinator.composeContext?.draft?.sessionID == "active")
 
-        coordinator.openShortcutAction(.openRemoteInstance(domain: "mastodon.social"), account: account)
+        coordinator.openShortcutAction(
+            .openRemoteInstance(domain: "mastodon.social"), account: account, activeSessionID: "active"
+        )
         #expect(coordinator.composeContext == nil)
         #expect(spy.navigatedRoutes.last == .remoteInstanceTimeline(domain: "mastodon.social"))
     }

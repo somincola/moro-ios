@@ -102,9 +102,6 @@ struct PostInteractionSheets: ViewModifier {
             composeAsSheet: composeAsSheet,
             onBeforeForward: onBeforeForwardCompose,
             onComposeDismiss: onComposeDismiss,
-            onPublish: { _, status in
-                FeedCoordinator.shared.publishUpdate(.post(status))
-            },
             dismissOverlyingModal: dismissOverlyingModalForCompose
         )
     }
@@ -119,7 +116,7 @@ extension View {
         composeAsSheet: Bool = false,
         onBeforeForward: (() -> Void)? = nil,
         onComposeDismiss: (() -> Void)? = nil,
-        onPublish: ((ComposeContextWrapper, Status) -> Void)? = nil,
+        onPublish: ((ComposeContextWrapper, String) -> Void)? = nil,
         dismissOverlyingModal: ((@escaping () -> Void) -> Void)? = nil
     ) -> some View {
         modifier(
@@ -137,9 +134,9 @@ extension View {
 
     func multiAccountActionSheet(
         actionSurface: PostActionSurfaceCenter,
-        service: CrossAccountPostInteractionService = .shared
+        service: CrossAccountPostInteractionService? = nil
     ) -> some View {
-        modifier(MultiAccountActionSheetHost(actionSurface: actionSurface, service: service))
+        modifier(MultiAccountActionSheetHost(actionSurface: actionSurface, service: service ?? .shared))
     }
 }
 
@@ -149,7 +146,7 @@ private struct RoutedComposePresentationModifier: ViewModifier {
     let composeAsSheet: Bool
     let onBeforeForward: (() -> Void)?
     let onComposeDismiss: (() -> Void)?
-    let onPublish: ((ComposeContextWrapper, Status) -> Void)?
+    let onPublish: ((ComposeContextWrapper, String) -> Void)?
     let dismissOverlyingModal: ((@escaping () -> Void) -> Void)?
 
     @Environment(\.composeSessionCoordinator) private var composeCoordinator
@@ -166,7 +163,7 @@ private struct RoutedComposePresentationModifier: ViewModifier {
                     ComposeLaunchRequest(
                         wrapper: wrapper,
                         onPublish: { status in
-                            onPublish?(wrapper, status)
+                            onPublish?(wrapper, status.id)
                         },
                         dismissOverlyingModal: dismissOverlyingModal
                     )
@@ -199,7 +196,7 @@ private struct RoutedComposePresentationModifier: ViewModifier {
                 actionSurface.composeContext = nil
             }
         ) { status in
-            onPublish?(wrapper, status)
+            onPublish?(wrapper, status.id)
         }
         .environmentObject(appState)
     }

@@ -179,9 +179,13 @@ struct StatusDetailView: View {
         .routedComposePresentation(
             actionSurface: actionSurface,
             apiClient: apiClient,
-            onPublish: { [viewModel] _, _ in
+            onPublish: { [viewModel] wrapper, id in
                 Task {
-                    await viewModel.refresh()
+                    if case .edit = wrapper.context {
+                        await viewModel.refresh()
+                    } else {
+                        await viewModel.refreshAfterPublication(id: id)
+                    }
                 }
             }
         )
@@ -428,8 +432,8 @@ struct StatusDetailView: View {
                 activeSessionID: settingsContext.activeSessionID,
                 fallbackAccount: appState.currentAccount,
                 onFallbackReply: { postActions(for: viewModel.focusedStatus).onReply?() },
-                onRefresh: { [viewModel] in
-                    Task { await viewModel.refresh() }
+                onRefresh: { [viewModel] id in
+                    Task { await viewModel.refreshAfterPublication(id: id) }
                 }
             )
         }
@@ -642,7 +646,7 @@ private struct StatusDetailBottomReplyInset: View {
     let activeSessionID: String?
     let fallbackAccount: Account?
     let onFallbackReply: () -> Void
-    let onRefresh: () -> Void
+    let onRefresh: (String) -> Void
 
     var body: some View {
         if let composeCoordinator {
@@ -674,12 +678,12 @@ private struct StatusDetailObservedQuickReplyInset: View {
     let accountSessions: [StoredAccountSession]
     let activeSessionID: String?
     let fallbackAccount: Account?
-    let onRefresh: () -> Void
+    let onRefresh: (String) -> Void
 
     var body: some View {
         if composeCoordinator.isMinimizedPillVisible || composeCoordinator.isInlineDockVisible {
             Color.clear
-                .frame(height: composeCoordinator.isMinimizedPillVisible ? 62 : 0)
+                .frame(height: composeCoordinator.isMinimizedPillVisible ? 62 : composeCoordinator.inlineDockHeight)
                 .allowsHitTesting(false)
         } else {
             StatusDetailQuickReplyBar(
@@ -693,7 +697,7 @@ private struct StatusDetailObservedQuickReplyInset: View {
                             wrapper: ComposeContextWrapper(context: .reply(to: focusedStatus)),
                             preferredMode: .inlineDock,
                             initialPostingSessionID: selectedSessionID,
-                            onPublish: { _ in onRefresh() }
+                            onPublish: { onRefresh($0.id) }
                         )
                     )
                 }
@@ -717,7 +721,7 @@ private struct StatusDetailQuickReplyBar: View {
     @State private var showingAccountPicker = false
 
     private var postingAccounts: [ComposePostingAccount] {
-        accountSessions.map(ComposePostingAccount.init(session:))
+        accountSessions.map { ComposePostingAccount(session: $0) }
     }
 
     private var supportsAccountPreSelection: Bool {

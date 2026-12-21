@@ -10,6 +10,14 @@ enum PushNotificationDestination {
 
 @MainActor
 enum PushNotificationResolver {
+    /// A default tap, a foreground reply and a background action must agree on the target.
+    static func resolveStatusURL(_ url: URL, using apiClient: MastodonAPI) async -> Status? {
+        guard case .statusLink = URLHandler.shared.parseMastodonURL(url),
+              case .statusDetail(let status) = await URLHandler.shared.resolveStatusLink(url, apiClient: apiClient),
+              !Task.isCancelled, RemoteStatusResolver.matches(status, urls: [url.absoluteString]) else { return nil }
+        return status
+    }
+
     static func resolve(
         _ payload: PushNotificationPayload,
         apiClient: MastodonAPI
@@ -43,11 +51,7 @@ enum PushNotificationResolver {
             }
         }
 
-        if let url = payload.statusURL,
-            case .statusLink = URLHandler.shared.parseMastodonURL(url),
-            case .statusDetail(let status) = await URLHandler.shared.resolveStatusLink(url, apiClient: apiClient),
-            !Task.isCancelled
-        {
+        if let url = payload.statusURL, let status = await resolveStatusURL(url, using: apiClient) {
             return status.visibility?.lowercased() == "direct" ? .messages : .status(status)
         }
         return .notifications

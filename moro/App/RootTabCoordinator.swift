@@ -288,13 +288,13 @@ final class RootTabCoordinator: ObservableObject {
 
     @discardableResult
     func presentPendingSharedImport(
-        using importer: SharedComposeImportCoordinator, accountID: String?
+        using importer: SharedComposeImportCoordinator, accountID: String?, sessionID: String? = nil
     ) -> SharedComposeImportResolution? {
         guard !isFullComposerPresented,
               composeSessionCoordinator?.hasActiveSession != true,
               presentedSheet == nil, !showAddAccountLogin,
               !SharedComposeHandoff.shared.hasPresentedEditor,
-              let resolution = importer.consumeNextImportableDraft(activeAccountID: accountID) else { return nil }
+              let resolution = importer.consumeNextImportableDraft(activeAccountID: accountID, activeSessionID: sessionID) else { return nil }
         composeContext = ComposeContextWrapper(context: resolution.draft.target.composeContext,
             draft: resolution.draft, sharedImport: resolution.sharedImport)
         return resolution
@@ -342,17 +342,21 @@ final class RootTabCoordinator: ObservableObject {
     /// accounts, pushing onto the now-visible stack). Run from the sheet's `onDismiss`
     /// instead of guessing the animation length with a timer.
     private var actionsAfterSheetDismiss: [() -> Void] = []
+    private var awaitingSheetDismissal = false
 
     func dismissPresentedSheet(then action: (() -> Void)? = nil) {
         if let action { actionsAfterSheetDismiss.append(action) }
+        guard !awaitingSheetDismissal else { return }
         if presentedSheet == nil {
             runActionsAfterSheetDismiss()
         } else {
+            awaitingSheetDismissal = true
             presentedSheet = nil
         }
     }
 
     func runActionsAfterSheetDismiss() {
+        awaitingSheetDismissal = false
         let actions = actionsAfterSheetDismiss
         actionsAfterSheetDismiss = []
         actions.forEach { $0() }
@@ -413,7 +417,7 @@ final class RootTabCoordinator: ObservableObject {
         }
     }
 
-    func openShortcutAction(_ action: MoroShortcutAction, account: Account?) {
+    func openShortcutAction(_ action: MoroShortcutAction, account: Account?, activeSessionID: String?) {
         closeDrawer()
         showAddAccountLogin = false
 
@@ -434,6 +438,7 @@ final class RootTabCoordinator: ObservableObject {
                 let draft = ComposeDraft(
                     id: UUID().uuidString,
                     accountID: account?.id,
+                    sessionID: activeSessionID,
                     category: .manual,
                     target: ComposeDraftTarget(kind: .newPost),
                     payload: ComposeDraftPayload(

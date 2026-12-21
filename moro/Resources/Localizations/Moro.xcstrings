@@ -112550,55 +112550,55 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zeitüberschreitung bei der Anfrage. Tippe, um den Beitrag zu öffnen."
+            "value" : "Zeitüberschreitung bei der Anfrage. Tippe, um im Beitrag zu prüfen, ob die Aktion erfolgreich war."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The request timed out. Tap to open the post."
+            "value" : "The request timed out. Tap to open the post and check whether the action went through."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se agotó el tiempo de espera. Toca para abrir la publicación."
+            "value" : "Se agotó el tiempo de espera. Toca para abrir la publicación y comprobar si se realizó la acción."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La requête a expiré. Touchez pour ouvrir le message."
+            "value" : "La requête a expiré. Touchez pour ouvrir le message et vérifier si l’action a bien été effectuée."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Richiesta scaduta. Tocca per aprire il post."
+            "value" : "Richiesta scaduta. Tocca per aprire il post e verificare se l’azione è riuscita."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リクエストがタイムアウトしました。タップして投稿を開きます。"
+            "value" : "リクエストがタイムアウトしました。タップして投稿を開き、操作の結果を確認してください。"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O pedido expirou. Toque para abrir a publicação."
+            "value" : "O pedido expirou. Toque para abrir a publicação e verificar se a ação foi concluída."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请求超时，轻点打开原帖重试。"
+            "value" : "请求超时，轻点打开原帖查看操作结果。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請求逾時，輕點開啟原貼文重試。"
+            "value" : "請求逾時，輕點開啟原貼文查看操作結果。"
           }
         }
       }

@@ -47,6 +47,7 @@ final class StatusDetailViewModel: ObservableObject, FeedCoordinatorUpdatable {
     private let cacheFreshnessInterval: TimeInterval
     private var cancellables = Set<AnyCancellable>()
     private var loadTask: Task<Void, Never>?
+    private var lastPublication: (session: String, id: String)?
     private var statusUpdateRevision: UInt64 = 0
     private var latestStatusUpdates: [String: (revision: UInt64, status: Status)] = [:]
     
@@ -87,10 +88,12 @@ final class StatusDetailViewModel: ObservableObject, FeedCoordinatorUpdatable {
             return
         }
 
-        let task = Task { await performLoadThread() }
+        let task = Task {
+            defer { loadTask = nil }
+            await performLoadThread()
+        }
         loadTask = task
         await task.value
-        loadTask = nil
     }
 
     private func performLoadThread() async {
@@ -265,6 +268,17 @@ final class StatusDetailViewModel: ObservableObject, FeedCoordinatorUpdatable {
         presentThread(thread, focusedStatusID: focusedStatusID)
     }
     
+    /// A routed composer and the feed can both signal the same creation.
+    func refreshAfterPublication(id: String) async {
+        let session = feedCoordinator.currentSession
+        guard lastPublication?.session != session || lastPublication?.id != id else { return }
+        lastPublication = (session, id)
+        // A request started before publication might not contain the new reply.
+        if let loadTask { await loadTask.value }
+        guard feedCoordinator.currentSession == session else { return }
+        await refresh()
+    }
+
     /// Refresh the thread (force reload, ignoring cache)
     func refresh() async {
         // Invalidate cache for this thread
@@ -389,9 +403,8 @@ final class StatusDetailViewModel: ObservableObject, FeedCoordinatorUpdatable {
                   replyTo == focusedStatus.displayStatus.id
                     || threadModel?.threadItems.contains(where: { $0.status.displayStatus.id == replyTo }) == true
             else { return }
-            if case .loading = loadingState { return }
             Task { [weak self] in
-                await self?.refresh()
+                await self?.refreshAfterPublication(id: status.id)
             }
         case .interaction(let change):
             let current = focusedStatus.displayStatus.id == change.id ? focusedStatus.displayStatus

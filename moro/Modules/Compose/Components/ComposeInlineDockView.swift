@@ -25,6 +25,7 @@ struct ComposeInlineDockView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var isTextFocused: Bool
+    @State private var selection: TextSelection?
     @State private var showingAccountPicker = false
     @State private var pendingAccountSelectionID: String?
     @State private var pendingRemoteMediaSwitchTargetID: String?
@@ -130,20 +131,21 @@ struct ComposeInlineDockView: View {
                     .padding(.vertical, 8)
                     .background(theme.colors.surfaceSubtle, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .padding(.horizontal, 14)
+                    .disabled(viewModel.isPublishing)
                     .accessibilityIdentifier("compose.inline.cwInput")
             }
 
             inputField
 
             if !viewModel.mediaAttachments.isEmpty {
-                compactMediaStrip
+                compactMediaStrip.disabled(viewModel.isPublishing)
             }
 
             if let reason = viewModel.publishDisabledReason {
                 compactValidationBanner(reason)
             }
 
-            if let failure = session.publishFailureMessage {
+            if let failure = session.publishFailureMessage ?? session.mediaImportFeedback?.text {
                 Text(failure)
                     .font(theme.typography.caption)
                     .foregroundStyle(theme.colors.error)
@@ -205,7 +207,8 @@ struct ComposeInlineDockView: View {
             matching: .any(of: [.images, .videos])
         )
         .onChange(of: selectedPhotos) { _, items in
-            handlePhotoPickerItems(items)
+            selectedPhotos = []
+            session.importPhotos(items)
         }
         .sheet(isPresented: $showingAccountPicker, onDismiss: {
             if let targetID = pendingAccountSelectionID {
@@ -214,7 +217,7 @@ struct ComposeInlineDockView: View {
             }
         }) {
             ComposeAccountPickerSheet(
-                accounts: viewModel.availablePostingAccounts,
+                accounts: viewModel.postingAccountChoices,
                 selectedSessionID: viewModel.postingSessionID
             ) { account in
                 pendingAccountSelectionID = account.sessionID
@@ -266,7 +269,6 @@ struct ComposeInlineDockView: View {
 
                 Button {
                     isTextFocused = false
-                    session.textSelection = NSRange(location: (viewModel.content as NSString).length, length: 0)
                     onExpandToFull()
                 } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -367,10 +369,27 @@ struct ComposeInlineDockView: View {
     }
 
     private var inputField: some View {
-        TextField(placeholderText, text: $viewModel.content, axis: .vertical)
+        TextField(placeholderText, text: $viewModel.content, selection: $selection, axis: .vertical)
+            .onAppear {
+                if let range = Range(session.textSelection, in: viewModel.content) {
+                    selection = TextSelection(range: range)
+                }
+            }
+            .onChange(of: selection) { _, next in
+                guard case .selection(let range) = next?.indices,
+                      range.upperBound <= viewModel.content.endIndex else { return }
+                session.textSelection = NSRange(range, in: viewModel.content)
+            }
+            .onChange(of: viewModel.replyPrefixRewriteRevision) { _, _ in
+                let count = viewModel.content.utf16.count
+                let start = min(count, max(0, session.textSelection.location + viewModel.lastReplyPrefixRewriteDelta))
+                let updated = NSRange(location: start, length: min(session.textSelection.length, count - start))
+                if let range = Range(updated, in: viewModel.content) { selection = TextSelection(range: range) }
+            }
             .font(theme.typography.body)
             .foregroundStyle(theme.colors.textPrimary)
             .lineLimit(1...5)
+            .disabled(viewModel.isPublishing)
             .focused($isTextFocused)
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
@@ -503,15 +522,19 @@ struct ComposeInlineDockView: View {
                     Button { viewModel.selectVisibility(.public) } label: {
                         visibilityMenuItem(MoroL10n.Compose.visibilityPublic, selected: viewModel.visibility == .public)
                     }
+                    .disabled(!viewModel.permitsVisibility(.public))
                     Button { viewModel.selectVisibility(.unlisted) } label: {
                         visibilityMenuItem(MoroL10n.Compose.visibilityUnlisted, selected: viewModel.visibility == .unlisted)
                     }
+                    .disabled(!viewModel.permitsVisibility(.unlisted))
                     Button { viewModel.selectVisibility(.followers) } label: {
                         visibilityMenuItem(MoroL10n.Compose.visibilityFollowersOnly, selected: viewModel.visibility == .followers)
                     }
+                    .disabled(!viewModel.permitsVisibility(.followers))
                     Button { viewModel.selectVisibility(.direct) } label: {
                         visibilityMenuItem(MoroL10n.Compose.visibilityMentionedOnly, selected: viewModel.visibility == .direct)
                     }
+                    .disabled(!viewModel.permitsVisibility(.direct))
                 } label: {
                     Image(systemName: visibilityIcon)
                         .moroScaledFont(size: 17, weight: .regular)
@@ -584,57 +607,13 @@ struct ComposeInlineDockView: View {
             pendingRemoteMediaSwitchTargetID = sessionID
             return
         }
-        let outcome = await viewModel.switchPostingAccount(
-            to: sessionID,
-            removeRemoteDraftMedia: removeRemoteDraftMedia
-        )
-        if case .requiresRemovingRemoteDraftMedia(let targetID, _) = outcome {
+        let result = await session.switchAuthor(to: sessionID, removeRemoteDraftMedia: removeRemoteDraftMedia)
+        if case .requiresRemovingRemoteDraftMedia(let targetID, _) = result.outcome {
             pendingRemoteMediaSwitchTargetID = targetID
-        } else if case .unavailable = outcome {
-            AppFeedbackCenter.shared.showError(MoroL10n.Compose.accountSwitchFailed)
         }
-    }
-
-    private func handlePhotoPickerItems(_ items: [PhotosPickerItem]) {
-        guard !items.isEmpty else { return }
-        selectedPhotos = []
-        let types = items.map { item -> String in
-            if item.supportedContentTypes.contains(where: { $0.conforms(to: .image) }) { return "image" }
-            return item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) ? "video" : "image"
-        }
-        guard !viewModel.wouldBreakVideoRule(adding: types) else {
-            AppFeedbackCenter.shared.showError(MoroL10n.Compose.toastVideoMustBeAlone)
-            return
-        }
-        let accepted = Array(items.prefix(viewModel.remainingMediaAttachmentSlots))
-        let reservationIDs = viewModel.reserveMediaImports(types: Array(types.prefix(accepted.count)))
-        guard !reservationIDs.isEmpty else { return }
-
-        let taskID = UUID()
-        let vm = viewModel
-        let liveSession = session
-        liveSession.photoImportTasks[taskID] = Task { @MainActor in
-            defer { liveSession.photoImportTasks.removeValue(forKey: taskID) }
-            for (item, reservationID) in zip(accepted, reservationIDs) {
-                let isVideo = !item.supportedContentTypes.contains(where: { $0.conforms(to: .image) })
-                    && item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) })
-                do {
-                    if isVideo {
-                        guard let video = try await item.loadTransferable(type: ComposePickedVideo.self) else {
-                            vm.cancelPhotoImportReservation(id: reservationID)
-                            continue
-                        }
-                        defer { video.removeTemporaryFile() }
-                        _ = await vm.importVideoFile(at: video.url, mimeType: video.mimeType, reservationID: reservationID)
-                    } else if let data = try await item.loadTransferable(type: Data.self) {
-                        _ = await vm.importPhotoData(data, reservationID: reservationID)
-                    } else {
-                        vm.cancelPhotoImportReservation(id: reservationID)
-                    }
-                } catch {
-                    vm.cancelPhotoImportReservation(id: reservationID)
-                }
-            }
+        if result.restartImports {
+            session.attemptedSharedImportIDs.subtract(session.pendingSharedImportIDs)
+            onExpandToFull()
         }
     }
 
@@ -645,26 +624,8 @@ struct ComposeInlineDockView: View {
             let result = try await viewModel.publish()
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             isTextFocused = false
-            switch result {
-            case .posted(let status):
-                if viewModel.isUsingAlternatePostingAccount,
-                   let handle = viewModel.selectedPostingAccount?.shortHandle {
-                    AppFeedbackCenter.shared.showSuccess(MoroL10n.Compose.successPostedAs(handle))
-                    if viewModel.isAlternateAccountOnSameInstanceAsGlobal && viewModel.isReplyOrQuoteTargetActive {
-                        session.onPublish?(status)
-                    }
-                } else {
-                    AppFeedbackCenter.shared.showSuccess(MoroL10n.Compose.successPosted)
-                    session.onPublish?(status)
-                }
-            case .scheduled:
-                AppFeedbackCenter.shared.showSuccess(MoroL10n.Compose.successPosted)
-            }
-            if let draftID = viewModel.activeDraftID {
-                _ = session.draftStore.removeDraft(id: draftID, removeStaging: false)
-                viewModel.clearActiveDraftReference()
-            }
             onDismissCompleted(session)
+            session.finishPublication(result)
         } catch {
             session.publishFailureMessage = ComposePublishFailure.message(for: error)
             session.autosaveDraftIfNeeded()

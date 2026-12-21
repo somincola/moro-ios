@@ -63,10 +63,14 @@ struct PostInteractionHandlers {
                 let notificationAction: NotificationPostAction
                 switch action {
                 case .favourite:
-                    effectiveStatus = canonical.updating(favourited: currentlyActed)
+                    let delta = (currentlyActed ? 1 : 0) - (canonical.favourited ? 1 : 0)
+                    effectiveStatus = canonical.updating(
+                        favouritesCount: max(0, canonical.favouritesCount + delta), favourited: currentlyActed)
                     notificationAction = .favourite
                 case .boost:
-                    effectiveStatus = canonical.updating(reblogged: currentlyActed)
+                    let delta = (currentlyActed ? 1 : 0) - (canonical.reblogged ? 1 : 0)
+                    effectiveStatus = canonical.updating(
+                        reblogsCount: max(0, canonical.reblogsCount + delta), reblogged: currentlyActed)
                     notificationAction = .boost
                 }
                 guard let confirmed = await interactionService.confirmedToggle(
@@ -130,14 +134,17 @@ struct PostInteractionHandlers {
     }
 
     func performDelete(_ status: Status, redraft: Bool = false) {
+        let owner = FeedCoordinator.shared.currentSession
+        let client = (apiClient as? MastodonClient)?.sessionSnapshot() ?? apiClient
         Task {
             do {
-                try await apiClient.deleteStatus(id: status.id)
+                try await client.deleteStatus(id: status.id)
+                guard owner == FeedCoordinator.shared.currentSession else { return }
                 onRemoveStatus?(status.id)
                 FeedCoordinator.shared.publishUpdate(.deletedPost(status.id))
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 if redraft {
-                    actionSurface.startRedraft(from: status, accountID: currentUserID)
+                    await actionSurface.startRedraft(from: status, accountID: currentUserID, sessionID: owner, using: client)
                     if !status.displayStatus.mediaAttachments.isEmpty {
                         AppFeedbackCenter.shared.showInfo(MoroL10n.ComposeDrafts.redraftMediaOmitted)
                     }

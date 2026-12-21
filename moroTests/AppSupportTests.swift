@@ -5,7 +5,8 @@ import Testing
 @Suite(.serialized) @MainActor
 struct AppSupportTests {
     @Test func feedbackCreatesIndependentEditableDraftsWithoutPersonalDiagnostics() {
-        let first = MoroFeedbackDraft.make(accountID: "account-a")
+        let first = MoroFeedbackDraft.make(accountID: "account-a", sessionID: "session-a")
+        #expect(first.sessionID == "session-a")
         let second = MoroFeedbackDraft.make(accountID: "account-a")
         #expect(first.id != second.id)
         #expect(first.category == .manual && first.payload.visibility == .public)

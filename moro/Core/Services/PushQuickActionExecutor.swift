@@ -74,7 +74,7 @@ final class PushQuickActionExecutor {
         deadline: Duration = .seconds(20)
     ) {
         self.loadSession = loadSession ?? Self.defaultSessionLoader
-        self.resolveStatusURL = resolveStatusURL ?? Self.defaultStatusURLResolver
+        self.resolveStatusURL = resolveStatusURL ?? PushNotificationResolver.resolveStatusURL
         self.activeFeedCoordinator = activeFeedCoordinator ?? .shared
         self.notificationSnapshots = notificationSnapshots ?? .shared
         self.flushTimelineCache = flushTimelineCache ?? {
@@ -96,14 +96,25 @@ final class PushQuickActionExecutor {
             await notifyFailure(.missingSession, action: action, accountHandle: nil, payload: payload)
             return .failed(.missingSession)
         }
-        guard let resolvedSession = loadSession(sessionID) else {
+        guard let resolvedSession = loadSession(sessionID), resolvedSession.sessionID == sessionID else {
             // Strictly abort — never fall back to or mutate the currently active account.
             await notifyFailure(.credentialsUnavailable, action: action, accountHandle: nil, payload: payload)
             return .failed(.credentialsUnavailable)
         }
 
+        let cutoff = ContinuousClock.now.advanced(by: deadline)
         let outcome = await runWithDeadline(deadline) { [self] in
             await self.performAction(action, payload: payload, session: resolvedSession)
+        }
+        // Cache durability is best-effort after server confirmation. A slow fsync must
+        // never turn a successful favourite/boost into a failure notification.
+        if case .succeeded = outcome, ContinuousClock.now < cutoff {
+            let flushActiveTimeline = activeFeedCoordinator.currentSession == sessionID
+            _ = await runWithDeadline(ContinuousClock.now.duration(to: cutoff)) { [self] in
+                await notificationSnapshots.flushPendingWrites()
+                if flushActiveTimeline && !Task.isCancelled { await flushTimelineCache() }
+                return outcome
+            }
         }
         if case .failed(let failure) = outcome {
             await notifyFailure(
@@ -129,25 +140,26 @@ final class PushQuickActionExecutor {
             return .failed(.statusNotFound)
         }
 
+        guard !Task.isCancelled else { return .failed(.timeout) }
         // Forward-only idempotency: if the receiving account has already acted on this post,
         // treat as success without toggling off.
         switch action {
         case .favourite:
             if target.favourited {
-                await syncInteraction(target, action: .favourite, sessionID: session.sessionID)
+                syncInteraction(target, action: .favourite, sessionID: session.sessionID)
                 return .succeeded(statusID: target.id, alreadyActed: true)
             }
         case .boost:
             if target.reblogged {
-                await syncInteraction(target, action: .boost, sessionID: session.sessionID)
+                syncInteraction(target, action: .boost, sessionID: session.sessionID)
                 return .succeeded(statusID: target.id, alreadyActed: true)
             }
-            guard target.allowsReblogAction else {
+            guard target.visibility != nil, target.allowsReblogAction else {
                 return .failed(.cannotBoostPrivateOrDirect)
             }
         case .bookmark:
             if target.bookmarked {
-                await syncInteraction(target, action: .bookmark, sessionID: session.sessionID)
+                syncInteraction(target, action: .bookmark, sessionID: session.sessionID)
                 return .succeeded(statusID: target.id, alreadyActed: true)
             }
         case .reply:
@@ -167,8 +179,10 @@ final class PushQuickActionExecutor {
             case .reply:
                 return .failed(.networkOrServer)
             }
+            guard !Task.isCancelled else { return .failed(.timeout) }
             let updated = response.displayStatus
-            await syncInteraction(updated, action: notificationPostAction(for: action), sessionID: session.sessionID)
+            guard updated.id == target.id else { return .failed(.networkOrServer) }
+            syncInteraction(updated, action: notificationPostAction(for: action), sessionID: session.sessionID)
             return .succeeded(statusID: updated.id, alreadyActed: false)
         } catch {
             return .failed(classify(error))
@@ -216,12 +230,10 @@ final class PushQuickActionExecutor {
         _ updated: Status,
         action: NotificationPostAction,
         sessionID: String
-    ) async {
+    ) {
         let delta = NotificationInteractionUpdate(updated, action: action)
         if !sessionID.isEmpty && activeFeedCoordinator.currentSession == sessionID {
             activeFeedCoordinator.publishUpdate(.post(updated), interaction: delta)
-            await notificationSnapshots.flushPendingWrites()
-            await flushTimelineCache()
         } else {
             // Never broadcast a non-active (or uninitialized cold-wake) account's status
             // into `FeedCoordinator.shared`.
@@ -229,7 +241,6 @@ final class PushQuickActionExecutor {
                 delta,
                 for: notificationSnapshots.session(for: sessionID)
             )
-            await notificationSnapshots.flushPendingWrites()
         }
     }
 
@@ -258,22 +269,27 @@ final class PushQuickActionExecutor {
         _ deadline: Duration,
         operation: @escaping @MainActor @Sendable () async -> PushQuickActionOutcome
     ) async -> PushQuickActionOutcome {
-        await withTaskGroup(of: PushQuickActionOutcome.self) { group in
-            group.addTask {
-                await operation()
-            }
-            group.addTask {
-                do {
-                    try await Task.sleep(for: deadline)
-                    return .failed(.timeout)
-                } catch {
-                    return .failed(.timeout)
-                }
-            }
-            let result = await group.next() ?? .failed(.timeout)
-            group.cancelAll()
-            return result
+        guard deadline > .zero, !Task.isCancelled else { return .failed(.timeout) }
+        // Some URL and disk operations do not immediately honour cancellation. Finish
+        // the stream at the deadline so the system callback never joins a stalled child.
+        let (results, continuation) = AsyncStream<PushQuickActionOutcome>.makeStream()
+        let worker = Task { @MainActor in
+            guard !Task.isCancelled else { return }
+            continuation.yield(await operation())
+            continuation.finish()
         }
+        let timer = Task {
+            try? await Task.sleep(for: deadline)
+            guard !Task.isCancelled else { return }
+            continuation.finish()
+        }
+        defer {
+            timer.cancel()
+            worker.cancel()
+            continuation.finish()
+        }
+        for await result in results { return result }
+        return .failed(.timeout)
     }
 
     private func notifyFailure(
@@ -284,7 +300,9 @@ final class PushQuickActionExecutor {
     ) async {
         let actionName = action.localizedTitle
         let title: String
-        if let accountHandle, !accountHandle.isEmpty {
+        if failure == .timeout {
+            title = actionName
+        } else if let accountHandle, !accountHandle.isEmpty {
             title = MoroL10n.PushQuickActions.failureTitleAsAccount(accountHandle, actionName)
         } else {
             title = MoroL10n.PushQuickActions.failureTitleGeneric(actionName)
@@ -302,7 +320,11 @@ final class PushQuickActionExecutor {
         case .networkOrServer:
             body = MoroL10n.PushQuickActions.failureGeneric
         }
-        await postFailureNotification(title, body, accountHandle ?? "", payload)
+        // Leave room for the main-thread system callback even if the notification service stalls.
+        _ = await runWithDeadline(.seconds(2)) { [postFailureNotification] in
+            await postFailureNotification(title, body, accountHandle ?? "", payload)
+            return .failed(failure)
+        }
     }
 
     private static func defaultSessionLoader(sessionID: String) -> PushQuickActionSession? {
@@ -326,15 +348,6 @@ final class PushQuickActionExecutor {
         )
     }
 
-    private static func defaultStatusURLResolver(url: URL, client: MastodonAPI) async -> Status? {
-        guard case .statusLink = URLHandler.shared.parseMastodonURL(url),
-              case .statusDetail(let status) = await URLHandler.shared.resolveStatusLink(url, apiClient: client)
-        else {
-            return nil
-        }
-        return status
-    }
-
     private static func defaultFailureNotifier(
         title: String,
         body: String,
@@ -348,7 +361,7 @@ final class PushQuickActionExecutor {
         content.sound = .default
         content.userInfo = payload.fallbackUserInfo
         let request = UNNotificationRequest(
-            identifier: "moro.push.action.failed.\(UUID().uuidString)",
+            identifier: PushNotificationPayload.failureIdentifierPrefix + UUID().uuidString,
             content: content,
             trigger: nil
         )

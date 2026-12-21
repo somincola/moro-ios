@@ -125,18 +125,9 @@ struct QuoteButtonInfo {
     let isEnabled: Bool
     
     static func forStatus(_ status: Status, currentUserID: String?) -> QuoteButtonInfo {
-        // Simplified version - in a full implementation, this would check:
-        // 1. User's default visibility (must not be direct)
-        // 2. Post's quote approval policy
-        // 3. Whether user follows the author (for followers-only quotes)
-        
-        // For now, we'll assume quotes are enabled if the status is public/unlisted
         let target = status.displayStatus
-        let visibility = target.visibility
-        let isPublicOrUnlisted = visibility == "public" || visibility == "unlisted"
-        let isDeniedByApproval = target.quoteApproval?.isExplicitlyDenied == true
-
-        if isPublicOrUnlisted && !isDeniedByApproval {
+        // current_user is scoped to the account that fetched this Status.
+        if target.permitsQuoteSubmission && target.visibility != nil {
             return QuoteButtonInfo(
                 title: MoroL10n.BoostDialog.quote,
                 subtitle: nil,

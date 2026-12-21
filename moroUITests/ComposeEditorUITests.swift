@@ -188,10 +188,21 @@ final class ComposeEditorUITests: XCTestCase {
         XCTAssertEqual(editor.value as? String, ":BLoops ")
         XCTAssertTrue((counter.value as? String)?.hasPrefix("8/") == true)
         XCTAssertFalse(cat.exists)
-        editor.typeKey("z", modifierFlags: .command)
+        // Use the system undo gesture even when the simulator has no hardware keyboard.
+        editor.tap(withNumberOfTaps: 2, numberOfTouches: 3)
+        let undo = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", ":BLoops :blobcat: "), object: editor)
+        wait(for: [undo], timeout: 5)
+        XCTAssertTrue((counter.value as? String)?.hasPrefix("18/") == true)
         XCTAssertEqual(editor.value as? String, ":BLoops :blobcat: ")
-        app.buttons["compose.editorOptions"].tap()
-        app.buttons["compose.preview"].tap()
+        // Dismiss the transient system edit controls before using the editor's toolbar.
+        editor.tap()
+        let options = app.buttons["compose.editorOptions"]
+        let preview = app.buttons["compose.preview"]
+        options.tap()
+        if !preview.waitForExistence(timeout: 3) { options.tap() }
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        preview.tap()
         XCTAssertTrue(app.descendants(matching: .any)["compose.previewBody"].firstMatch.waitForExistence(timeout: 5))
         attach(app, name: "compose-preview-inline-static-emoji")
         app.toolbarButton("compose.previewDone", labels: ["完成", "Done"]).tap()

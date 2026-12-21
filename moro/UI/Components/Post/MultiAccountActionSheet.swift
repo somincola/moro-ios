@@ -37,7 +37,7 @@ final class MultiAccountActionSheetModel: ObservableObject {
         request: MultiAccountActionRequest,
         sessions: [StoredAccountSession],
         activeSessionID: String?,
-        service: CrossAccountPostInteractionService = .shared
+        service: CrossAccountPostInteractionService? = nil
     ) {
         self.request = request
         let orderedIDs = ComposeAccountSwitching.orderedAccounts(
@@ -47,6 +47,7 @@ final class MultiAccountActionSheetModel: ObservableObject {
         let byID = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         self.sessions = orderedIDs.compactMap { byID[$0] }
         self.activeSessionID = activeSessionID
+        let service = service ?? .shared
         self.service = service
 
         let canonical = request.status.displayStatus
@@ -59,6 +60,7 @@ final class MultiAccountActionSheetModel: ObservableObject {
                     allowsReblogAction: canonical.allowsReblogAction,
                     resolvedAt: Date()
                 )
+                service.storeCachedState(state, for: canonical, sessionID: session.id)
                 rowStates[session.id] = Self.resolvedRowState(for: state, action: request.action)
             } else if let cached = service.cachedState(for: canonical, sessionID: session.id) {
                 rowStates[session.id] = Self.resolvedRowState(for: cached, action: request.action)
@@ -94,9 +96,7 @@ final class MultiAccountActionSheetModel: ObservableObject {
 
             for await (sessionID, result) in group {
                 guard !Task.isCancelled else { return }
-                if case .submitting = rowStates[sessionID] {
-                    continue
-                }
+                guard case .loading = rowStates[sessionID] else { continue }
                 applyResolution(result, for: sessionID)
             }
         }
@@ -204,7 +204,7 @@ struct MultiAccountActionSheet: View {
         request: MultiAccountActionRequest,
         sessions: [StoredAccountSession],
         activeSessionID: String?,
-        service: CrossAccountPostInteractionService = .shared
+        service: CrossAccountPostInteractionService? = nil
     ) {
         _model = StateObject(
             wrappedValue: MultiAccountActionSheetModel(

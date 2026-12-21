@@ -371,5 +371,10 @@ struct ComposeEmojiLayoutTests {
         #expect(history.canUndo)
         history.undo()
         #expect(view.text == "word :blobcat: ")
+        #expect(history.canRedo)
+        history.redo()
+        #expect(view.text == "word ")
+        history.undo()
+        #expect(view.text == "word :blobcat: ")
     }
 }

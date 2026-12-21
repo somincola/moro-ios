@@ -14,6 +14,60 @@ struct ComposeSessionCoordinatorTests {
         #expect(!ComposeInlineLayoutPolicy.supportsInlineDock(verticalSizeClass: .compact, dynamicTypeSize: .large))
     }
 
+    @Test func layoutChangesPromoteAnExistingDockWithoutLosingInput() throws {
+        let harness = Harness()
+        let coordinator = harness.coordinator
+        coordinator.open(.init(wrapper: ComposeContextWrapper(context: .newPost), preferredMode: .inlineDock))
+        let session = try #require(coordinator.activeSession)
+        session.viewModel.content = "Keep this text"
+        session.textSelection = NSRange(location: 3, length: 2)
+        coordinator.configure(dismissOverlyingRootSheet: { $0() }, inlineDockAllowed: { false }) { _ in session }
+        #expect(coordinator.presentedSheetSession === session && coordinator.isFullSheetPresented)
+        #expect(session.viewModel.content == "Keep this text" && session.textSelection.location == 3)
+        coordinator.finishSession(session)
+    }
+
+    @Test func dockHeightOnlyBelongsToTheVisibleSession() throws {
+        let harness = Harness()
+        let coordinator = harness.coordinator
+        let request = ComposeLaunchRequest(wrapper: .init(context: .newPost), preferredMode: .inlineDock)
+        coordinator.open(request)
+        let first = try #require(coordinator.activeSession)
+        first.viewModel.content = "Keep this text"
+        first.textSelection = NSRange(location: 5, length: 4)
+        coordinator.updateInlineDockHeight(142, for: first)
+        #expect(coordinator.inlineDockHeight == 142)
+        coordinator.expandToFullSheet()
+        coordinator.updateInlineDockHeight(151, for: first)
+        #expect(coordinator.inlineDockHeight == 0)
+        #expect(coordinator.presentedSheetSession?.textSelection == NSRange(location: 5, length: 4))
+        coordinator.switchToInlineDock()
+        coordinator.updateInlineDockHeight(160, for: first)
+        coordinator.minimize()
+        #expect(coordinator.inlineDockHeight == 0)
+        coordinator.restore()
+        coordinator.updateInlineDockHeight(180, for: first)
+        coordinator.closeActiveSession(discardDraft: true)
+        #expect(coordinator.inlineDockHeight == 0)
+
+        coordinator.open(request)
+        let second = try #require(coordinator.activeSession)
+        coordinator.updateInlineDockHeight(120, for: second)
+        coordinator.updateInlineDockHeight(190, for: first)
+        #expect(coordinator.inlineDockHeight == 120)
+        coordinator.finishSession(second)
+    }
+
+    @Test func multipleRequestsWaitForActualRootDismissal() {
+        let root = RootTabCoordinator(presentedSheet: .settings)
+        var events: [Int] = []
+        root.dismissPresentedSheet { events.append(1) }
+        root.dismissPresentedSheet { events.append(2) }
+        #expect(events.isEmpty)
+        root.runActionsAfterSheetDismiss()
+        #expect(events == [1, 2])
+    }
+
     @Test func emptyComposerClosesInsteadOfMinimizing() {
         let harness = Harness()
         harness.coordinator.open(ComposeLaunchRequest(wrapper: ComposeContextWrapper(context: .newPost)))
@@ -211,6 +265,30 @@ struct ComposeSessionCoordinatorTests {
         harness.coordinator.confirmDiscardAndProceedAccountChange()
         #expect(editSwitched)
         #expect(!harness.coordinator.hasActiveSession)
+    }
+
+    @Test func replacedPushNeverDiscardsTheEditAwaitingConfirmation() throws {
+        let harness = Harness()
+        let status = harness.makeStatus(id: "keep", username: "alice")
+        let coordinator = harness.coordinator
+        coordinator.open(.init(wrapper: .init(context: .edit(status: status))))
+        coordinator.minimize()
+        let editing = try #require(coordinator.activeSession)
+        let requestID = UUID()
+        var currentID = requestID
+        var cancelled = false
+        coordinator.confirmBeforeAccountChange(isCurrent: { currentID == requestID }, onCancel: {
+            cancelled = true
+        }) { Issue.record("A superseded notification switched accounts") }
+        try #require(coordinator.pendingAccountSwitchAlertPresented)
+        currentID = UUID()
+        coordinator.confirmDiscardAndProceedAccountChange()
+        #expect(cancelled && !editing.isTornDown)
+        #expect(coordinator.activeSession === editing)
+        coordinator.cancelAccountChange()
+        coordinator.confirmDiscardAndProceedAccountChange()
+        #expect(coordinator.activeSession === editing)
+        coordinator.closeActiveSession(discardDraft: true)
     }
 
     @Test func scenePhaseBackgroundAutosavesAndIncomingSharedHandoffExpands() {

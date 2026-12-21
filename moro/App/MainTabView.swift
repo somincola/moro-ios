@@ -105,7 +105,8 @@ struct MainTabView: View {
             sessionID: activeSessionID,
             isActive: scenePhase == .active,
             isUnobstructed: coordinator.presentedSheet == nil
-                && !coordinator.isFullComposerPresented && !coordinator.showAddAccountLogin
+                && !coordinator.isFullComposerPresented && !composeCoordinator.isPublishing
+                && !composeCoordinator.pendingAccountSwitchAlertPresented && !coordinator.showAddAccountLogin
         )
     }
 
@@ -134,7 +135,7 @@ struct MainTabView: View {
                     onSwitchAccount(sessionID)
                 }
             },
-            onAddAccount: { coordinator.showAddAccountLogin = true },
+            onAddAccount: presentAddAccount,
             onPresentationChange: { coordinator.isAccountSwitcherPresented = $0 }
         )
     }
@@ -189,7 +190,7 @@ struct MainTabView: View {
                 },
                 onAddAccount: {
                     coordinator.popAllToRoot()
-                    coordinator.showAddAccountLogin = true
+                    presentAddAccount()
                 }
             )
             .zIndex(50)
@@ -300,7 +301,6 @@ struct MainTabView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: SharedComposeHandoff.received)) { _ in
             guard scenePhase == .active else { return }
-            if composeCoordinator.handleIncomingSharedHandoffIfMinimized() { return }
             consumePendingSharedDraftIfNeeded()
         }
         .onReceive(NotificationCenter.default.publisher(for: AppQuickActionCenter.didReceiveDestination)) { _ in
@@ -401,6 +401,9 @@ struct MainTabView: View {
             verticalSizeClass: verticalSizeClass,
             dynamicTypeSize: dynamicTypeSize
         )
+        composeCoordinator.activeSession?.viewModel.availablePostingAccounts.removeAll { account in
+            !accountSessions.contains { $0.id == account.sessionID }
+        }
         let currentAPIClient = apiClient
         let currentAppState = appState
         let sessions = accountSessions
@@ -435,6 +438,12 @@ struct MainTabView: View {
         _ = try? await InstanceMetadataStore.shared.load(apiClient: apiClient)
     }
 
+    private func presentAddAccount() {
+        composeCoordinator.confirmBeforeAccountChange {
+            coordinator.showAddAccountLogin = true
+        }
+    }
+
     private var settingsContext: SettingsContext {
         SettingsContext(
             onLogout: {
@@ -456,10 +465,16 @@ struct MainTabView: View {
             },
             onAddAccount: {
                 coordinator.popAllToRoot()
-                coordinator.dismissPresentedSheet { coordinator.showAddAccountLogin = true }
+                coordinator.dismissPresentedSheet(then: presentAddAccount)
             },
             onRemoveAccount: { sessionID in
-                onRemoveAccount(sessionID)
+                if sessionID == activeSessionID || composeCoordinator.activeSession?.viewModel.postingSessionID == sessionID {
+                    coordinator.dismissPresentedSheet {
+                        composeCoordinator.confirmBeforeAccountChange { onRemoveAccount(sessionID) }
+                    }
+                } else {
+                    onRemoveAccount(sessionID)
+                }
             },
             onOpenAccount: { acct in
                 // Push once the sheet is gone so the profile lands on the visible stack.
@@ -605,9 +620,18 @@ struct MainTabView: View {
     #endif
 
     private func consumePendingSharedDraftIfNeeded() {
-        guard scenePhase == .active,
-              let resolution = coordinator.presentPendingSharedImport(
-            using: sharedComposeImportCoordinator, accountID: activeAccountIDForSharedImport
+        guard scenePhase == .active, !composeCoordinator.isPublishing else { return }
+        if let session = composeCoordinator.activeSession {
+            guard !session.viewModel.isEditContext, !composeCoordinator.isFullSheetPresented,
+                  session.nextPendingSharedImport() != nil else { return }
+            coordinator.dismissPresentedSheet {
+                guard composeCoordinator.activeSession?.id == session.id else { return }
+                _ = composeCoordinator.handleIncomingSharedHandoffIfMinimized()
+            }
+            return
+        }
+        guard let resolution = coordinator.presentPendingSharedImport(
+            using: sharedComposeImportCoordinator, accountID: activeAccountIDForSharedImport, sessionID: activeSessionID
         ) else {
             return
         }
@@ -674,7 +698,7 @@ struct MainTabView: View {
         }
         guard let action else { return }
 
-        coordinator.openShortcutAction(action, account: currentDrawerAccount)
+        coordinator.openShortcutAction(action, account: currentDrawerAccount, activeSessionID: activeSessionID)
     }
 
     private func consumePendingSpotlightTargetIfNeeded() {
@@ -690,7 +714,9 @@ struct MainTabView: View {
 
         switch target {
         case .remoteInstance(let domain):
-            coordinator.openShortcutAction(.openRemoteInstance(domain: domain), account: currentDrawerAccount)
+            coordinator.openShortcutAction(
+                .openRemoteInstance(domain: domain), account: currentDrawerAccount, activeSessionID: activeSessionID
+            )
 
         case .bookmark(let indexedAccountKey, let statusID):
             let lookupKey = activeSessionID ?? indexedAccountKey
@@ -716,7 +742,7 @@ struct MainTabView: View {
                 {
                     coordinator.openSpotlightList(list, accountKey: lookupKey)
                 } else {
-                    coordinator.openShortcutAction(.openLists, account: currentDrawerAccount)
+                    coordinator.openShortcutAction(.openLists, account: currentDrawerAccount, activeSessionID: activeSessionID)
                 }
             }
         }
@@ -747,7 +773,12 @@ struct MainTabView: View {
 
         if let requestedSessionID = request.sessionID, requestedSessionID != activeSessionID {
             if accountSessions.contains(where: { $0.id == requestedSessionID }) {
-                composeCoordinator.confirmBeforeAccountChange {
+                composeCoordinator.confirmBeforeAccountChange(isCurrent: {
+                    notificationUnreadStore.pendingOpenRequest?.id == request.id
+                }, onCancel: {
+                    notificationUnreadStore.consumePendingNotificationOpen(id: request.id)
+                }) {
+                    guard notificationUnreadStore.pendingOpenRequest?.id == request.id else { return }
                     onSwitchAccount(requestedSessionID)
                 }
             } else {
@@ -774,7 +805,8 @@ struct MainTabView: View {
             composeCoordinator.open(
                 ComposeLaunchRequest(
                     wrapper: ComposeContextWrapper(context: .reply(to: status)),
-                    preferredMode: .inlineDock
+                    preferredMode: .inlineDock,
+                    initialPostingSessionID: activeSessionID
                 )
             )
         }

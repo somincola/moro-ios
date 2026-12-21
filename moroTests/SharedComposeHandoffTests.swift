@@ -266,6 +266,37 @@ struct SharedComposeHandoffTests {
         #expect(fixture.store.pendingSharedStagingItems().first?.attachments.count == 2)
     }
 
+    @Test func shareExtensionKeepsTwoInstancesWithTheSameAccountIDSeparate() throws {
+        let fixture = try StoreFixture()
+        defer { fixture.cleanup() }
+        let defaults = try #require(UserDefaults(suiteName: fixture.suites[1]))
+        defaults.set(Data(#"{"sessionID":"A","account":{"id":"11"}}"#.utf8),
+                     forKey: "shared_active_account_session_snapshot_v1")
+        let owner = try #require(MoroShareExtensionSessionBootstrapReader(userDefaults: defaults).loadActiveSession())
+        let staging = MoroShareExtensionDraftStagingStore(userDefaults: defaults,
+            baseDirectoryURL: fixture.directory.appendingPathComponent("staging"))
+        let id = try staging.stage(accountID: owner.account.id, sessionID: owner.sessionID,
+            content: .init(text: "A only", attachments: [], temporaryDirectoryURL: fixture.directory))
+        // A dock or a minimized composer checks the pending queue before expanding.
+        func pendingImport(for sessionID: String) -> String? {
+            let switching = ComposeAccountSwitching(accounts: [], globalSessionID: sessionID,
+                makeClient: { _ in nil }, onAccountMetadataRefreshed: nil)
+            let editor = ComposeLiveSession(context: .newPost, apiClient: MockMastodonAPI(),
+                currentUserID: "11", accountSwitching: switching, draftStore: fixture.store)
+            defer { editor.teardown(discardDraft: false) }
+            return editor.nextPendingSharedImport()?.stagingItemID
+        }
+        #expect(pendingImport(for: "B") == nil)
+        #expect(pendingImport(for: "A") == id)
+
+        let importer = SharedComposeImportCoordinator(draftStore: fixture.store)
+        #expect(importer.consumeNextImportableDraft(activeAccountID: "11", activeSessionID: "B") == nil)
+        #expect(importer.consumeNextImportableDraft(activeAccountID: "11") == nil)
+        #expect(fixture.store.pendingSharedStagingItems().first?.id == id)
+        let accepted = try #require(importer.consumeNextImportableDraft(activeAccountID: "11", activeSessionID: "A"))
+        #expect(accepted.draft.sessionID == "A" && accepted.draft.payload.content == "A only")
+    }
+
     @Test func anInitiallyUnboundShareCannotMoveToAnotherAccountAfterBeingClaimed() throws {
         let fixture = try StoreFixture()
         defer { fixture.cleanup() }

@@ -187,7 +187,8 @@ struct PostContentCorrectnessTests {
         for context: ComposeViewModel.ComposeContext in [.newPost, .reply(to: original), .quote(original: original)] {
             let model = ComposeViewModel(context: context, apiClient: client, feedCoordinator: FeedCoordinator())
             model.content = "正文"
-            model.visibility = .public
+            // Keep public coverage for standalone and quoted posts, respecting the parent for replies.
+            if case .reply = context { model.visibility = .unlisted } else { model.visibility = .public }
             model.quotePolicy = policy
             _ = try await model.publish()
             let request = try #require(await recorder.requests.last)

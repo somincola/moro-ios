@@ -165,14 +165,27 @@ final class AppCoordinator: ObservableObject {
         return service
     }
 
+    private var accountSwitchRevision = UUID()
+
     func switchAccount(to sessionID: String) {
         guard sessionID != activeSessionID else { return }
+        let revision = UUID()
+        accountSwitchRevision = revision
+        let source = activeSessionID
+        let store = NotificationUnreadStore.shared
+        let pending = store.pendingOpenRequest
+        let requestID = pending?.sessionID == sessionID ? pending?.id : nil
 
         Task { @MainActor [weak self] in
             guard let self else { return }
             startupSessionValidationTask?.cancel()
             do {
-                guard let session = try await authService.switchToSession(id: sessionID) else {
+                guard let session = try await authService.switchToSession(id: sessionID, shouldActivate: {
+                    self.accountSwitchRevision == revision && self.activeSessionID == source
+                        && (requestID == nil || store.pendingOpenRequest?.id == requestID)
+                }) else {
+                    guard accountSwitchRevision == revision else { return }
+                    if let requestID { store.consumePendingNotificationOpen(id: requestID) }
                     AccountSwitchTransition.shared.cancel()
                     AppFeedbackCenter.shared.showError(MoroL10n.AppCoord.switchFailed)
                     return
@@ -186,7 +199,10 @@ final class AppCoordinator: ObservableObject {
                 )
                 AppFeedbackCenter.shared.showSuccess(MoroL10n.AppCoord.switchedTo(session.account.acct))
             } catch {
+                guard accountSwitchRevision == revision else { return }
+                if let requestID { store.consumePendingNotificationOpen(id: requestID) }
                 AccountSwitchTransition.shared.cancel()
+                guard !(error is CancellationError) else { return }
                 AppFeedbackCenter.shared.showError(MoroL10n.AppCoord.switchFailed)
                 reloadSessions()
             }

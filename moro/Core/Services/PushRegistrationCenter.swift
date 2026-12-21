@@ -192,7 +192,8 @@ extension PushRegistrationCenter: UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        let payload = PushNotificationPayload(userInfo: notification.request.content.userInfo)
+        let payload = PushNotificationPayload(
+            userInfo: notification.request.content.userInfo, requestIdentifier: notification.request.identifier)
         Task { @MainActor in
             let shouldPresent = notificationStore.receiveRemoteNotification(payload)
             completionHandler(shouldPresent ? [.banner, .list, .sound] : [])
@@ -205,7 +206,8 @@ extension PushRegistrationCenter: UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         handleResponse(
-            PushNotificationPayload(userInfo: response.notification.request.content.userInfo),
+            PushNotificationPayload(userInfo: response.notification.request.content.userInfo,
+                                    requestIdentifier: response.notification.request.identifier),
             actionIdentifier: response.actionIdentifier,
             completionHandler: completionHandler
         )
@@ -226,8 +228,11 @@ extension PushRegistrationCenter: UNUserNotificationCenterDelegate {
             }
             guard let action = PushQuickAction(actionIdentifier: actionIdentifier) else { return }
             if action == .reply {
-                let hasExplicitSession = payload.sessionID?.isEmpty == false
-                notificationStore.handleNotificationResponse(payload, opensReplyComposer: hasExplicitSession)
+                guard payload.sessionID?.isEmpty == false else {
+                    notificationStore.openInboxWithoutTarget()
+                    return
+                }
+                notificationStore.handleNotificationResponse(payload, opensReplyComposer: true)
                 return
             }
             await quickActionExecutor.execute(action, payload: payload)

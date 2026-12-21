@@ -149,7 +149,7 @@ final class ComposeLiveSession: ObservableObject, Identifiable {
         )
         resolvedViewModel.configureSharedImportRecovery(using: resolvedDraftStore)
         self.viewModel = resolvedViewModel
-        self.autocomplete = ComposeAutocompleteModel(apiClient: apiClient)
+        self.autocomplete = ComposeAutocompleteModel(apiClient: resolvedViewModel.apiClient)
         self.sharedEditingSession = SharedComposeEditingSession()
         self.draftStore = resolvedDraftStore
         self.initialSharedImport = sharedImport
@@ -298,9 +298,41 @@ final class ComposeLiveSession: ObservableObject, Identifiable {
         return true
     }
 
+    private var didHandlePublication = false
+
+    /// Both presentations release their binding before refreshing the originating screen.
+    func finishPublication(_ result: StatusPublishResult) {
+        guard viewModel.hasPublished, !didHandlePublication else { return }
+        didHandlePublication = true
+        if let draftID = viewModel.activeDraftID {
+            // Publishing already verified that this editor has no pending shared files.
+            _ = draftStore.removeDraft(id: draftID, removeStaging: false)
+            viewModel.clearActiveDraftReference()
+        }
+        let alternate = viewModel.isUsingAlternatePostingAccount
+        let handle = alternate ? viewModel.selectedPostingAccount?.shortHandle : nil
+        switch result {
+        case .posted(let status):
+            AppFeedbackCenter.shared.showSuccess(
+                handle.map { MoroL10n.Compose.successPostedAs($0) } ?? MoroL10n.Compose.successPosted
+            )
+            guard viewModel.isCurrentFeedSession else { return }
+            if !alternate || (viewModel.isAlternateAccountOnSameInstanceAsGlobal && viewModel.isReplyOrQuoteTargetActive) {
+                onPublish?(status)
+            }
+        case .scheduled(let scheduled):
+            let date = scheduled.scheduledAt.formatted(.dateTime.month().day().hour().minute())
+            AppFeedbackCenter.shared.showSuccess(
+                handle.map { MoroL10n.Compose.scheduleSuccessAs($0, date) } ?? MoroL10n.Compose.scheduleSuccess(date)
+            )
+        }
+    }
+
     func teardown(discardDraft: Bool) {
         guard !isTornDown else { return }
         isTornDown = true
+        viewModel.accountSwitchGeneration = UUID()
+        viewModel.cancelTransientAccountTasks(discardPastes: true)
         viewModel.cancelSharedImports()
         sharedImportTask?.cancel()
         sharedImportTask = nil
@@ -341,7 +373,11 @@ final class ComposeSessionCoordinator: ObservableObject {
     }
 
     @Published private(set) var activeSession: ComposeLiveSession?
-    @Published private(set) var mode: ComposePresentationMode = .fullSheet
+    @Published private(set) var mode: ComposePresentationMode = .fullSheet {
+        didSet {
+            if oldValue == .inlineDock, mode != .inlineDock { inlineDockHeight = 0 }
+        }
+    }
     @Published private(set) var lastExpandedMode: ComposePresentationMode = .fullSheet
     /// Bound directly to the root `.sheet(item:)` in `MainTabView`.
     @Published var presentedSheetSession: ComposeLiveSession?
@@ -350,10 +386,14 @@ final class ComposeSessionCoordinator: ObservableObject {
     @Published var pendingAccountSwitchAlertPresented = false
     /// Additional bottom height occupied by pushed input bars (e.g. ConversationDetailView).
     @Published var bottomObstructionHeight: CGFloat = 0
+    @Published private(set) var inlineDockHeight: CGFloat = 0
     /// Whether the system keyboard is currently visible while the composer is NOT in `.inlineDock`.
     @Published var isExternalKeyboardVisible = false
 
+    @Published private(set) var isPublishing = false
+    private var publishingObservation: AnyCancellable?
     private var pendingAccountSwitchAction: (() -> Void)?
+    private var pendingAccountSwitchCancellation: (() -> Void)?
     private var explicitSheetDismissSessionID: UUID?
     private var dismissOverlyingRootSheet: ((@escaping () -> Void) -> Void)?
     private var sessionFactory: ((ComposeLaunchRequest) -> ComposeLiveSession)?
@@ -363,6 +403,12 @@ final class ComposeSessionCoordinator: ObservableObject {
     var isFullSheetPresented: Bool { activeSession != nil && mode == .fullSheet }
     var isInlineDockVisible: Bool { activeSession != nil && mode == .inlineDock }
     var isMinimizedPillVisible: Bool { activeSession != nil && mode == .minimizedPill }
+
+    func updateInlineDockHeight(_ height: CGFloat, for session: ComposeLiveSession) {
+        // The outgoing view can still report geometry while its dismissal is animating.
+        guard isInlineDockVisible, activeSession === session, height != inlineDockHeight else { return }
+        inlineDockHeight = height
+    }
 
     /// Extra vertical clearance for floating pills (e.g. PostFloatingCollapsePill) when a
     /// minimized compose pill sits at the bottom of the screen.
@@ -380,33 +426,38 @@ final class ComposeSessionCoordinator: ObservableObject {
         self.dismissOverlyingRootSheet = dismissOverlyingRootSheet
         self.inlineDockAllowed = inlineDockAllowed
         self.sessionFactory = sessionFactory
+        if isInlineDockVisible && !inlineDockAllowed() { expandToFullSheet() }
     }
 
     /// Opens a compose request, resuming an existing session when it matches the same target,
     /// prompting on conflict when an unfinished session targets something else, and coordinating
     /// dismissal of any overlying modal sheet (Search / Settings / MediaPreview).
     func open(_ request: ComposeLaunchRequest) {
+        dismissModalsIfNeeded(request) { [weak self] in
+            self?.openAfterDismissal(request)
+        }
+    }
+
+    private func openAfterDismissal(_ request: ComposeLaunchRequest) {
+        guard !isPublishing else { return }
         if let existing = activeSession {
-            if existing.targetIdentityKey == request.targetIdentityKey && request.wrapper.draft == nil && request.wrapper.sharedImport == nil {
+            let requestedAuthor = request.initialPostingSessionID ?? existing.viewModel.globalSessionID
+            let sameAuthor = requestedAuthor == nil || requestedAuthor == existing.viewModel.postingSessionID
+            if sameAuthor && existing.targetIdentityKey == request.targetIdentityKey
+                && request.wrapper.draft == nil && request.wrapper.sharedImport == nil {
                 let targetMode = normalizedExpandedMode(request.preferredMode)
-                dismissModalsIfNeeded(request) { [weak self] in
-                    self?.restore(to: targetMode)
-                }
+                restore(to: targetMode)
                 return
             }
             if !existing.hasMinimizableContent {
                 closeActiveSession(discardDraft: true)
             } else {
-                dismissModalsIfNeeded(request) { [weak self] in
-                    self?.pendingConflict = ComposeConflictRequest(incoming: request)
-                }
+                pendingConflict = ComposeConflictRequest(incoming: request)
                 return
             }
         }
 
-        dismissModalsIfNeeded(request) { [weak self] in
-            self?.startNewSession(for: request)
-        }
+        startNewSession(for: request)
     }
 
     func resolveConflictResumeCurrent() {
@@ -552,6 +603,8 @@ final class ComposeSessionCoordinator: ObservableObject {
             explicitSheetDismissSessionID = session.id
             presentedSheetSession = nil
         }
+        publishingObservation = nil
+        isPublishing = false
         activeSession = nil
         mode = .fullSheet
         lastExpandedMode = .fullSheet
@@ -589,7 +642,18 @@ final class ComposeSessionCoordinator: ObservableObject {
 
     /// Guards global account switch or logout so a minimized draft is autosaved or confirmed
     /// before `MainTabView` is recreated for the new session.
-    func confirmBeforeAccountChange(_ proceed: @escaping () -> Void) {
+    func confirmBeforeAccountChange(
+        isCurrent: @escaping () -> Bool = { true },
+        onCancel: (() -> Void)? = nil,
+        _ proceed: @escaping () -> Void
+    ) {
+        guard isCurrent() else { return }
+        guard activeSession?.viewModel.isPublishing != true else {
+            AccountSwitchTransition.shared.cancel()
+            AppFeedbackCenter.shared.showInfo(MoroL10n.Compose.actionPublishing)
+            onCancel?()
+            return
+        }
         guard let session = activeSession, session.hasMinimizableContent else {
             closeActiveSession(discardDraft: true)
             proceed()
@@ -597,26 +661,45 @@ final class ComposeSessionCoordinator: ObservableObject {
         }
         if session.canSaveAsDraft && session.viewModel.hasDraftableContent {
             let draft = session.viewModel.makeDraft(category: .auto)
-            if draft.payload.hasSubstantivePayload, session.draftStore.save(draft) {
-                AppFeedbackCenter.shared.showInfo(MoroL10n.Compose.minimizedSavedToast)
+            guard draft.payload.hasSubstantivePayload, session.draftStore.save(draft) else {
+                AccountSwitchTransition.shared.cancel()
+                AppFeedbackCenter.shared.showError(MoroL10n.ComposeDrafts.saveFailed)
+                onCancel?()
+                return
             }
+            AppFeedbackCenter.shared.showInfo(MoroL10n.Compose.minimizedSavedToast)
             closeActiveSession(discardDraft: false)
             proceed()
             return
         }
-        pendingAccountSwitchAction = proceed
+        pendingAccountSwitchCancellation = onCancel
+        let editorID = session.id
+        pendingAccountSwitchAction = { [weak self] in
+            // The request or the editor can change while the destructive alert is visible.
+            guard let self, self.activeSession?.id == editorID, !self.isPublishing, isCurrent() else {
+                AccountSwitchTransition.shared.cancel()
+                onCancel?()
+                return
+            }
+            self.closeActiveSession(discardDraft: true)
+            proceed()
+        }
         pendingAccountSwitchAlertPresented = true
     }
 
     func confirmDiscardAndProceedAccountChange() {
         let action = pendingAccountSwitchAction
+        pendingAccountSwitchCancellation = nil
         pendingAccountSwitchAction = nil
         pendingAccountSwitchAlertPresented = false
-        closeActiveSession(discardDraft: true)
         action?()
     }
 
     func cancelAccountChange() {
+        let cancel = pendingAccountSwitchCancellation
+        pendingAccountSwitchCancellation = nil
+        AccountSwitchTransition.shared.cancel()
+        cancel?()
         pendingAccountSwitchAction = nil
         pendingAccountSwitchAlertPresented = false
     }
@@ -648,13 +731,31 @@ final class ComposeSessionCoordinator: ObservableObject {
     private func startNewSession(for request: ComposeLaunchRequest) {
         guard let sessionFactory else { return }
         let session = sessionFactory(request)
+        if let draft = request.wrapper.draft, session.viewModel.postingSessionID != nil,
+           !session.viewModel.draftMatchesCurrentlySelectedAccount(draft) {
+            session.teardown(discardDraft: false)
+            AppFeedbackCenter.shared.showError(MoroL10n.Compose.accountSwitchFailed)
+            return
+        }
         if let initialSessionID = request.initialPostingSessionID,
            initialSessionID != session.viewModel.postingSessionID {
-            Task { @MainActor in
-                _ = await session.viewModel.switchPostingAccount(to: initialSessionID)
+            let model = session.viewModel
+            guard case .switched(let author) = model.beginPostingAccountSwitch(to: initialSessionID) else {
+                session.teardown(discardDraft: false)
+                AppFeedbackCenter.shared.showError(MoroL10n.Compose.accountSwitchFailed)
+                return
+            }
+            let revision = model.accountSwitchGeneration
+            session.textSelection = NSRange(location: (model.content as NSString).length, length: 0)
+            Task { @MainActor [weak session] in
+                guard let session, !session.isTornDown else { return }
+                await session.viewModel.finishPostingAccountSwitch(to: author, generation: revision)
             }
         }
         activeSession = session
+        publishingObservation = session.viewModel.$isPublishing.removeDuplicates().sink { [weak self] value in
+            self?.isPublishing = value
+        }
         let resolvedMode = normalizedExpandedMode(request.preferredMode)
         mode = resolvedMode
         lastExpandedMode = resolvedMode

@@ -255,7 +255,6 @@ private struct ComposeEditorContentView: View {
     private var draftStore: ComposeDraftStore { session.draftStore }
     private var sharedImport: SharedComposeAttachmentImportPayload? { session.initialSharedImport }
     private var sharedEditingSession: SharedComposeEditingSession { session.sharedEditingSession }
-    private var onPublish: ((Status) -> Void)? { session.onPublish }
 
     private var isExpandedEditor: Bool {
         get { session.isExpandedEditor }
@@ -419,6 +418,7 @@ private struct ComposeEditorContentView: View {
                         onContinuePublish: {
                             Task { await performPublish() }
                         },
+                        allowsDraftSave: !viewModel.isEditContext,
                         onSaveDraftAndDismiss: saveDraftAndDismiss,
                         onDiscardDraftAndDismiss: discardDraftAndDismiss,
                         onConfirmRemoveRemoteMedia: { targetSessionID in
@@ -600,31 +600,9 @@ private struct ComposeEditorContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func handlePhotosPickerChange(_ newValue: [PhotosPickerItem]) {
-        guard !newValue.isEmpty else { return }
+    private func handlePhotosPickerChange(_ items: [PhotosPickerItem]) {
         selectedPhotos = []
-        mediaImportFeedback = nil
-        let types = newValue.map(Self.mediaType(for:))
-        guard !viewModel.wouldBreakVideoRule(adding: types) else {
-            showMediaImportFeedback(.failed(.videoMustBeAlone))
-            return
-        }
-        let acceptedItems = Array(
-            newValue.prefix(viewModel.remainingMediaAttachmentSlots)
-        )
-        let reservationIDs = viewModel.reserveMediaImports(
-            types: Array(types.prefix(acceptedItems.count)))
-        guard !reservationIDs.isEmpty else { return }
-
-        let taskID = UUID()
-        let liveSession = session
-        liveSession.photoImportTasks[taskID] = Task { @MainActor in
-            defer { liveSession.photoImportTasks.removeValue(forKey: taskID) }
-            await handlePhotoSelections(
-                acceptedItems,
-                reservationIDs: reservationIDs
-            )
-        }
+        session.importPhotos(items)
     }
 
     private func handleScenePhaseChange(_ newPhase: ScenePhase) {
@@ -671,6 +649,7 @@ private struct ComposeEditorContentView: View {
     }
 
     private func loadEditingSource() async {
+        guard !viewModel.isEditingSourceReady else { return }
         await viewModel.loadEditingSourceIfNeeded()
         if case .edit = viewModel.context, viewModel.isEditingSourceReady {
             textSelection = NSRange(location: (viewModel.content as NSString).length, length: 0)
@@ -811,6 +790,7 @@ private struct ComposeEditorContentView: View {
             isAudienceCustomized: isAudienceConfigurationCustomized,
             visibilityIcon: visibilityIcon,
             audienceSummary: audienceConfigurationSummary,
+            permitsVisibility: viewModel.permitsVisibility,
             onSelectVisibility: { viewModel.selectVisibility($0) },
             onSelectQuotePolicy: { viewModel.quotePolicy = $0 }
         )
@@ -1336,6 +1316,7 @@ private struct ComposeEditorContentView: View {
     }
 
     private func openDrafts() {
+        guard !viewModel.isEditContext else { return }
         if let blocker = viewModel.draftPersistenceBlocker {
             AppFeedbackCenter.shared.showError(blocker)
             return
@@ -1353,7 +1334,7 @@ private struct ComposeEditorContentView: View {
     }
 
     private func autosaveDraftIfNeeded() {
-        guard viewModel.hasDraftableContent else { return }
+        guard session.canSaveAsDraft, viewModel.hasDraftableContent else { return }
         let draft = viewModel.makeDraft(category: .auto)
         guard draft.payload.hasSubstantivePayload else { return }
         if !draftStore.save(draft) {
@@ -1362,6 +1343,7 @@ private struct ComposeEditorContentView: View {
     }
 
     private func saveDraftAndDismiss() {
+        guard !viewModel.isEditContext else { return }
         if let blocker = viewModel.draftPersistenceBlocker {
             AppFeedbackCenter.shared.showError(blocker)
             return
@@ -1392,78 +1374,6 @@ private struct ComposeEditorContentView: View {
     
     // MARK: - Actions
 
-    nonisolated private static func mediaType(for item: PhotosPickerItem) -> String {
-        // Live Photos can also advertise a movie representation; keep their still image.
-        if item.supportedContentTypes.contains(where: { $0.conforms(to: .image) }) { return "image" }
-        return item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) ? "video" : "image"
-    }
-    
-    private func handlePhotoSelections(
-        _ items: [PhotosPickerItem],
-        reservationIDs: [String]
-    ) async {
-        let imports = Array(zip(items, reservationIDs))
-        let viewModel = viewModel
-        var firstFailure: ComposeViewModel.MediaImportOutcome?
-
-        // Loading several ProRAW/full-resolution assets as Data at once can create a large
-        // transient memory spike. Process at most two selections concurrently while the
-        // reservation placeholders keep all four chosen positions visible and stable.
-        for batchStart in stride(
-            from: 0,
-            to: imports.count,
-            by: ComposeMediaSelectionPolicy.maximumConcurrentImports
-        ) {
-            let batchEnd = min(
-                batchStart + ComposeMediaSelectionPolicy.maximumConcurrentImports,
-                imports.count
-            )
-            let batch = imports[batchStart..<batchEnd]
-
-            await withTaskGroup(of: ComposeViewModel.MediaImportOutcome.self) { group in
-                for (item, reservationID) in batch {
-                    group.addTask {
-                        do {
-                            if Self.mediaType(for: item) == "video" {
-                                guard let video = try await item.loadTransferable(type: ComposePickedVideo.self) else {
-                                    await viewModel.cancelPhotoImportReservation(id: reservationID)
-                                    return .failed(.fileRead)
-                                }
-                                defer { video.removeTemporaryFile() }
-                                return await viewModel.importVideoFile(
-                                    at: video.url, mimeType: video.mimeType, reservationID: reservationID)
-                            }
-                            guard let data = try await item.loadTransferable(type: Data.self) else {
-                                await viewModel.cancelPhotoImportReservation(id: reservationID)
-                                return .failed(.imageProcessing)
-                            }
-                            return await viewModel.importPhotoData(
-                                data,
-                                reservationID: reservationID
-                            )
-                        } catch is CancellationError {
-                            await viewModel.cancelPhotoImportReservation(id: reservationID)
-                            return .cancelled
-                        } catch {
-                            await viewModel.cancelPhotoImportReservation(id: reservationID)
-                            return .failed(Self.mediaType(for: item) == "video" ? .fileRead : .imageProcessing)
-                        }
-                    }
-                }
-
-                for await outcome in group {
-                    if case .failed = outcome, firstFailure == nil {
-                        firstFailure = outcome
-                    }
-                }
-            }
-        }
-
-        if let firstFailure {
-            showMediaImportFeedback(firstFailure)
-        }
-    }
-    
     private func handleImageSelection(_ image: UIImage) async {
         mediaImportFeedback = nil
         showMediaImportFeedback(await viewModel.importCameraImage(image))
@@ -1482,7 +1392,7 @@ private struct ComposeEditorContentView: View {
     }
 
     private func startSharedImports(retry: Bool = false) {
-        guard sharedEditingSession.isActive, scenePhase == .active,
+        guard sharedEditingSession.isActive, session.isSceneActive, !viewModel.isEditContext, !viewModel.isPublishing,
               sharedImportTask == nil, !isCompletingPublish else { return }
         // The extension or another surface may have changed staging while we were away.
         viewModel.refreshPendingSharedMedia()
@@ -1495,7 +1405,7 @@ private struct ComposeEditorContentView: View {
             defer {
                 liveSession.sharedImportTask = nil
                 backgroundAssertion.end()
-                if liveSession.sharedImportInterrupted, liveSession.isSceneActive, !liveSession.pendingSharedImportIDs.isEmpty {
+                if !Task.isCancelled, !liveSession.isTornDown, liveSession.sharedImportInterrupted, liveSession.isSceneActive, !liveSession.pendingSharedImportIDs.isEmpty {
                     // The batch was cut short by going to the background; resume it once.
                     liveSession.sharedImportInterrupted = false
                     startSharedImports(retry: true)
@@ -1510,7 +1420,7 @@ private struct ComposeEditorContentView: View {
                     hasProcessedSharedImport = true
                     incoming = first
                     isInitialImport = true
-                } else if let next = nextPendingSharedImport() {
+                } else if let next = liveSession.nextPendingSharedImport() {
                     incoming = next
                     isInitialImport = false
                 } else { break }
@@ -1559,43 +1469,11 @@ private struct ComposeEditorContentView: View {
             return
         }
 
-        let previousImport = sharedImportTask
-        let hadSharedImport = !viewModel.activeSharedImportItemIDs.isEmpty
-        if previousImport != nil {
-            viewModel.cancelSharedImports()
-            previousImport?.cancel()
-            await previousImport?.value
+        let result = await session.switchAuthor(to: sessionID, removeRemoteDraftMedia: removeRemoteDraftMedia)
+        if case .requiresRemovingRemoteDraftMedia(let targetID, _) = result.outcome {
+            pendingRemoteMediaSwitchTargetID = targetID
         }
-
-        let outcome = await viewModel.switchPostingAccount(
-            to: sessionID,
-            removeRemoteDraftMedia: removeRemoteDraftMedia
-        )
-
-        switch outcome {
-        case .unchanged:
-            if previousImport != nil, hadSharedImport {
-                startSharedImports(retry: true)
-            }
-        case .switched:
-            publishFailureMessage = nil
-            publishDraftSaved = nil
-            mediaImportFeedback = nil
-            if hadSharedImport {
-                attemptedSharedImportIDs.removeAll()
-                startSharedImports(retry: true)
-            }
-        case .requiresRemovingRemoteDraftMedia(let targetSessionID, _):
-            pendingRemoteMediaSwitchTargetID = targetSessionID
-            if previousImport != nil, hadSharedImport {
-                startSharedImports(retry: true)
-            }
-        case .unavailable:
-            AppFeedbackCenter.shared.showError(MoroL10n.Compose.accountSwitchFailed)
-            if previousImport != nil, hadSharedImport {
-                startSharedImports(retry: true)
-            }
-        }
+        if result.restartImports { startSharedImports(retry: true) }
     }
 
     private func restoreDraftFromSheet(_ draft: ComposeDraft) async {
@@ -1625,22 +1503,6 @@ private struct ComposeEditorContentView: View {
         sharedImportMessage = nil
         textSelection = NSRange(location: (viewModel.content as NSString).length, length: 0)
         startSharedImports()
-    }
-
-    private func nextPendingSharedImport() -> SharedComposeAttachmentImportPayload? {
-        let pending = draftStore.pendingSharedStagingItems().filter { item in
-            guard !attemptedSharedImportIDs.contains(item.id) else { return false }
-            if viewModel.activeSharedImportItemIDs.contains(item.id) {
-                return true
-            }
-            guard item.accountID == nil || item.accountID == viewModel.sharedImportAccountID else { return false }
-            let owner = draftStore.draftOwningSharedImport(item.id)
-            return owner == nil || (owner?.accountID == viewModel.sharedImportAccountID
-                && owner?.id == viewModel.activeDraftID)
-        }
-        guard let item = pending.first(where: { $0.id == SharedComposeHandoff.shared.requestedItemID }) ?? pending.first else { return nil }
-        return SharedComposeAttachmentImportPayload(stagingItemID: item.id, sourceApplication: item.sourceApplication,
-            attachments: item.attachments, text: item.payload.content)
     }
 
     private func ignorePendingSharedImports() {
@@ -1693,36 +1555,7 @@ private struct ComposeEditorContentView: View {
     }
 
     private func showMediaImportFeedback(_ outcome: ComposeViewModel.MediaImportOutcome) {
-        guard case .failed(let failure) = outcome else {
-            if outcome == .uploaded { mediaImportFeedback = nil }
-            return
-        }
-        let message: String = switch failure {
-        case .imageProcessing:
-            MoroL10n.Compose.toastImageProcessFailed
-        case .attachmentLimit:
-            MoroL10n.ComposeMedia.pasteLimit(viewModel.maxMediaAttachments)
-        case .pollConflict:
-            MoroL10n.Compose.toastPollMediaConflict
-        case .imageNotAccepted:
-            MoroL10n.ComposeMedia.imageNotAccepted
-        case .duplicateImage:
-            MoroL10n.ComposeMedia.duplicateImage
-        case .fileAccess:
-            MoroL10n.Compose.toastFileAccessFailed
-        case .fileRead:
-            MoroL10n.Compose.toastFileReadFailed
-        case .upload:
-            MoroL10n.Compose.toastMediaUploadFailed
-        case .retryUnavailable:
-            MoroL10n.Compose.toastMediaCannotRetry
-        case .videoMustBeAlone:
-            MoroL10n.Compose.toastVideoMustBeAlone
-        case .videoTooLarge:
-            MoroL10n.Compose.toastVideoTooLarge
-        }
-        mediaImportFeedback = AppFeedbackMessage(kind: failure == .retryUnavailable ? .info : .error, text: message)
-        UIAccessibility.post(notification: .announcement, argument: message)
+        session.showMediaImportFeedback(outcome)
     }
     
     private func publish() async {
@@ -1750,39 +1583,10 @@ private struct ComposeEditorContentView: View {
             // Keep the progress indicator active until the composer has disappeared.
             AppLogger.debug("[Compose] Publish succeeded; requesting dismissal")
             dismissComposer()
-            switch result {
-            case .posted(let status):
-                if viewModel.isUsingAlternatePostingAccount,
-                   let handle = viewModel.selectedPostingAccount?.shortHandle {
-                    AppFeedbackCenter.shared.showSuccess(MoroL10n.Compose.successPostedAs(handle))
-                    if viewModel.isAlternateAccountOnSameInstanceAsGlobal && viewModel.isReplyOrQuoteTargetActive {
-                        onPublish?(status)
-                    }
-                } else {
-                    AppFeedbackCenter.shared.showSuccess(MoroL10n.Compose.successPosted)
-                    onPublish?(status)
-                }
-            case .scheduled(let scheduledStatus):
-                let dateText = scheduledDateText(scheduledStatus.scheduledAt)
-                if viewModel.isUsingAlternatePostingAccount,
-                   let handle = viewModel.selectedPostingAccount?.shortHandle {
-                    AppFeedbackCenter.shared.showSuccess(
-                        MoroL10n.Compose.scheduleSuccessAs(handle, dateText)
-                    )
-                } else {
-                    AppFeedbackCenter.shared.showSuccess(
-                        MoroL10n.Compose.scheduleSuccess(dateText)
-                    )
-                }
-            }
-            if let draftID = viewModel.activeDraftID {
-                // Publishing already verified that this editor has no pending shared files.
-                _ = draftStore.removeDraft(id: draftID, removeStaging: false)
-                viewModel.clearActiveDraftReference()
-            }
+            session.finishPublication(result)
         } catch {
             publishFailureMessage = ComposePublishFailure.message(for: error)
-            if viewModel.hasDraftableContent {
+            if session.canSaveAsDraft, viewModel.hasDraftableContent {
                 let draft = viewModel.makeDraft(category: .auto)
                 publishDraftSaved = draftStore.save(draft)
             }
@@ -3424,6 +3228,7 @@ private struct ComposeIdentityHeaderView: View {
     let isAudienceCustomized: Bool
     let visibilityIcon: String
     let audienceSummary: String
+    let permitsVisibility: (MastodonVisibility) -> Bool
     let onSelectVisibility: (MastodonVisibility) -> Void
     let onSelectQuotePolicy: (ComposeViewModel.QuotePolicy) -> Void
 
@@ -3521,15 +3326,19 @@ private struct ComposeIdentityHeaderView: View {
             menuChoiceButton(title: MoroL10n.Compose.visibilityPublic, isSelected: visibility == .public) {
                 onSelectVisibility(.public)
             }
+            .disabled(!permitsVisibility(.public))
             menuChoiceButton(title: MoroL10n.Compose.visibilityUnlisted, isSelected: visibility == .unlisted) {
                 onSelectVisibility(.unlisted)
             }
+            .disabled(!permitsVisibility(.unlisted))
             menuChoiceButton(title: MoroL10n.Compose.visibilityFollowersOnly, isSelected: visibility == .followers) {
                 onSelectVisibility(.followers)
             }
+            .disabled(!permitsVisibility(.followers))
             menuChoiceButton(title: MoroL10n.Compose.visibilityMentionedOnly, isSelected: visibility == .direct) {
                 onSelectVisibility(.direct)
             }
+            .disabled(!permitsVisibility(.direct))
         }
 
         if showsQuotePolicyOption {
@@ -3722,6 +3531,7 @@ private struct ComposeAlertsModifier: ViewModifier {
     let cameraAccessPresented: Binding<Bool>
     @Binding var removeRemoteDraftMediaTargetID: String?
     let onContinuePublish: () -> Void
+    let allowsDraftSave: Bool
     let onSaveDraftAndDismiss: () -> Void
     let onDiscardDraftAndDismiss: () -> Void
     let onConfirmRemoveRemoteMedia: (String) -> Void
@@ -3752,7 +3562,9 @@ private struct ComposeAlertsModifier: ViewModifier {
                 MoroL10n.ComposeDrafts.discardTitle,
                 isPresented: discardPresented
             ) {
-                Button(MoroL10n.ComposeDrafts.saveDraftAction, action: onSaveDraftAndDismiss)
+                if allowsDraftSave {
+                    Button(MoroL10n.ComposeDrafts.saveDraftAction, action: onSaveDraftAndDismiss)
+                }
                 Button(MoroL10n.ComposeDrafts.discardAction, role: .destructive, action: onDiscardDraftAndDismiss)
                 Button(MoroL10n.Common.cancel, role: .cancel) { }
             }
@@ -3904,7 +3716,7 @@ private struct ComposeDestinationSheetHost: View {
         switch destination {
         case .accountPicker:
             ComposeAccountPickerSheet(
-                accounts: viewModel.availablePostingAccounts,
+                accounts: viewModel.postingAccountChoices,
                 selectedSessionID: viewModel.postingSessionID,
                 onSelect: onSelectPostingAccount
             )

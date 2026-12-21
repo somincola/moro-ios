@@ -500,7 +500,7 @@ final class AuthService: ObservableObject {
         sessionStore.updateActiveAccount(account)
     }
 
-    func switchToSession(id: String) async throws -> (token: String, account: Account, instanceURL: URL)? {
+    func switchToSession(id: String, shouldActivate: () -> Bool = { true }) async throws -> (token: String, account: Account, instanceURL: URL)? {
         guard let payload = try sessionStore.payload(forSessionID: id) else { return nil }
 
         let appState = AppState()
@@ -508,6 +508,11 @@ final class AuthService: ObservableObject {
         let interceptor = AuthInterceptor(tokenProvider: appState)
         let client = MastodonClient(baseURL: payload.instanceURL, authInterceptor: interceptor)
         let refreshed = try await client.verifyCredentials()
+        // Verification may outlive a superseded notification or removal of the account.
+        guard !Task.isCancelled, shouldActivate(),
+              try sessionStore.payload(forSessionID: id)?.token == payload.token else {
+            throw CancellationError()
+        }
 
         _ = try saveVerifiedSession(
             token: payload.token,

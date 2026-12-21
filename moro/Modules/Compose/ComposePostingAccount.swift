@@ -16,6 +16,11 @@ struct ComposePostingAccount: Identifiable, Equatable {
 
     var id: String { sessionID }
 
+    /// Instance-local status IDs must not cross ports on a shared host.
+    var normalizedInstanceHost: String? {
+        CrossAccountPostInteractionService.normalizedHost(instanceURL?.absoluteString ?? instanceHost)
+    }
+
     var fullHandle: String {
         let acct = account.acct
         if acct.contains("@") {

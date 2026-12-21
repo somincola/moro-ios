@@ -8,8 +8,12 @@ struct PushNotificationPayload: Equatable, Sendable {
     let notificationID: String?
     let notificationType: String?
     let statusURL: URL?
+    let isActionFailure: Bool
+    nonisolated static let failureIdentifierPrefix = "moro.push.action.failed."
 
-    nonisolated init(userInfo: [AnyHashable: Any]) {
+    nonisolated init(userInfo: [AnyHashable: Any], requestIdentifier: String? = nil) {
+        // Never infer a local alert from untrusted remote userInfo.
+        isActionFailure = requestIdentifier?.hasPrefix(Self.failureIdentifierPrefix) == true
         let rawSession = Self.text(userInfo["x"])
         sessionID = rawSession.flatMap { Self.text($0.removingPercentEncoding ?? $0) }
         notificationID = Self.identifier(userInfo["notification_id"])
