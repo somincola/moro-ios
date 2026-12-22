@@ -190,6 +190,7 @@ private struct RoutedComposePresentationModifier: ViewModifier {
                 sessions: settingsContext.accountSessions,
                 activeSessionID: settingsContext.activeSessionID
             ),
+            initialPostingSessionID: wrapper.initialPostingSessionID,
             initialDraft: wrapper.draft,
             onDismiss: {
                 onBeforeForward?()
@@ -206,16 +207,42 @@ private struct MultiAccountActionSheetHost: ViewModifier {
     @ObservedObject var actionSurface: PostActionSurfaceCenter
     let service: CrossAccountPostInteractionService
     @Environment(\.settingsContext) private var settingsContext
+    @Environment(\.moroTheme) private var theme
+    @State private var pendingReplySelection: (request: MultiAccountReplyRequest, account: ComposePostingAccount)?
 
     func body(content: Content) -> some View {
-        content.sheet(item: $actionSurface.multiAccountActionRequest) { request in
-            MultiAccountActionSheet(
-                request: request,
-                sessions: settingsContext.accountSessions,
-                activeSessionID: settingsContext.activeSessionID,
-                service: service
-            )
-        }
+        content
+            .sheet(item: $actionSurface.multiAccountActionRequest) { request in
+                MultiAccountActionSheet(
+                    request: request,
+                    sessions: settingsContext.accountSessions,
+                    activeSessionID: settingsContext.activeSessionID,
+                    service: service
+                )
+            }
+            .sheet(
+                item: $actionSurface.multiAccountReplyRequest,
+                onDismiss: {
+                    guard let pending = pendingReplySelection else { return }
+                    pendingReplySelection = nil
+                    pending.request.onSelectAccount(pending.account)
+                }
+            ) { request in
+                let accounts = ComposeAccountSwitching.orderedAccounts(
+                    from: settingsContext.accountSessions,
+                    activeSessionID: settingsContext.activeSessionID
+                )
+                ComposeAccountPickerSheet(
+                    accounts: accounts,
+                    selectedSessionID: settingsContext.activeSessionID,
+                    headerTitle: MoroL10n.MultiAccountAction.titleReply,
+                    headerIcon: theme.icons.systemName(for: .postReply, active: true),
+                    headerIconColor: theme.colors.primary500
+                ) { account in
+                    pendingReplySelection = (request, account)
+                    actionSurface.dismissMultiAccountReply()
+                }
+            }
     }
 }
 

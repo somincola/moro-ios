@@ -6,6 +6,21 @@
 //
 
 import Combine
+import Foundation
+
+struct MultiAccountReplyRequest: Identifiable {
+    let id = UUID()
+    let status: Status
+    let onSelectAccount: @MainActor (ComposePostingAccount) -> Void
+
+    init(
+        status: Status,
+        onSelectAccount: @escaping @MainActor (ComposePostingAccount) -> Void
+    ) {
+        self.status = status
+        self.onSelectAccount = onSelectAccount
+    }
+}
 
 struct PostDeleteRequest {
     enum Mode: Equatable {
@@ -28,6 +43,7 @@ final class PostActionSurfaceCenter: ObservableObject {
 
     @Published var boostDialogStatus: Status?
     @Published var multiAccountActionRequest: MultiAccountActionRequest?
+    @Published var multiAccountReplyRequest: MultiAccountReplyRequest?
     @Published var composeContext: ComposeContextWrapper?
     @Published var reportStatus: Status?
     @Published private(set) var deleteRequest: PostDeleteRequest?
@@ -64,8 +80,19 @@ final class PostActionSurfaceCenter: ObservableObject {
         multiAccountActionRequest = nil
     }
 
-    func startReply(to status: Status) {
-        composeContext = ComposeContextWrapper(context: .reply(to: status))
+    func presentMultiAccountReply(_ request: MultiAccountReplyRequest) {
+        multiAccountReplyRequest = request
+    }
+
+    func dismissMultiAccountReply() {
+        multiAccountReplyRequest = nil
+    }
+
+    func startReply(to status: Status, initialPostingSessionID: String? = nil) {
+        composeContext = ComposeContextWrapper(
+            context: .reply(to: status),
+            initialPostingSessionID: initialPostingSessionID
+        )
     }
 
     func startQuote(from status: Status) {

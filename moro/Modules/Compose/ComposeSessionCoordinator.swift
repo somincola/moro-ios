@@ -38,7 +38,7 @@ struct ComposeLaunchRequest {
     ) {
         self.wrapper = wrapper
         self.preferredMode = preferredMode == .minimizedPill ? .fullSheet : preferredMode
-        self.initialPostingSessionID = initialPostingSessionID
+        self.initialPostingSessionID = initialPostingSessionID ?? wrapper.initialPostingSessionID
         self.onPublish = onPublish
         self.dismissOverlyingModal = dismissOverlyingModal
     }
@@ -326,6 +326,23 @@ final class ComposeLiveSession: ObservableObject, Identifiable {
                 handle.map { MoroL10n.Compose.scheduleSuccessAs($0, date) } ?? MoroL10n.Compose.scheduleSuccess(date)
             )
         }
+    }
+
+    /// Synchronously applies an explicit initial posting author before the editor becomes visible
+    /// and starts loading its instance limits and remote target resolution in the background.
+    @discardableResult
+    func applyInitialPostingSessionIfNeeded(_ initialSessionID: String?) -> Bool {
+        guard let initialSessionID, initialSessionID != viewModel.postingSessionID else { return true }
+        guard case .switched(let author) = viewModel.beginPostingAccountSwitch(to: initialSessionID) else {
+            return false
+        }
+        let revision = viewModel.accountSwitchGeneration
+        textSelection = NSRange(location: (viewModel.content as NSString).length, length: 0)
+        Task { @MainActor [weak self] in
+            guard let self, !self.isTornDown else { return }
+            await self.viewModel.finishPostingAccountSwitch(to: author, generation: revision)
+        }
+        return true
     }
 
     func teardown(discardDraft: Bool) {
@@ -793,20 +810,10 @@ final class ComposeSessionCoordinator: ObservableObject {
             AppFeedbackCenter.shared.showError(MoroL10n.Compose.accountSwitchFailed)
             return
         }
-        if let initialSessionID = request.initialPostingSessionID,
-           initialSessionID != session.viewModel.postingSessionID {
-            let model = session.viewModel
-            guard case .switched(let author) = model.beginPostingAccountSwitch(to: initialSessionID) else {
-                session.teardown(discardDraft: false)
-                AppFeedbackCenter.shared.showError(MoroL10n.Compose.accountSwitchFailed)
-                return
-            }
-            let revision = model.accountSwitchGeneration
-            session.textSelection = NSRange(location: (model.content as NSString).length, length: 0)
-            Task { @MainActor [weak session] in
-                guard let session, !session.isTornDown else { return }
-                await session.viewModel.finishPostingAccountSwitch(to: author, generation: revision)
-            }
+        if !session.applyInitialPostingSessionIfNeeded(request.initialPostingSessionID) {
+            session.teardown(discardDraft: false)
+            AppFeedbackCenter.shared.showError(MoroL10n.Compose.accountSwitchFailed)
+            return
         }
         activeSession = session
         publishingObservation = session.viewModel.$isPublishing.removeDuplicates().sink { [weak self] value in

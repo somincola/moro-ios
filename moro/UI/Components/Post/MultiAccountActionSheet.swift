@@ -57,6 +57,7 @@ final class MultiAccountActionSheetModel: ObservableObject {
                     localStatusID: canonical.id,
                     favourited: canonical.favourited,
                     reblogged: canonical.reblogged,
+                    bookmarked: canonical.bookmarked,
                     allowsReblogAction: canonical.allowsReblogAction,
                     resolvedAt: Date()
                 )
@@ -233,6 +234,7 @@ struct MultiAccountActionSheet: View {
         switch model.request.action {
         case .favourite: return theme.colors.error
         case .boost: return theme.colors.boostActive
+        case .bookmark: return theme.colors.bookmarkActive
         }
     }
 
@@ -242,6 +244,8 @@ struct MultiAccountActionSheet: View {
             return theme.icons.systemName(for: .postLike, active: active)
         case .boost:
             return theme.icons.systemName(for: .postBoost, active: active)
+        case .bookmark:
+            return theme.icons.systemName(for: .postBookmark, active: active)
         }
     }
 
@@ -268,6 +272,7 @@ struct MultiAccountActionSheet: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .background(theme.colors.background)
+        .environment(\.animatesPostEmoji, true)
         .moroSheetSurface(detents: sheetDetents, dragIndicator: .visible, cornerRadius: 24)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("multiAccountAction.sheet")

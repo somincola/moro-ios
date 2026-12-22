@@ -176,6 +176,7 @@ struct ComposeView: View {
         apiClient: MastodonAPI,
         currentUserID: String? = nil,
         accountSwitching: ComposeAccountSwitching? = nil,
+        initialPostingSessionID: String? = nil,
         draftStore: ComposeDraftStore? = nil,
         initialDraft: ComposeDraft? = nil,
         accountCache: AccountCache? = nil,
@@ -188,19 +189,19 @@ struct ComposeView: View {
         self.onMinimize = nil
         self.onSwitchToInline = nil
         self.onFinishDismiss = nil
-        _ownedSession = StateObject(wrappedValue: ComposeOwnedSessionBox(
-            session: ComposeLiveSession(
-                context: context,
-                apiClient: apiClient,
-                currentUserID: currentUserID,
-                accountSwitching: accountSwitching,
-                draftStore: draftStore,
-                initialDraft: initialDraft,
-                accountCache: accountCache,
-                sharedImport: sharedImport,
-                onPublish: onPublish
-            )
-        ))
+        let session = ComposeLiveSession(
+            context: context,
+            apiClient: apiClient,
+            currentUserID: currentUserID,
+            accountSwitching: accountSwitching,
+            draftStore: draftStore,
+            initialDraft: initialDraft,
+            accountCache: accountCache,
+            sharedImport: sharedImport,
+            onPublish: onPublish
+        )
+        _ = session.applyInitialPostingSessionIfNeeded(initialPostingSessionID)
+        _ownedSession = StateObject(wrappedValue: ComposeOwnedSessionBox(session: session))
     }
 
     var body: some View {
@@ -214,6 +215,7 @@ struct ComposeView: View {
                 onSwitchToInline: onSwitchToInline,
                 onFinishDismiss: onFinishDismiss
             )
+            .environment(\.animatesPostEmoji, true)
         }
     }
 }
@@ -768,6 +770,7 @@ private struct ComposeEditorContentView: View {
             ?? currentPostingAccount.map { "@\($0.acct)" }
             ?? ""
         return ComposeIdentityHeaderView(
+            account: currentPostingAccount,
             avatarURL: avatar.url,
             avatarStaticURL: avatar.staticURL,
             avatarInitials: avatar.initials,
@@ -3209,6 +3212,7 @@ private struct ComposeIdentityHeaderView: View {
     @Environment(\.moroTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    let account: Account?
     let avatarURL: URL?
     let avatarStaticURL: URL?
     let avatarInitials: String
@@ -3285,11 +3289,22 @@ private struct ComposeIdentityHeaderView: View {
 
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 4) {
-                            Text(accountDisplayTitle)
-                                .font(theme.typography.caption.weight(.semibold))
-                                .foregroundStyle(theme.colors.textPrimary)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
+                            if let account {
+                                AccountDisplayNameView(
+                                    account: account,
+                                    typography: .captionStrong,
+                                    textColor: theme.colors.textPrimary,
+                                    lineLimit: 1,
+                                    fitsInlineWidth: true,
+                                    truncationMode: .tail
+                                )
+                            } else {
+                                Text(accountDisplayTitle)
+                                    .font(theme.typography.caption.weight(.semibold))
+                                    .foregroundStyle(theme.colors.textPrimary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
 
                             Image(systemName: "chevron.down")
                                 .moroScaledFont(size: 10, weight: .semibold)

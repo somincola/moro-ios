@@ -13,11 +13,13 @@ import Foundation
 enum MultiAccountPostAction: String, Hashable, Sendable {
     case favourite
     case boost
+    case bookmark
 
     var sheetTitle: String {
         switch self {
         case .favourite: return MoroL10n.MultiAccountAction.titleFavourite
         case .boost: return MoroL10n.MultiAccountAction.titleBoost
+        case .bookmark: return MoroL10n.MultiAccountAction.titleBookmark
         }
     }
 
@@ -25,6 +27,7 @@ enum MultiAccountPostAction: String, Hashable, Sendable {
         switch self {
         case .favourite: return MoroL10n.MultiAccountAction.accessibilityFavouriteWithAccount
         case .boost: return MoroL10n.MultiAccountAction.accessibilityBoostWithAccount
+        case .bookmark: return MoroL10n.MultiAccountAction.accessibilityBookmarkWithAccount
         }
     }
 
@@ -32,6 +35,7 @@ enum MultiAccountPostAction: String, Hashable, Sendable {
         switch self {
         case .favourite: return MoroL10n.MultiAccountAction.stateFavourited
         case .boost: return MoroL10n.MultiAccountAction.stateBoosted
+        case .bookmark: return MoroL10n.MultiAccountAction.stateBookmarked
         }
     }
 }
@@ -79,19 +83,37 @@ struct ResolvedCrossAccountStatus: Equatable, Sendable {
     let localStatusID: String
     let favourited: Bool
     let reblogged: Bool
+    let bookmarked: Bool
     let allowsReblogAction: Bool
     let resolvedAt: Date
+
+    init(
+        localStatusID: String,
+        favourited: Bool,
+        reblogged: Bool,
+        bookmarked: Bool = false,
+        allowsReblogAction: Bool,
+        resolvedAt: Date
+    ) {
+        self.localStatusID = localStatusID
+        self.favourited = favourited
+        self.reblogged = reblogged
+        self.bookmarked = bookmarked
+        self.allowsReblogAction = allowsReblogAction
+        self.resolvedAt = resolvedAt
+    }
 
     func isActed(for action: MultiAccountPostAction) -> Bool {
         switch action {
         case .favourite: return favourited
         case .boost: return reblogged
+        case .bookmark: return bookmarked
         }
     }
 
     func canPerform(_ action: MultiAccountPostAction) -> Bool {
         switch action {
-        case .favourite: return true
+        case .favourite, .bookmark: return true
         case .boost: return allowsReblogAction || reblogged
         }
     }
@@ -245,6 +267,7 @@ final class CrossAccountPostInteractionService {
                 localStatusID: canonical.id,
                 favourited: canonical.favourited,
                 reblogged: canonical.reblogged,
+                bookmarked: canonical.bookmarked,
                 allowsReblogAction: canonical.allowsReblogAction,
                 resolvedAt: nowProvider()
             )
@@ -274,7 +297,8 @@ final class CrossAccountPostInteractionService {
             guard let resolved, !resolved.id.isEmpty else { return .failure(.unavailableOnServer) }
             let state = ResolvedCrossAccountStatus(
                 localStatusID: resolved.id, favourited: resolved.favourited,
-                reblogged: resolved.reblogged, allowsReblogAction: resolved.allowsReblogAction,
+                reblogged: resolved.reblogged, bookmarked: resolved.bookmarked,
+                allowsReblogAction: resolved.allowsReblogAction,
                 resolvedAt: self.nowProvider()
             )
             self.resolvedCache[key] = state
@@ -303,6 +327,7 @@ final class CrossAccountPostInteractionService {
                     localStatusID: canonical.id,
                     favourited: canonical.favourited,
                     reblogged: canonical.reblogged,
+                    bookmarked: canonical.bookmarked,
                     allowsReblogAction: canonical.allowsReblogAction,
                     resolvedAt: nowProvider()
                 )
@@ -316,6 +341,7 @@ final class CrossAccountPostInteractionService {
                 localStatusID: previous.localStatusID,
                 favourited: action == .favourite ? confirmedActive : previous.favourited,
                 reblogged: action == .boost ? confirmedActive : previous.reblogged,
+                bookmarked: action == .bookmark ? confirmedActive : previous.bookmarked,
                 allowsReblogAction: previous.allowsReblogAction,
                 resolvedAt: nowProvider()
             )
@@ -364,6 +390,12 @@ final class CrossAccountPostInteractionService {
                 } else {
                     response = try await client.reblogStatus(id: resolved.localStatusID)
                 }
+            case .bookmark:
+                if resolved.bookmarked {
+                    response = try await client.unbookmarkStatus(id: resolved.localStatusID)
+                } else {
+                    response = try await client.bookmarkStatus(id: resolved.localStatusID)
+                }
             }
 
             let updatedStatus = response.displayStatus
@@ -372,6 +404,7 @@ final class CrossAccountPostInteractionService {
                 localStatusID: updatedStatus.id,
                 favourited: updatedStatus.favourited,
                 reblogged: updatedStatus.reblogged,
+                bookmarked: updatedStatus.bookmarked,
                 allowsReblogAction: updatedStatus.allowsReblogAction,
                 resolvedAt: nowProvider()
             )
@@ -380,7 +413,11 @@ final class CrossAccountPostInteractionService {
             // Sync only the target account's persisted notification snapshot; never publish
             // another account's status into the active session's FeedCoordinator.
             if let notificationSnapshots {
-                let notificationAction: NotificationPostAction = action == .favourite ? .favourite : .boost
+                let notificationAction: NotificationPostAction = switch action {
+                case .favourite: .favourite
+                case .boost: .boost
+                case .bookmark: .bookmark
+                }
                 let delta = NotificationInteractionUpdate(updatedStatus, action: notificationAction)
                 notificationSnapshots.applyInteraction(
                     delta,

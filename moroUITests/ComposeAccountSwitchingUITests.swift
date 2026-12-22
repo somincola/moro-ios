@@ -170,6 +170,69 @@ final class ComposeAccountSwitchingUITests: XCTestCase {
         XCTAssertFalse(betaRow.waitForExistence(timeout: 1.5))
     }
 
+    func testLongPressBookmarkAndReplyOpenMultiAccountSheetsAndActAsAlt() {
+        let app = launch(openCompose: false)
+        defer { app.terminate() }
+
+        // 1. Long press Bookmark -> opens MultiAccountActionSheet and bookmarks strictly on Beta.
+        let bookmarkButton = app.buttons["accountSwitchFixture.bookmark.post"]
+        XCTAssertTrue(bookmarkButton.waitForExistence(timeout: 10))
+        bookmarkButton.press(forDuration: 0.6)
+
+        let betaBookmarkRow = app.buttons["multiAccountAction.row.sess-beta"]
+        XCTAssertTrue(betaBookmarkRow.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["multiAccountAction.row.sess-alpha"].exists)
+        betaBookmarkRow.tap()
+        expectation(
+            for: NSPredicate(format: "value CONTAINS 'Bookmarked'"),
+            evaluatedWith: betaBookmarkRow
+        )
+        waitForExpectations(timeout: 6)
+        attach(app, "multi-account-bookmark-sheet")
+
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        XCTAssertTrue(betaBookmarkRow.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["accountSwitchFixture.bookmarkCounts"].label, "Alpha bookmarks: 0; Beta bookmarks: 1")
+
+        // 2. Long press Reply -> opens ComposeAccountPickerSheet with reply header and opens composer directly as Beta.
+        let replyButton = app.buttons["accountSwitchFixture.reply.post"]
+        XCTAssertTrue(replyButton.waitForExistence(timeout: 5))
+        replyButton.press(forDuration: 0.6)
+
+        let betaReplyRow = app.buttons["compose.accountPicker.row.sess-beta"]
+        XCTAssertTrue(betaReplyRow.waitForExistence(timeout: 6))
+        attach(app, "multi-account-reply-picker-sheet")
+        betaReplyRow.tap()
+        XCTAssertTrue(betaReplyRow.waitForNonExistence(timeout: 5))
+
+        let avatarButton = app.buttons["compose.accountAvatarButton"]
+        XCTAssertTrue(avatarButton.waitForExistence(timeout: 8))
+        XCTAssertTrue(avatarButton.label.contains("Bob Alt"))
+
+        let editor = app.textViews.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        expectation(
+            for: NSPredicate(format: "value CONTAINS '@charlie@alpha-'"),
+            evaluatedWith: editor
+        )
+        waitForExpectations(timeout: 6)
+        attach(app, "compose-long-press-reply-as-alt")
+
+        editor.tap()
+        editor.typeText("Long press reply from Beta")
+
+        let post = app.composePostButton
+        XCTAssertTrue(post.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: post)
+        waitForExpectations(timeout: 6)
+        post.tap()
+
+        XCTAssertTrue(post.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["accountSwitchFixture.globalAccount"].label, "Global account: @alice")
+        XCTAssertEqual(app.staticTexts["accountSwitchFixture.postCounts"].label, "Alpha posts: 0; Beta posts: 1")
+        XCTAssertEqual(app.staticTexts["accountSwitchFixture.betaReplyTarget"].label, "Beta reply target: beta-resolved-101")
+    }
+
     private func launch(openCompose: Bool = true) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()

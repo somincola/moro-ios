@@ -20,12 +20,14 @@ struct PostToolbar: View {
     var isBlockingUser: Bool? = nil
     var allowsBoostOverride: Bool? = nil
     var onReply: (() -> Void)? = nil
+    var onLongPressReply: (() -> Void)? = nil
     var onBoost: (() -> Void)? = nil
     var onLongPressBoost: (() -> Void)? = nil
     var onQuote: (() -> Void)? = nil
     var onLike: (() -> Void)? = nil
     var onLongPressLike: (() -> Void)? = nil
     var onBookmark: (() -> Void)? = nil
+    var onLongPressBookmark: (() -> Void)? = nil
     var onShare: (() -> Void)? = nil
     var onCopyLink: (() -> Void)? = nil
     var onCopyText: (() -> Void)? = nil
@@ -104,6 +106,8 @@ struct PostToolbar: View {
             count: showCounts ? status.repliesCount : 0,
             isDisabled: false,
             action: { onReply?() },
+            onLongPress: enablesMultiAccountLongPress ? onLongPressReply : nil,
+            longPressAccessibilityLabel: MoroL10n.MultiAccountAction.accessibilityReplyWithAccount,
             accessibilityLabel: MoroL10n.StatusAction.reply,
             iconSize: PostToolbarMetrics.iconSize,
             minHitHeight: PostToolbarMetrics.minBarHeight
@@ -163,6 +167,8 @@ struct PostToolbar: View {
             count: 0,
             isDisabled: false,
             action: { onBookmark?() },
+            onLongPress: enablesMultiAccountLongPress ? onLongPressBookmark : nil,
+            longPressAccessibilityLabel: MultiAccountPostAction.bookmark.accessibilityActionTitle,
             accessibilityLabel: status.bookmarked ? MoroL10n.StatusAction.unbookmark : MoroL10n.StatusAction.bookmark,
             iconSize: PostToolbarMetrics.iconSize,
             minHitHeight: PostToolbarMetrics.minBarHeight

@@ -256,6 +256,7 @@ struct ComposeInlineDockView: View {
         } message: {
             Text(MoroL10n.Compose.accountSwitchRemoteMediaMessage)
         }
+        .environment(\.animatesPostEmoji, true)
     }
 
     private var grabberAndHeader: some View {
@@ -333,10 +334,21 @@ struct ComposeInlineDockView: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 4) {
-                    Text(title)
-                        .font(theme.typography.caption.weight(.semibold))
-                        .foregroundStyle(theme.colors.textPrimary)
-                        .lineLimit(1)
+                    if let account = postingAccount {
+                        AccountDisplayNameView(
+                            account: account,
+                            typography: .captionStrong,
+                            textColor: theme.colors.textPrimary,
+                            lineLimit: 1,
+                            fitsInlineWidth: true,
+                            truncationMode: .tail
+                        )
+                    } else {
+                        Text(title)
+                            .font(theme.typography.caption.weight(.semibold))
+                            .foregroundStyle(theme.colors.textPrimary)
+                            .lineLimit(1)
+                    }
                     if viewModel.hasAccountSwitcherControl {
                         Image(systemName: "chevron.down")
                             .moroScaledFont(size: 10, weight: .semibold)

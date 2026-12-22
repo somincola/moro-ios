@@ -661,6 +661,7 @@ struct TimelineHomeView: View {
     private var hasLocalModal: Bool {
         actionSurface.composeContext != nil || actionSurface.boostDialogStatus != nil
             || actionSurface.multiAccountActionRequest != nil
+            || actionSurface.multiAccountReplyRequest != nil
             || actionSurface.reportStatus != nil || actionSurface.deleteRequest != nil
             || interactionService.activeAlert != nil
     }

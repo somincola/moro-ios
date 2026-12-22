@@ -108774,55 +108774,55 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wenn du mit mehreren Konten angemeldet bist, halte Favorisieren oder Boosten lange gedrückt, um mit einem beliebigen Konto zu reagieren."
+            "value" : "Wenn du mit mehreren Konten angemeldet bist, halte Antworten, Boosten, Favorisieren oder Lesezeichen lange gedrückt, um mit einem beliebigen Konto zu reagieren."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When signed in to multiple accounts, press and hold Favourite or Boost on a post to act from any account."
+            "value" : "When signed in to multiple accounts, press and hold Reply, Boost, Favourite, or Bookmark on a post to act from any account."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Con varias cuentas iniciadas, mantén pulsado Favorito o Impulsar en una publicación para actuar desde cualquier cuenta."
+            "value" : "Con varias cuentas iniciadas, mantén pulsado Responder, Impulsar, Favorito o Marcador en una publicación para actuar desde cualquier cuenta."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lorsque plusieurs comptes sont connectés, appuyez longuement sur Favori ou Partager pour agir depuis le compte de votre choix."
+            "value" : "Lorsque plusieurs comptes sont connectés, appuyez longuement sur Répondre, Partager, Favori ou Marque-page pour agir depuis le compte de votre choix."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Con più account collegati, tieni premuto Preferito o Condividi su un post per agire da qualsiasi account."
+            "value" : "Con più account collegati, tieni premuto Rispondi, Condividi, Preferito o Segnalibro su un post per agire da qualsiasi account."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "複数アカウントでログインしているとき、投稿のお気に入りやブーストを長押しして操作するアカウントを選べます。"
+            "value" : "複数アカウントでログインしているとき、投稿の返信・ブースト・お気に入り・ブックマークを長押しして操作するアカウントを選べます。"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Com várias contas iniciadas, mantenha premido Favorito ou Partilhar numa publicação para agir a partir de qualquer conta."
+            "value" : "Com várias contas iniciadas, mantenha premido Responder, Partilhar, Favorito ou Marcador numa publicação para agir a partir de qualquer conta."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "登录多个账号时，长按帖子下方的喜欢或转发按钮可选择任意账号直接操作。"
+            "value" : "登录多个账号时，长按帖子下方的回复、转发、喜欢或收藏按钮可选择任意账号直接操作。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "登入多個帳號時，長按貼文下方的喜歡或轉發按鈕可選擇任意帳號直接操作。"
+            "value" : "登入多個帳號時，長按貼文下方的回覆、轉發、喜歡或收藏按鈕可選擇任意帳號直接操作。"
           }
         }
       }
@@ -108941,6 +108941,124 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇轉發帳號"
+          }
+        }
+      }
+    },
+    "multiAccountAction.title.bookmark" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lesezeichen mit Konto"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bookmark with Account"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar con cuenta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter aux marque-pages avec"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salva nei segnalibri con"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブックマークするアカウント"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar com conta"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择收藏账号"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇收藏帳號"
+          }
+        }
+      }
+    },
+    "multiAccountAction.title.reply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antworten mit Konto"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reply with Account"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Responder con cuenta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Répondre avec le compte"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rispondi con account"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信するアカウント"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Responder com conta"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择回复账号"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇回覆帳號"
           }
         }
       }
@@ -109122,6 +109240,124 @@
         }
       }
     },
+    "multiAccountAction.a11y.bookmarkWithAccount" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit anderem Konto als Lesezeichen speichern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bookmark with another account"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar con otra cuenta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter aux marque-pages avec un autre compte"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salva nei segnalibri con un altro account"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のアカウントでブックマーク"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar com outra conta"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择账号收藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇帳號收藏"
+          }
+        }
+      }
+    },
+    "multiAccountAction.a11y.replyWithAccount" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit anderem Konto antworten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reply with another account"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Responder con otra cuenta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Répondre avec un autre compte"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rispondi con un altro account"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のアカウントで返信"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Responder com outra conta"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择账号回复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇帳號回覆"
+          }
+        }
+      }
+    },
     "multiAccountAction.state.favourited" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -109236,6 +109472,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已轉發"
+          }
+        }
+      }
+    },
+    "multiAccountAction.state.bookmarked" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als Lesezeichen gespeichert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bookmarked"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans les marque-pages"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nei segnalibri"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブックマーク済み"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardado"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已收藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已收藏"
           }
         }
       }

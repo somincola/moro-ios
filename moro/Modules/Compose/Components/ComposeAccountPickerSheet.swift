@@ -11,6 +11,9 @@ import UIKit
 struct ComposeAccountPickerSheet: View {
     let accounts: [ComposePostingAccount]
     let selectedSessionID: String?
+    var headerTitle: String? = nil
+    var headerIcon: String? = nil
+    var headerIconColor: Color? = nil
     let onSelect: (ComposePostingAccount) -> Void
 
     @Environment(\.moroTheme) private var theme
@@ -19,7 +22,8 @@ struct ComposeAccountPickerSheet: View {
     private enum Metrics {
         static let avatarSize: CGFloat = 40
         static let rowSpacing: CGFloat = 12
-        static let maxCompactSheetHeight: CGFloat = 420
+        static let headerHeight: CGFloat = 52
+        static let maxCompactSheetHeight: CGFloat = 440
         static let rowHeight: CGFloat = 66
         static let verticalChromeHeight: CGFloat = 44
     }
@@ -28,31 +32,61 @@ struct ComposeAccountPickerSheet: View {
         if dynamicTypeSize.isAccessibilitySize {
             return [.medium, .large]
         }
-        let targetHeight = CGFloat(max(accounts.count, 1)) * Metrics.rowHeight + Metrics.verticalChromeHeight
+        let headerAllowance = headerTitle == nil ? 0 : Metrics.headerHeight
+        let targetHeight = headerAllowance
+            + CGFloat(max(accounts.count, 1)) * Metrics.rowHeight
+            + Metrics.verticalChromeHeight
         if targetHeight >= Metrics.maxCompactSheetHeight {
             return [.medium, .large]
         }
-        return [.height(max(targetHeight, 148))]
+        return [.height(max(targetHeight, headerTitle == nil ? 148 : 188))]
     }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 0) {
-                ForEach(Array(accounts.enumerated()), id: \.element.id) { index, item in
-                    accountRow(item)
-                    if index < accounts.count - 1 {
-                        MoroDivider(
-                            leadingInset: theme.spacing.contentHorizontalInset + Metrics.avatarSize + Metrics.rowSpacing,
-                            height: 0.5
-                        )
+        VStack(spacing: 0) {
+            if let headerTitle {
+                HStack(spacing: 10) {
+                    if let headerIcon {
+                        Image(systemName: headerIcon)
+                            .moroScaledFont(size: 16, weight: .semibold)
+                            .foregroundStyle(headerIconColor ?? theme.colors.textPrimary)
+                            .accessibilityHidden(true)
+                    }
+
+                    Text(headerTitle)
+                        .font(theme.typography.subtitle)
+                        .foregroundStyle(theme.colors.textPrimary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        .accessibilityAddTraits(.isHeader)
+
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, theme.spacing.contentHorizontalInset)
+                .padding(.top, 20)
+                .padding(.bottom, 12)
+
+                MoroDivider(height: 0.5)
+            }
+
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 0) {
+                    ForEach(Array(accounts.enumerated()), id: \.element.id) { index, item in
+                        accountRow(item)
+                        if index < accounts.count - 1 {
+                            MoroDivider(
+                                leadingInset: theme.spacing.contentHorizontalInset + Metrics.avatarSize + Metrics.rowSpacing,
+                                height: 0.5
+                            )
+                        }
                     }
                 }
+                .padding(.top, headerTitle == nil ? 20 : 0)
+                .padding(.bottom, theme.spacing.m)
             }
-            .padding(.top, 20)
-            .padding(.bottom, theme.spacing.m)
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .scrollBounceBehavior(.basedOnSize)
         .background(theme.colors.background)
+        .environment(\.animatesPostEmoji, true)
         .moroSheetSurface(detents: sheetDetents, dragIndicator: .visible, cornerRadius: 24)
         .accessibilityIdentifier("compose.accountPickerSheet")
     }

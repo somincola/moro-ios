@@ -678,6 +678,8 @@ public enum MoroL10n {
     public enum MultiAccountAction {
         public static var titleFavourite: String { text("multiAccountAction.title.favourite") }
         public static var titleBoost: String { text("multiAccountAction.title.boost") }
+        public static var titleBookmark: String { text("multiAccountAction.title.bookmark") }
+        public static var titleReply: String { text("multiAccountAction.title.reply") }
         public static var currentBadge: String { text("multiAccountAction.badge.current") }
         public static var accessibilityFavouriteWithAccount: String {
             text("multiAccountAction.a11y.favouriteWithAccount")
@@ -685,8 +687,15 @@ public enum MoroL10n {
         public static var accessibilityBoostWithAccount: String {
             text("multiAccountAction.a11y.boostWithAccount")
         }
+        public static var accessibilityBookmarkWithAccount: String {
+            text("multiAccountAction.a11y.bookmarkWithAccount")
+        }
+        public static var accessibilityReplyWithAccount: String {
+            text("multiAccountAction.a11y.replyWithAccount")
+        }
         public static var stateFavourited: String { text("multiAccountAction.state.favourited") }
         public static var stateBoosted: String { text("multiAccountAction.state.boosted") }
+        public static var stateBookmarked: String { text("multiAccountAction.state.bookmarked") }
         public static var errorCannotBoost: String { text("multiAccountAction.error.cannotBoost") }
         public static var errorUnavailableOnServer: String { text("multiAccountAction.error.unavailableOnServer") }
         public static var errorActionFailed: String { text("multiAccountAction.error.actionFailed") }

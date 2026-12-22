@@ -589,20 +589,63 @@ struct RemoteInstanceTimelineView: View {
             },
             onBookmark: {
                 performResolvedAction(for: status, showsBlockingOverlay: false) { resolved in
+                    let session = FeedCoordinator.shared.currentSession
                     let updated: Status
                     if resolved.bookmarked {
                         updated = try await apiClient.unbookmarkStatus(id: resolved.id)
                     } else {
                         updated = try await apiClient.bookmarkStatus(id: resolved.id)
                     }
+                    guard session == FeedCoordinator.shared.currentSession,
+                          updated.displayStatus.id == resolved.id else { return }
                     viewModel.applyUpdatedStatus(updated, forRemoteStatusID: remoteID)
-                    FeedCoordinator.shared.publishUpdate(.post(updated))
+                    FeedCoordinator.shared.publishUpdate(.post(updated), interaction: .init(updated.displayStatus, action: .bookmark))
                 }
+            },
+            onLongPressBookmark: {
+                actionSurface.presentMultiAccountAction(
+                    MultiAccountActionRequest(
+                        status: status.displayStatus,
+                        action: .bookmark,
+                        sourceHost: domain
+                    ) { _ in
+                        do {
+                            guard let resolved = await RemoteStatusResolver.resolveStatus(status, using: apiClient) else {
+                                return nil
+                            }
+                            let session = FeedCoordinator.shared.currentSession
+                            let updated: Status
+                            if resolved.bookmarked {
+                                updated = try await apiClient.unbookmarkStatus(id: resolved.id)
+                            } else {
+                                updated = try await apiClient.bookmarkStatus(id: resolved.id)
+                            }
+                            guard session == FeedCoordinator.shared.currentSession,
+                                  updated.displayStatus.id == resolved.id else {
+                                return updated.displayStatus.bookmarked
+                            }
+                            viewModel.applyUpdatedStatus(updated, forRemoteStatusID: remoteID)
+                            FeedCoordinator.shared.publishUpdate(.post(updated), interaction: .init(updated.displayStatus, action: .bookmark))
+                            return updated.displayStatus.bookmarked
+                        } catch {
+                            return nil
+                        }
+                    }
+                )
             },
             onReply: {
                 performResolvedAction(for: status, showsBlockingOverlay: true) { resolved in
                     actionSurface.startReply(to: resolved)
                 }
+            },
+            onLongPressReply: {
+                actionSurface.presentMultiAccountReply(
+                    MultiAccountReplyRequest(status: status.displayStatus) { account in
+                        performResolvedAction(for: status, showsBlockingOverlay: true) { resolved in
+                            actionSurface.startReply(to: resolved, initialPostingSessionID: account.sessionID)
+                        }
+                    }
+                )
             },
             onLinkTap: { url in router.navigate(to: .webPreview(url)) },
             onTap: { openRemoteStatus(status) },

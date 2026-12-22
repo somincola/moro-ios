@@ -18,7 +18,9 @@ struct PostActions {
     var onDirectBoost: (() -> Void)?
     var onQuote: (() -> Void)?
     var onBookmark: (() -> Void)?
+    var onLongPressBookmark: (() -> Void)? = nil
     var onReply: (() -> Void)?
+    var onLongPressReply: (() -> Void)? = nil
     var onPollVote: ((String, [Int]) async -> Bool)?
     var onLinkTap: ((URL) -> Void)?
     var onEdit: (() -> Void)?

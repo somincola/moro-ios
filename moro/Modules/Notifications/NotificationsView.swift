@@ -74,6 +74,8 @@ struct NotificationsView: View {
             || models.pendingBoost != nil
             || models.boostDialogTarget != nil
             || actionSurface.composeContext != nil
+            || actionSurface.multiAccountActionRequest != nil
+            || actionSurface.multiAccountReplyRequest != nil
             || actionSurface.reportStatus != nil
             || actionSurface.deleteRequest != nil
     }
@@ -380,7 +382,20 @@ private struct NotificationFeedView: View {
                 }
                 : nil,
             onBookmark: { perform(.bookmark, on: notification) },
+            onLongPressBookmark: {
+                presentMultiAccountAction(.bookmark, on: notification, status: status)
+            },
             onReply: { perform(.reply, on: notification) },
+            onLongPressReply: {
+                guard isActive, feed.isCurrent else { return }
+                let target = status.displayStatus
+                actionSurface.presentMultiAccountReply(
+                    MultiAccountReplyRequest(status: target) { account in
+                        guard isActive, feed.isCurrent else { return }
+                        actionSurface.startReply(to: target, initialPostingSessionID: account.sessionID)
+                    }
+                )
+            },
             onEdit: PostMoreMenuPolicy.canEditPost(status, currentUserID: currentUserID)
                 ? {
                     guard isActive, feed.isCurrent else { return }
@@ -421,13 +436,21 @@ private struct NotificationFeedView: View {
                 status: status.displayStatus,
                 action: action
             ) { currentlyActed in
-                let notificationAction: NotificationPostAction = action == .favourite ? .favourite : .boost
+                let notificationAction: NotificationPostAction = switch action {
+                case .favourite: .favourite
+                case .boost: .boost
+                case .bookmark: .bookmark
+                }
                 let succeeded = await feed.performPickerAction(notificationAction, on: notification, scope: scope)
                 guard succeeded else { return nil }
                 if let updated = feed.model(for: scope).notifications
                     .first(where: { $0.id == notificationID })?.interactiveStatus
                 {
-                    return action == .favourite ? updated.favourited : updated.reblogged
+                    switch action {
+                    case .favourite: return updated.favourited
+                    case .boost: return updated.reblogged
+                    case .bookmark: return updated.bookmarked
+                    }
                 }
                 return !currentlyActed
             }

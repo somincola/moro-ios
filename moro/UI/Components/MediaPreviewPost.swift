@@ -154,7 +154,12 @@ struct MediaPreviewPostBar: View {
         let actions = post.actions
         HStack(spacing: 4) {
             if let reply = actions.onReply {
-                button(.reply, "bubble.left", title: MoroL10n.StatusAction.reply, count: status.repliesCount) {
+                button(.reply, "bubble.left", title: MoroL10n.StatusAction.reply, count: status.repliesCount,
+                       onLongPress: enablesMultiAccountLongPress ? {
+                           if let handlers = post.interactions { handlers.handleLongPressReply(status) }
+                           else { actions.onLongPressReply?() }
+                       } : nil,
+                       longPressAccessibilityLabel: MoroL10n.MultiAccountAction.accessibilityReplyWithAccount) {
                     if let handlers = post.interactions { handlers.handleReply(status) }
                     else { reply() }
                 }
@@ -188,7 +193,12 @@ struct MediaPreviewPostBar: View {
             if let bookmark = actions.onBookmark {
                 button(.bookmark, "bookmark", selectedIcon: "bookmark.fill",
                        title: status.bookmarked ? MoroL10n.StatusAction.unbookmark : MoroL10n.StatusAction.bookmark,
-                       active: status.bookmarked, color: theme.colors.bookmarkActive) {
+                       active: status.bookmarked, color: theme.colors.bookmarkActive,
+                       onLongPress: enablesMultiAccountLongPress ? {
+                           if let handlers = post.interactions { handlers.handleLongPressBookmark(status) }
+                           else { actions.onLongPressBookmark?() }
+                       } : nil,
+                       longPressAccessibilityLabel: MultiAccountPostAction.bookmark.accessibilityActionTitle) {
                     if let handlers = post.interactions { handlers.handleBookmark(status) }
                     else { bookmark() }
                 }

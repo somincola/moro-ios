@@ -12,14 +12,17 @@ struct ComposeContextWrapper: Identifiable {
     let context: ComposeViewModel.ComposeContext
     let draft: ComposeDraft?
     let sharedImport: SharedComposeAttachmentImportPayload?
+    let initialPostingSessionID: String?
 
     init(
         context: ComposeViewModel.ComposeContext,
         draft: ComposeDraft? = nil,
-        sharedImport: SharedComposeAttachmentImportPayload? = nil
+        sharedImport: SharedComposeAttachmentImportPayload? = nil,
+        initialPostingSessionID: String? = nil
     ) {
         self.context = context
         self.draft = draft
         self.sharedImport = sharedImport
+        self.initialPostingSessionID = initialPostingSessionID
     }
 }

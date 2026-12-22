@@ -21,6 +21,8 @@ struct ComposeAccountSwitchingHarnessView: View {
                 .accessibilityIdentifier("accountSwitchFixture.betaReplyTarget")
             Text("Alpha favs: \(fixture.alphaFavouriteCount); Beta favs: \(fixture.betaFavouriteCount)")
                 .accessibilityIdentifier("accountSwitchFixture.favCounts")
+            Text("Alpha bookmarks: \(fixture.alphaBookmarkCount); Beta bookmarks: \(fixture.betaBookmarkCount)")
+                .accessibilityIdentifier("accountSwitchFixture.bookmarkCounts")
 
             HStack(spacing: 12) {
                 Button("Compose") {
@@ -44,6 +46,14 @@ struct ComposeAccountSwitchingHarnessView: View {
                 onReply: {
                     coordinator.composeContext = ComposeContextWrapper(context: .reply(to: fixture.sampleStatus))
                 },
+                onLongPressReply: {
+                    fixture.presentMultiAccountReply { account in
+                        coordinator.composeContext = ComposeContextWrapper(
+                            context: .reply(to: fixture.sampleStatus),
+                            initialPostingSessionID: account.sessionID
+                        )
+                    }
+                },
                 onBoost: {},
                 onLongPressBoost: {
                     fixture.presentMultiAccount(.boost)
@@ -55,6 +65,9 @@ struct ComposeAccountSwitchingHarnessView: View {
                     fixture.presentMultiAccount(.favourite)
                 },
                 onBookmark: {},
+                onLongPressBookmark: {
+                    fixture.presentMultiAccount(.bookmark)
+                },
                 showCounts: true,
                 showsMoreButton: false,
                 accessibilityIDPrefix: "accountSwitchFixture",
@@ -67,6 +80,9 @@ struct ComposeAccountSwitchingHarnessView: View {
             actionSurface: fixture.actionSurface,
             service: fixture.crossAccountService
         )
+        .onReceive(fixture.actionSurface.$multiAccountActionRequest) { _ in
+            fixture.refreshCounts()
+        }
         .environment(\.settingsContext, fixture.settingsContext)
         .fullScreenCover(item: $coordinator.composeContext) { wrapper in
             ComposeView(
@@ -74,6 +90,7 @@ struct ComposeAccountSwitchingHarnessView: View {
                 apiClient: fixture.alphaClient,
                 currentUserID: fixture.alphaAccount.id,
                 accountSwitching: fixture.accountSwitching,
+                initialPostingSessionID: wrapper.initialPostingSessionID,
                 draftStore: fixture.draftStore,
                 initialDraft: wrapper.draft,
                 onDismiss: {
@@ -109,6 +126,8 @@ private final class ComposeAccountSwitchFixtureState: ObservableObject {
     @Published var betaPostCount = 0
     @Published var alphaFavouriteCount = 0
     @Published var betaFavouriteCount = 0
+    @Published var alphaBookmarkCount = 0
+    @Published var betaBookmarkCount = 0
     @Published var alphaLocalTapCount = 0
     @Published var lastBetaReplyToID = "none"
     @Published var globalFeedUpdates = 0
@@ -324,14 +343,40 @@ private final class ComposeAccountSwitchFixtureState: ObservableObject {
                 action: action
             ) { [weak self] currentlyActed in
                 guard let self else { return nil }
-                let updated = try? await (
-                    currentlyActed
-                        ? self.alphaClient.unfavouriteStatus(id: self.sampleStatus.id)
-                        : self.alphaClient.favouriteStatus(id: self.sampleStatus.id)
-                )
-                self.refreshCounts()
-                return updated?.displayStatus.favourited
+                let updated: Status?
+                switch action {
+                case .favourite:
+                    updated = try? await (
+                        currentlyActed
+                            ? self.alphaClient.unfavouriteStatus(id: self.sampleStatus.id)
+                            : self.alphaClient.favouriteStatus(id: self.sampleStatus.id)
+                    )
+                    self.refreshCounts()
+                    return updated?.displayStatus.favourited
+                case .boost:
+                    updated = try? await (
+                        currentlyActed
+                            ? self.alphaClient.unreblogStatus(id: self.sampleStatus.id)
+                            : self.alphaClient.reblogStatus(id: self.sampleStatus.id)
+                    )
+                    self.refreshCounts()
+                    return updated?.displayStatus.reblogged
+                case .bookmark:
+                    updated = try? await (
+                        currentlyActed
+                            ? self.alphaClient.unbookmarkStatus(id: self.sampleStatus.id)
+                            : self.alphaClient.bookmarkStatus(id: self.sampleStatus.id)
+                    )
+                    self.refreshCounts()
+                    return updated?.displayStatus.bookmarked
+                }
             }
+        )
+    }
+
+    func presentMultiAccountReply(onSelect: @escaping @MainActor (ComposePostingAccount) -> Void) {
+        actionSurface.presentMultiAccountReply(
+            MultiAccountReplyRequest(status: sampleStatus, onSelectAccount: onSelect)
         )
     }
 
@@ -340,6 +385,8 @@ private final class ComposeAccountSwitchFixtureState: ObservableObject {
         betaPostCount = ComposeAccountSwitchFixtureProtocol.postCount(for: betaClient)
         alphaFavouriteCount = ComposeAccountSwitchFixtureProtocol.favouriteCount(for: alphaClient)
         betaFavouriteCount = ComposeAccountSwitchFixtureProtocol.favouriteCount(for: betaClient)
+        alphaBookmarkCount = ComposeAccountSwitchFixtureProtocol.bookmarkCount(for: alphaClient)
+        betaBookmarkCount = ComposeAccountSwitchFixtureProtocol.bookmarkCount(for: betaClient)
         lastBetaReplyToID = ComposeAccountSwitchFixtureProtocol.lastReplyToID(for: betaClient) ?? "none"
     }
 }
@@ -350,6 +397,7 @@ private final class ComposeAccountSwitchFixtureProtocol: URLProtocol, @unchecked
         let authorUsername: String
         var postCount: Int = 0
         var favouriteCount: Int = 0
+        var bookmarkCount: Int = 0
         var lastReplyToID: String? = nil
     }
 
@@ -381,6 +429,11 @@ private final class ComposeAccountSwitchFixtureProtocol: URLProtocol, @unchecked
     @MainActor static func favouriteCount(for client: MastodonClient) -> Int {
         guard let host = client.instanceURL?.host else { return 0 }
         return lock.withLock { hosts[host]?.favouriteCount ?? 0 }
+    }
+
+    @MainActor static func bookmarkCount(for client: MastodonClient) -> Int {
+        guard let host = client.instanceURL?.host else { return 0 }
+        return lock.withLock { hosts[host]?.bookmarkCount ?? 0 }
     }
 
     @MainActor static func lastReplyToID(for client: MastodonClient) -> String? {
@@ -432,6 +485,7 @@ private final class ComposeAccountSwitchFixtureProtocol: URLProtocol, @unchecked
                 )
                 resolved["favourited"] = false
                 resolved["reblogged"] = false
+                resolved["bookmarked"] = false
                 resolved["visibility"] = "public"
                 resolved["url"] = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                     .queryItems?.first(where: { $0.name == "q" })?.value
@@ -463,6 +517,29 @@ private final class ComposeAccountSwitchFixtureProtocol: URLProtocol, @unchecked
                 )
                 updated["favourited"] = false
                 updated["favourites_count"] = 0
+                updated["visibility"] = "public"
+                payload = try JSONSerialization.data(withJSONObject: updated)
+            } else if url.path.hasSuffix("/bookmark"), request.httpMethod == "POST" {
+                let statusID = url.pathComponents.dropLast().last ?? "beta-resolved-101"
+                Self.lock.withLock {
+                    Self.hosts[host]?.bookmarkCount += 1
+                }
+                var updated = DirectMessagesFixtureProtocol.status(
+                    statusID,
+                    author: "charlie",
+                    content: "<p>Hello from Alpha instance</p>"
+                )
+                updated["bookmarked"] = true
+                updated["visibility"] = "public"
+                payload = try JSONSerialization.data(withJSONObject: updated)
+            } else if url.path.hasSuffix("/unbookmark"), request.httpMethod == "POST" {
+                let statusID = url.pathComponents.dropLast().last ?? "beta-resolved-101"
+                var updated = DirectMessagesFixtureProtocol.status(
+                    statusID,
+                    author: "charlie",
+                    content: "<p>Hello from Alpha instance</p>"
+                )
+                updated["bookmarked"] = false
                 updated["visibility"] = "public"
                 payload = try JSONSerialization.data(withJSONObject: updated)
             } else if url.path.contains("/instance") {

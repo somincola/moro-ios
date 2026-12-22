@@ -46,6 +46,19 @@ struct PostInteractionHandlers {
         presentMultiAccountAction(.boost, for: status, sourceHost: sourceHost)
     }
 
+    func handleLongPressBookmark(_ status: Status, sourceHost: String? = nil) {
+        presentMultiAccountAction(.bookmark, for: status, sourceHost: sourceHost)
+    }
+
+    func handleLongPressReply(_ status: Status) {
+        let canonical = status.displayStatus
+        actionSurface.presentMultiAccountReply(
+            MultiAccountReplyRequest(status: canonical) { account in
+                actionSurface.startReply(to: canonical, initialPostingSessionID: account.sessionID)
+            }
+        )
+    }
+
     private func presentMultiAccountAction(
         _ action: MultiAccountPostAction,
         for status: Status,
@@ -72,6 +85,9 @@ struct PostInteractionHandlers {
                     effectiveStatus = canonical.updating(
                         reblogsCount: max(0, canonical.reblogsCount + delta), reblogged: currentlyActed)
                     notificationAction = .boost
+                case .bookmark:
+                    effectiveStatus = canonical.updating(bookmarked: currentlyActed)
+                    notificationAction = .bookmark
                 }
                 guard let confirmed = await interactionService.confirmedToggle(
                     notificationAction,
@@ -80,7 +96,11 @@ struct PostInteractionHandlers {
                     return nil
                 }
                 let updated = confirmed.displayStatus
-                return action == .favourite ? updated.favourited : updated.reblogged
+                switch action {
+                case .favourite: return updated.favourited
+                case .boost: return updated.reblogged
+                case .bookmark: return updated.bookmarked
+                }
             }
         )
     }
@@ -188,7 +208,9 @@ struct PostInteractionHandlers {
             onQuote: QuoteButtonInfo.forStatus(status, currentUserID: currentUserID).isEnabled
                 ? { actionSurface.startQuote(from: status) } : nil,
             onBookmark: { handleBookmark(status) },
+            onLongPressBookmark: { handleLongPressBookmark(status) },
             onReply: { handleReply(status) },
+            onLongPressReply: { handleLongPressReply(status) },
             onPollVote: onPollVote,
             onEdit: PostMoreMenuPolicy.canEditPost(
                 status, currentUserID: currentUserID
