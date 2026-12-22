@@ -294,32 +294,32 @@ struct ComposeAccountSwitchingTests {
     }
 
     @Test func explicitAppDefaultLanguageTakesPriorityOverAlternateAccountServerDefault() async {
-        let previousDefaultLanguage = AppSettings.shared.defaultPostLanguage
-        defer { AppSettings.shared.defaultPostLanguage = previousDefaultLanguage }
+        await withIsolatedSettings { settings in
+            let accountA = makeAccount(id: "1", username: "alpha", host: "alpha.example", language: "en")
+            let accountB = makeAccount(id: "2", username: "beta", host: "beta.example", language: "ja")
+            let apiA = makeClient(host: "alpha.example")
+            let apiB = makeClient(host: "beta.example")
+            let switching = makeSwitching(accounts: [
+                ComposePostingAccount(sessionID: "sess-a", account: accountA, instanceHost: "alpha.example", instanceURL: URL(string: "https://alpha.example")),
+                ComposePostingAccount(sessionID: "sess-b", account: accountB, instanceHost: "beta.example", instanceURL: URL(string: "https://beta.example")),
+            ], globalSessionID: "sess-a", clients: ["sess-b": apiB])
 
-        let accountA = makeAccount(id: "1", username: "alpha", host: "alpha.example", language: "en")
-        let accountB = makeAccount(id: "2", username: "beta", host: "beta.example", language: "ja")
-        let apiA = makeClient(host: "alpha.example")
-        let apiB = makeClient(host: "beta.example")
-        let switching = makeSwitching(accounts: [
-            ComposePostingAccount(sessionID: "sess-a", account: accountA, instanceHost: "alpha.example", instanceURL: URL(string: "https://alpha.example")),
-            ComposePostingAccount(sessionID: "sess-b", account: accountB, instanceHost: "beta.example", instanceURL: URL(string: "https://beta.example")),
-        ], globalSessionID: "sess-a", clients: ["sess-b": apiB])
+            settings.defaultPostLanguage = "de"
+            let model = ComposeViewModel(
+                context: .newPost,
+                apiClient: apiA,
+                currentUserID: accountA.id,
+                accountSwitching: switching,
+                feedCoordinator: FeedCoordinator(),
+                instanceMetadataStore: makeIsolatedMetadataStore(),
+                settings: settings
+            )
+            _ = await model.switchPostingAccount(to: "sess-b")
+            #expect(model.effectivePostLanguageCode == "de")
 
-        AppSettings.shared.defaultPostLanguage = "de"
-        let model = ComposeViewModel(
-            context: .newPost,
-            apiClient: apiA,
-            currentUserID: accountA.id,
-            accountSwitching: switching,
-            feedCoordinator: FeedCoordinator(),
-            instanceMetadataStore: makeIsolatedMetadataStore()
-        )
-        _ = await model.switchPostingAccount(to: "sess-b")
-        #expect(model.effectivePostLanguageCode == "de")
-
-        AppSettings.shared.defaultPostLanguage = ""
-        #expect(model.effectivePostLanguageCode == "ja")
+            settings.defaultPostLanguage = ""
+            #expect(model.effectivePostLanguageCode == "ja")
+        }
     }
 
     @Test func publishingWithAlternateAccountUsesTargetClientAndDoesNotPolluteGlobalFeed() async throws {
@@ -379,64 +379,68 @@ struct ComposeAccountSwitchingTests {
     }
 
     @Test func switchingAppliesTargetAccountDefaultsUnlessManuallyEditedAndResetsIdempotencyKey() async throws {
-        let accountA = makeAccount(id: "1", username: "alpha", host: "alpha.example", privacy: "public", language: "en")
-        let accountB = makeAccount(id: "2", username: "beta", host: "beta.example", privacy: "private", language: "ja")
-        let apiA = makeClient(host: "alpha.example")
-        let apiB = makeClient(host: "beta.example")
-        let statusB = try makeStatus(id: "status-b", account: accountB)
-        apiA.publishStatusResultHandler = { _, _, _, _, _, _, _, _, _, _ in throw APIError.timeout }
-        apiB.publishStatusResultHandler = { _, _, _, _, _, _, _, _, _, _ in .posted(statusB) }
+        try await withIsolatedSettings { settings in
+            let accountA = makeAccount(id: "1", username: "alpha", host: "alpha.example", privacy: "public", language: "en")
+            let accountB = makeAccount(id: "2", username: "beta", host: "beta.example", privacy: "private", language: "ja")
+            let apiA = makeClient(host: "alpha.example")
+            let apiB = makeClient(host: "beta.example")
+            let statusB = try makeStatus(id: "status-b", account: accountB)
+            apiA.publishStatusResultHandler = { _, _, _, _, _, _, _, _, _, _ in throw APIError.timeout }
+            apiB.publishStatusResultHandler = { _, _, _, _, _, _, _, _, _, _ in .posted(statusB) }
 
-        let model = ComposeViewModel(
-            context: .newPost,
-            apiClient: apiA,
-            currentUserID: accountA.id,
-            accountSwitching: makeSwitching(
-                accounts: [
-                    ComposePostingAccount(sessionID: "sess-a", account: accountA, instanceHost: "alpha.example", instanceURL: URL(string: "https://alpha.example")),
-                    ComposePostingAccount(sessionID: "sess-b", account: accountB, instanceHost: "beta.example", instanceURL: URL(string: "https://beta.example")),
-                ],
-                globalSessionID: "sess-a",
-                clients: ["sess-b": apiB]
-            ),
-            feedCoordinator: FeedCoordinator(),
-            instanceMetadataStore: makeIsolatedMetadataStore()
-        )
-        model.content = "Hello world"
-        _ = try? await model.publish()
-        let keyOnA = try #require(apiA.publishIdempotencyKeys.last ?? nil)
+            let model = ComposeViewModel(
+                context: .newPost,
+                apiClient: apiA,
+                currentUserID: accountA.id,
+                accountSwitching: makeSwitching(
+                    accounts: [
+                        ComposePostingAccount(sessionID: "sess-a", account: accountA, instanceHost: "alpha.example", instanceURL: URL(string: "https://alpha.example")),
+                        ComposePostingAccount(sessionID: "sess-b", account: accountB, instanceHost: "beta.example", instanceURL: URL(string: "https://beta.example")),
+                    ],
+                    globalSessionID: "sess-a",
+                    clients: ["sess-b": apiB]
+                ),
+                feedCoordinator: FeedCoordinator(),
+                instanceMetadataStore: makeIsolatedMetadataStore(),
+                settings: settings
+            )
+            model.content = "Hello world"
+            _ = try? await model.publish()
+            let keyOnA = try #require(apiA.publishIdempotencyKeys.last ?? nil)
 
-        // Switching without manual edits adopts B's server defaults.
-        _ = await model.switchPostingAccount(to: "sess-b")
-        #expect(model.visibility == .followers)
-        #expect(model.effectivePostLanguageCode == "ja")
+            // Switching without manual edits adopts B's server defaults.
+            _ = await model.switchPostingAccount(to: "sess-b")
+            #expect(model.visibility == .followers)
+            #expect(model.effectivePostLanguageCode == "ja")
 
-        // Publishing on B must generate a fresh idempotency key rather than reusing A's.
-        _ = try await model.publish()
-        let keyOnB = try #require(apiB.publishIdempotencyKeys.last ?? nil)
-        #expect(keyOnA != keyOnB)
+            // Publishing on B must generate a fresh idempotency key rather than reusing A's.
+            _ = try await model.publish()
+            let keyOnB = try #require(apiB.publishIdempotencyKeys.last ?? nil)
+            #expect(keyOnA != keyOnB)
 
-        // Manual visibility and language selections survive subsequent switches.
-        let model2 = ComposeViewModel(
-            context: .newPost,
-            apiClient: apiA,
-            currentUserID: accountA.id,
-            accountSwitching: makeSwitching(
-                accounts: [
-                    ComposePostingAccount(sessionID: "sess-a", account: accountA, instanceHost: "alpha.example", instanceURL: URL(string: "https://alpha.example")),
-                    ComposePostingAccount(sessionID: "sess-b", account: accountB, instanceHost: "beta.example", instanceURL: URL(string: "https://beta.example")),
-                ],
-                globalSessionID: "sess-a",
-                clients: ["sess-b": apiB]
-            ),
-            feedCoordinator: FeedCoordinator(),
-            instanceMetadataStore: makeIsolatedMetadataStore()
-        )
-        model2.selectVisibility(.unlisted)
-        model2.selectLanguageCode("fr")
-        _ = await model2.switchPostingAccount(to: "sess-b")
-        #expect(model2.visibility == .unlisted)
-        #expect(model2.effectivePostLanguageCode == "fr")
+            // Manual visibility and language selections survive subsequent switches.
+            let model2 = ComposeViewModel(
+                context: .newPost,
+                apiClient: apiA,
+                currentUserID: accountA.id,
+                accountSwitching: makeSwitching(
+                    accounts: [
+                        ComposePostingAccount(sessionID: "sess-a", account: accountA, instanceHost: "alpha.example", instanceURL: URL(string: "https://alpha.example")),
+                        ComposePostingAccount(sessionID: "sess-b", account: accountB, instanceHost: "beta.example", instanceURL: URL(string: "https://beta.example")),
+                    ],
+                    globalSessionID: "sess-a",
+                    clients: ["sess-b": apiB]
+                ),
+                feedCoordinator: FeedCoordinator(),
+                instanceMetadataStore: makeIsolatedMetadataStore(),
+                settings: settings
+            )
+            model2.selectVisibility(.unlisted)
+            model2.selectLanguageCode("fr")
+            _ = await model2.switchPostingAccount(to: "sess-b")
+            #expect(model2.visibility == .unlisted)
+            #expect(model2.effectivePostLanguageCode == "fr")
+        }
     }
 
     @Test func switchingUpdatesInstanceCharacterLimitWithoutTruncatingText() async {
@@ -920,6 +924,13 @@ struct ComposeAccountSwitchingTests {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("compose-account-meta-\(UUID().uuidString)", isDirectory: true)
         return InstanceMetadataStore(cacheDirectory: dir)
+    }
+
+    private func withIsolatedSettings<T>(_ body: (AppSettings) async throws -> T) async rethrows -> T {
+        let suiteName = "compose-account-settings-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        return try await body(AppSettings(userDefaults: defaults))
     }
 
     private func makeAccount(

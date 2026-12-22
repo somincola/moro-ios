@@ -376,6 +376,7 @@ final class ComposeViewModel: ObservableObject {
     let mediaStagingDirectory: URL
     let hasCreatedMediaStagingDirectory = OSAllocatedUnfairLock(initialState: false)
     private let feedCoordinator: FeedCoordinator
+    private let settings: AppSettings
     private let originalFeedSession: String
     var isCurrentFeedSession: Bool { originalFeedSession == feedCoordinator.currentSession }
     let instanceMetadataStore: InstanceMetadataStore
@@ -625,7 +626,8 @@ final class ComposeViewModel: ObservableObject {
         feedCoordinator: FeedCoordinator? = nil,
         instanceMetadataStore: InstanceMetadataStore? = nil,
         accountCache: AccountCache? = nil,
-        initialDraft: ComposeDraft? = nil
+        initialDraft: ComposeDraft? = nil,
+        settings: AppSettings? = nil
     ) {
         let resolvedAccountSwitching = accountSwitching ?? .disabled
         self.context = context
@@ -645,6 +647,7 @@ final class ComposeViewModel: ObservableObject {
             .appendingPathComponent("moro-compose-media-\(UUID().uuidString)", isDirectory: true)
         let feed = feedCoordinator ?? .shared
         self.feedCoordinator = feed
+        self.settings = settings ?? .shared
         self.originalFeedSession = resolvedAccountSwitching.globalSessionID ?? feed.currentSession
         let resolvedInstanceMetadataStore = instanceMetadataStore ?? .shared
         self.instanceMetadataStore = resolvedInstanceMetadataStore
@@ -874,7 +877,7 @@ final class ComposeViewModel: ObservableObject {
 
     var effectiveDefaultLanguageBehavior: PostLanguageDefaultBehavior {
         if isUsingAlternatePostingAccount {
-            let explicit = AppSettings.shared.defaultPostLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
+            let explicit = settings.defaultPostLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
             if !explicit.isEmpty {
                 return .appDefault(defaultLanguageCode: explicit)
             }
@@ -883,12 +886,12 @@ final class ComposeViewModel: ObservableObject {
             }
             return .systemDefault
         }
-        return AppSettings.shared.defaultPostLanguageBehavior
+        return settings.defaultPostLanguageBehavior
     }
 
     var effectiveDefaultLanguageCode: String {
         if isUsingAlternatePostingAccount {
-            let explicit = AppSettings.shared.defaultPostLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
+            let explicit = settings.defaultPostLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
             if !explicit.isEmpty {
                 return explicit
             }
@@ -897,7 +900,7 @@ final class ComposeViewModel: ObservableObject {
             }
             return MoroAppLanguage.current
         }
-        return AppSettings.shared.effectiveDefaultPostLanguageCode
+        return settings.effectiveDefaultPostLanguageCode
     }
 
     var effectivePostLanguageCode: String? {
@@ -925,7 +928,7 @@ final class ComposeViewModel: ObservableObject {
     /// Get default visibility from AppSettings.
     @MainActor
     func defaultVisibilityFromSettings() -> MastodonVisibility {
-        let settingsVisibility = AppSettings.shared.defaultPostVisibility
+        let settingsVisibility = settings.defaultPostVisibility
         switch settingsVisibility {
         case .public:
             return .public
@@ -1911,7 +1914,7 @@ final class ComposeViewModel: ObservableObject {
                 mediaCount: attachments.count,
                 isScheduled: publishDate != nil
             )
-            AppSettings.shared.recordRecentPostLanguage(payload.language)
+            settings.recordRecentPostLanguage(payload.language)
 
             if case .posted(let status) = result, isCurrentFeedSession {
                 if case .edit = context {

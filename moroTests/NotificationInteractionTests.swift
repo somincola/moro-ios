@@ -398,11 +398,13 @@ struct NotificationInteractionTests {
         api.fetchNotificationsHandler = { _, _, _, _ in [item(status: status)] }
         api.deleteStatusHandler = { id in #expect(id == "target") }
 
-        let previousAsk = AppSettings.shared.askBeforeBoostingAPost
-        defer { AppSettings.shared.askBeforeBoostingAPost = previousAsk }
-        AppSettings.shared.askBeforeBoostingAPost = true
+        let suiteName = "notification-boost-dialog-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = AppSettings(userDefaults: defaults)
+        settings.askBeforeBoostingAPost = true
 
-        let store = NotificationFeedStore(apiClient: api, sessionID: "a", snapshotStore: disk, feedCoordinator: bus)
+        let store = NotificationFeedStore(apiClient: api, sessionID: "a", snapshotStore: disk, feedCoordinator: bus, settings: settings)
         let all = store.model(for: .everything)
         _ = await all.loadInitial()
         let row = try #require(all.notifications.first)

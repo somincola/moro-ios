@@ -24,6 +24,7 @@ final class NotificationFeedStore: ObservableObject {
 
     private let apiClient: MastodonAPI
     private let coordinator: FeedCoordinator
+    private let settings: AppSettings
     private var observer: AnyCancellable?
     private var deleted = Set<String>()
     private let snapshotStore: NotificationSnapshotStore
@@ -74,7 +75,7 @@ final class NotificationFeedStore: ObservableObject {
         switch action {
         case .boost:
             guard original.reblogged == target.reblogged else { return false }
-            if !target.reblogged, !confirmed, AppSettings.shared.askBeforeBoostingAPost {
+            if !target.reblogged, !confirmed, settings.askBeforeBoostingAPost {
                 guard pendingBoost == nil else { return false }
                 pendingBoost = current
                 return true
@@ -135,7 +136,7 @@ final class NotificationFeedStore: ObservableObject {
               inFlight[target.id] == nil,
               original.reblogged == target.reblogged else { return false }
 
-        if AppSettings.shared.askBeforeBoostingAPost,
+        if settings.askBeforeBoostingAPost,
            QuoteButtonInfo.forStatus(target, currentUserID: currentUserID).isEnabled {
             guard boostDialogTarget == nil else { return false }
             boostDialogTarget = NotificationBoostDialogTarget(item: current, status: target, scope: scope)
@@ -242,10 +243,12 @@ final class NotificationFeedStore: ObservableObject {
     init(apiClient: MastodonAPI, sessionID: String? = nil,
         snapshotStore: NotificationSnapshotStore? = nil, automaticRefreshTTL: TimeInterval = 300,
         feedCoordinator: FeedCoordinator? = nil,
+        settings: AppSettings? = nil,
         isOffline: @escaping @MainActor () -> Bool = { NetworkMonitor.shared.isOffline }) {
         self.apiClient = apiClient
         let resolvedCoordinator = feedCoordinator ?? .shared
         self.coordinator = resolvedCoordinator
+        self.settings = settings ?? .shared
         let client = (apiClient as? MastodonClient)?.sessionSnapshot() ?? apiClient
         interactionClient = client
         menuActionCenter = PostMenuActionCenter(apiClient: client, feedCoordinator: resolvedCoordinator)

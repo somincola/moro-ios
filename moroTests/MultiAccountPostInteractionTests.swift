@@ -92,17 +92,21 @@ struct MultiAccountPostInteractionTests {
     @Test func crossInstanceAltAccountResolvesTogglesAndDoesNotPolluteActiveFeedCoordinator() async {
         let alphaSession = makeSession(id: "sess-a", userID: "1", username: "alice", host: "alpha.example")
         let betaSession = makeSession(id: "sess-b", userID: "2", username: "bob", host: "beta.example")
+        let token = UUID().uuidString
+        let originalID = "alpha-100-\(token)"
+        let resolvedID = "beta-999-\(token)"
+        let canonicalURLString = "https://alpha.example/@charlie/\(originalID)"
         let original = makeStatus(
-            id: "alpha-100",
+            id: originalID,
             host: "alpha.example",
-            url: URL(string: "https://alpha.example/@charlie/100"),
+            url: URL(string: canonicalURLString),
             favourited: false,
             reblogged: false
         )
         let resolvedOnBeta = makeStatus(
-            id: "beta-999",
+            id: resolvedID,
             host: "alpha.example",
-            url: URL(string: "https://alpha.example/@charlie/100"),
+            url: URL(string: canonicalURLString),
             favourited: false,
             reblogged: false
         )
@@ -122,9 +126,23 @@ struct MultiAccountPostInteractionTests {
             return favouritedOnBeta
         }
 
+        // Other tests run in parallel against FeedCoordinator.shared, so only track updates
+        // referencing this test's unique status identifiers.
+        let trackedIDs: Set<String> = [originalID, resolvedID]
         var feedUpdates = 0
-        let cancellable = FeedCoordinator.shared.updates.sink { _ in
-            feedUpdates += 1
+        let cancellable = FeedCoordinator.shared.updates.sink { element in
+            switch element {
+            case .deletedPost(let id):
+                if trackedIDs.contains(id) { feedUpdates += 1 }
+            case .createdPost(let status), .post(let status):
+                if trackedIDs.contains(status.id) || trackedIDs.contains(status.displayStatus.id) {
+                    feedUpdates += 1
+                }
+            case .interaction(let update):
+                if trackedIDs.contains(update.id) { feedUpdates += 1 }
+            case .hashtag, .relationship:
+                break
+            }
         }
         defer { cancellable.cancel() }
 
@@ -143,9 +161,9 @@ struct MultiAccountPostInteractionTests {
             Issue.record("Expected cross-instance favourite to succeed")
             return
         }
-        #expect(searchedQueries == ["https://alpha.example/@charlie/100"])
-        #expect(favouritedIDs == ["beta-999"])
-        #expect(updated.localStatusID == "beta-999")
+        #expect(searchedQueries == [canonicalURLString])
+        #expect(favouritedIDs == [resolvedID])
+        #expect(updated.localStatusID == resolvedID)
         #expect(updated.favourited == true)
         #expect(feedUpdates == 0)
     }
